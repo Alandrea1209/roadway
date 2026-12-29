@@ -2,3 +2,7 @@
 __pycache__/
 *.pyc
 *.log
+data/nlsc/
+data/pinglin/
+data/dem_z11/
+data/dem_z13/

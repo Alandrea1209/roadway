@@ -260,6 +260,9 @@ void main(){
 `;
 
 export const TERRAIN_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uLandTex;
+uniform vec4 uLandBounds; // x0, z0, invW, invH
+uniform float uHasLandTex;
 in vec3 vWorld;
 in vec3 vNrm;
 out vec4 o;
@@ -296,9 +299,48 @@ void main(){
   rock = mix(rock, vec3(0.055, 0.082, 0.038), (1.0 - crack) * 0.45);
   vec3 albedo = mix(veg, rock, smoothstep(0.20, 0.48, slope));
 
-  // Lanyang Plain (蘭陽平原): flat lowlands (h < 32m, X > 2500m & X < 12000m) -> rice paddies & coastal towns!
+  // ===== TAIWAN NLSC OFFICIAL LAND-USE (LUIMAP01/04/05) + ORTHOPHOTO (PHOTO2) FUSION =====
+  float nlscWater = 0.0;
+  float nlscVillage = 0.0;
+  if (uHasLandTex > 0.5) {
+    vec2 luv = (vWorld.xz - uLandBounds.xy) * uLandBounds.zw;
+    if (luv.x > 0.002 && luv.x < 0.998 && luv.y > 0.002 && luv.y < 0.998) {
+      vec4 nlsc = texture(uLandTex, luv);
+      float bio = nlsc.a;
+      // Blend authentic Taiwan NLSC PHOTO2 aerial orthophoto color into terrain
+      vec3 photoLin = pow(max(nlsc.rgb, vec3(0.02)), vec3(1.65)) * 0.72;
+      albedo = mix(albedo, photoLin * (0.78 + 0.38 * nFine), 0.36);
+
+      // 1類農業 (LUIMAP01): Pinglin terraced Baozhong tea plantations (坪林梯田茶園!)
+      float isTea = smoothstep(0.18, 0.28, bio) * (1.0 - smoothstep(0.42, 0.54, bio));
+      if (isTea > 0.02) {
+        float rows = 0.5 + 0.5 * sin(h * 2.5 + nBig * 10.0 + vWorld.x * 0.08);
+        vec3 teaCol = mix(vec3(0.052, 0.125, 0.036), vec3(0.118, 0.215, 0.055), rows);
+        teaCol = mix(teaCol, photoLin * 1.15, 0.28) * (0.84 + 0.30 * nFine);
+        albedo = mix(albedo, teaCol, isTea * 0.88);
+      }
+
+      // 4類水利 (LUIMAP04): Beishi Creek shimmering turquoise mountain river (北勢溪翡翠溪水!)
+      nlscWater = smoothstep(0.54, 0.64, bio) * (1.0 - smoothstep(0.76, 0.86, bio));
+      if (nlscWater > 0.02) {
+        float rip = sin(vWorld.x * 0.28 + uAtmo.w * 1.7) * cos(vWorld.z * 0.28 - uAtmo.w * 1.3);
+        vec3 riverCol = mix(vec3(0.028, 0.115, 0.125), vec3(0.062, 0.195, 0.185), 0.5 + 0.5 * rip);
+        albedo = mix(albedo, riverCol, nlscWater * 0.92);
+        N = normalize(mix(N, normalize(vec3(rip * 0.06, 1.0, -rip * 0.06)), nlscWater));
+      }
+
+      // 5類建築 (LUIMAP05): Pinglin old street & mountain villages (坪林聚落!)
+      nlscVillage = smoothstep(0.86, 0.95, bio);
+      if (nlscVillage > 0.02) {
+        vec3 vilCol = mix(vec3(0.16, 0.155, 0.145), photoLin * 1.1, 0.55) * (0.85 + 0.28 * nFine);
+        albedo = mix(albedo, vilCol, nlscVillage * 0.82);
+      }
+    }
+  }
+
+  // Lanyang Plain (蘭陽平原): only on coastal Shipei->Toucheng route (uHasLandTex < 0.5)
   float isGuishan = smoothstep(13500.0, 15500.0, vWorld.x);
-  float isPlain = (1.0 - smoothstep(14.0, 42.0, h)) * (1.0 - smoothstep(0.04, 0.14, slope)) * (1.0 - isGuishan);
+  float isPlain = (1.0 - step(0.5, uHasLandTex)) * (1.0 - smoothstep(14.0, 42.0, h)) * (1.0 - smoothstep(0.04, 0.14, slope)) * (1.0 - isGuishan);
 
   // Rice-field & urban grid pattern on Lanyang Plain
   vec2 gridUV = vWorld.xz * 0.0042;
@@ -313,22 +355,37 @@ void main(){
   plainAlbedo = mix(plainAlbedo, vec3(0.12, 0.12, 0.13), isRoadGrid * 0.55);
   albedo = mix(albedo, plainAlbedo, isPlain);
 
-  // Coastal sand / rocky shoreline right near sea level
-  float shore = (1.0 - smoothstep(0.5, 5.5, h)) * (1.0 - isPlain * 0.6);
+  // Coastal sand / rocky shoreline right near sea level (only coastal route)
+  float shore = (1.0 - step(0.5, uHasLandTex)) * (1.0 - smoothstep(0.5, 5.5, h)) * (1.0 - isPlain * 0.6);
   albedo = mix(albedo, vec3(0.24, 0.21, 0.17), shore * 0.7);
 
   // Lighting + Real-time Shadow Map + Forest Canopy Ground Shadows (eliminates bright floating trunks!)
   float ndl = max(dot(N, uSunDir), 0.0);
   float realSh = sampleSunShadow(vWorld, N);
   vec2 tShUV = vWorld.xz - uSunDir.xz / max(0.32, uSunDir.y) * 5.0;
-  float forestShade = (1.0 - isPlain) * smoothstep(0.22, 0.72, fbm(tShUV * 0.045)) * (0.45 + 0.55 * smoothstep(0.25, 0.75, fbm(tShUV * 0.28)));
+  float forestShade = (1.0 - isPlain) * (1.0 - nlscWater) * smoothstep(0.22, 0.72, fbm(tShUV * 0.045)) * (0.45 + 0.55 * smoothstep(0.25, 0.75, fbm(tShUV * 0.28)));
   float sunVis = realSh * mix(1.0, 1.0 - forestShade * 0.74, (1.0 - uAtmo.y) * nearFade);
   // Subtle damp under-canopy ambient darkening near tree roots
-  float floorAO = mix(1.0, 0.62 + 0.38 * nFine, nearFade * (1.0 - isPlain));
+  float floorAO = mix(1.0, 0.62 + 0.38 * nFine, nearFade * (1.0 - isPlain) * (1.0 - nlscWater));
 
   vec3 amb = mix(vec3(0.09, 0.10, 0.10), uSkyZenith * 0.42 + uSkyHorizon * 0.26, N.y * 0.5 + 0.5);
   amb *= mix(1.0, 0.24, uAtmo.y) * floorAO;
   vec3 col = albedo * (amb + uSunCol * ndl * sunVis * mix(1.02, 0.14, uAtmo.y));
+
+  // Beishi Creek water specular reflection (北勢溪水面波光)
+  if (nlscWater > 0.05) {
+    vec3 H = normalize(uSunDir - rd);
+    float spec = pow(max(dot(N, H), 0.0), 48.0) * (1.0 - uAtmo.y * 0.8);
+    float fres = pow(1.0 - max(dot(N, -rd), 0.0), 3.0);
+    col += (uSunCol * spec * 0.9 + uSkyHorizon * fres * 0.32) * nlscWater;
+  }
+
+  // Pinglin village warm lights at dusk/night
+  if (uAtmo.y > 0.12 && nlscVillage > 0.15) {
+    float nightV = smoothstep(0.12, 0.75, uAtmo.y) * nlscVillage;
+    float dotV = smoothstep(0.32, 0.06, length(fract(vWorld.xz * 0.03) - 0.5)) * step(0.45, hash21(floor(vWorld.xz * 0.03)));
+    col += vec3(1.35, 0.78, 0.28) * dotV * nightV * 1.4;
+  }
 
   // LANYANG MILLION-DOLLAR NIGHT VIEW (蘭陽平原百萬夜景!!):
   if (uAtmo.y > 0.12 && isPlain > 0.15) {

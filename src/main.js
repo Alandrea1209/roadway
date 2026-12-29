@@ -8,6 +8,7 @@ import {
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
 } from './shaders.js';
+import { BEIYI_DATA } from './beiyi_data.js';
 import { BeiyiWorld } from './road_world.js';
 import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js';
 import { JdmPhysics } from './physics.js';
@@ -116,7 +117,7 @@ const JDM_PAINTS = [
   { name: '赤紅',   main: [0.70, 0.04, 0.04], accent: [0.70, 0.04, 0.04] },
 ];
 
-const SECTORS = [
+let SECTORS = [
   { label: '56.5K 石牌縣界', s: 24 },
   { label: '59.0K 九彎上段', s: 2500 },
   { label: '62.0K 跑馬全景', s: 5500 },
@@ -159,8 +160,11 @@ export function bootBeiyiGame() {
   };
   const tShadow = makeShadowTarget(gl, 1024);
 
-  const world = new BeiyiWorld();
-  const gpu = world.buildGPU(gl);
+  const routeCache = { shipei: BEIYI_DATA };
+  let activeRouteId = 'shipei';
+  let routeSwitching = false;
+  let world = new BeiyiWorld(BEIYI_DATA);
+  let gpu = world.buildGPU(gl);
   const fleet = createVehicleFleet(gl);
   let vehicleIdx = 0;
   const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
@@ -335,13 +339,14 @@ export function bootBeiyiGame() {
       { name: '大貨車物流隊', vList: [6, 4, 6],    base: 7.6,  gap: 6.0 },
     ];
     // Shuffle templates so every run spawns fresh random convoys in different sections!
+    const lenScale = world.lengthM / 13194.0;
     const shuffled = CONVOY_TEMPLATES.slice().sort(() => Math.random() - 0.5);
     const convoyAnchors = [
-      { dir:  1, s: 240 + Math.random() * 140 },
-      { dir: -1, s: 980 + Math.random() * 260 },
-      { dir:  1, s: 3100 + Math.random() * 500 },
-      { dir: -1, s: 5900 + Math.random() * 600 },
-      { dir:  1, s: 8200 + Math.random() * 700 },
+      { dir:  1, s: (240 + Math.random() * 140) * lenScale },
+      { dir: -1, s: (980 + Math.random() * 260) * lenScale },
+      { dir:  1, s: (3100 + Math.random() * 500) * lenScale },
+      { dir: -1, s: (5900 + Math.random() * 600) * lenScale },
+      { dir:  1, s: (8200 + Math.random() * 700) * lenScale },
     ];
     for (let c = 0; c < convoyAnchors.length; c++) {
       const tpl = shuffled[c % shuffled.length];
@@ -379,10 +384,9 @@ export function bootBeiyiGame() {
         });
       }
     }
-    // Solo varied-speed vehicles across both lanes — rich mix of superbikes & scooters near BOTH starts
-    // (56.5K downhill & 68.5K uphill) and throughout the mountain so players constantly see authentic in-lane bike overtakes!
+    // Solo varied-speed vehicles across both lanes — scaled proportionally to active route length!
     const SOLO_PLAN = [
-      // dir = 1 (downhill 56.5K -> 68.5K)
+      // dir = 1
       { dir:  1, vIdx: 2, s:  195, spd:  9.0 },
       { dir:  1, vIdx: 1, s:  155, spd: 15.4 },
       { dir:  1, vIdx: 2, s:  560, spd:  9.4 },
@@ -398,7 +402,7 @@ export function bootBeiyiGame() {
       { dir:  1, vIdx: 2, s: 8620, spd:  9.5 },
       { dir:  1, vIdx: 1, s: 8575, spd: 15.2 },
       { dir:  1, vIdx: 0, s: 9850, spd: 12.4 },
-      // dir = -1 (uphill 68.5K -> 56.5K)
+      // dir = -1
       { dir: -1, vIdx: 2, s: 1750, spd:  9.2 },
       { dir: -1, vIdx: 1, s: 1795, spd: 15.3 },
       { dir: -1, vIdx: 4, s: 2950, spd:  8.6 },
@@ -416,7 +420,7 @@ export function bootBeiyiGame() {
     for (let i = 0; i < SOLO_PLAN.length; i++) {
       const p = SOLO_PLAN[i];
       const sp = VEHICLE_SPECS[p.vIdx];
-      let sCand = Math.max(110, Math.min(world.lengthM - 120, p.s));
+      let sCand = Math.max(110, Math.min(world.lengthM - 120, p.s * lenScale));
       // Guarantee zero initial overlap with any existing NPC in the same lane
       for (let tries = 0; tries < 20; tries++) {
         const clash = list.some(o => o.dir === p.dir && Math.abs(o.s - sCand) < (VEHICLE_SPECS[o.vIdx].halfL + sp.halfL + 14));
@@ -449,9 +453,9 @@ export function bootBeiyiGame() {
     }
     return list;
   }
-  const traffic = buildBeiyiTraffic();
-  const laneDown = traffic.filter(tc => tc.dir === 1);
-  const laneUp   = traffic.filter(tc => tc.dir === -1);
+  let traffic = buildBeiyiTraffic();
+  let laneDown = traffic.filter(tc => tc.dir === 1);
+  let laneUp   = traffic.filter(tc => tc.dir === -1);
   let motoOvertakeCount = 0;
   let motoPlayerOvertakeCount = 0;
 
@@ -870,7 +874,7 @@ export function bootBeiyiGame() {
   let radarBannerTimer = 0;
   let radarBannerText = '';
   let radarBannerMode = '';
-  const camFired = new Uint8Array(world.speedCameras.length);
+  let camFired = new Uint8Array(world.speedCameras.length);
   let prevPlayerS = phys.s;
 
   const ticketPhotos = []; // { id, km, limit, kmh, over, fine, vehicle, weather, timeStr, dataUrl }
@@ -1382,7 +1386,12 @@ export function bootBeiyiGame() {
       elStartLights.classList.add('show');
     }
     for (const b of elSlBulbs) b?.classList.remove('red', 'green');
-    if (elSlText) elSlText.textContent = routeDir === -1 ? '⬆ 頭城上坡起跑準備 · 可先拉轉！' : '⬇ 石牌下坡起跑準備 · 可先拉轉！';
+    if (elSlText) {
+      const m = world.meta;
+      elSlText.textContent = routeDir === -1
+        ? `⬆ ${m.endShort}反向起跑準備 · 可先拉轉！`
+        : `⬇ ${m.startShort}${m.fwdDirTag}起跑準備 · 可先拉轉！`;
+    }
   }
 
   function stepStartLights(dt) {
@@ -1453,8 +1462,9 @@ export function bootBeiyiGame() {
     elFinishBanner?.classList.remove('show');
     clearAllTouchState();
     const pDir = phys.dir || 1;
+    const m = world.meta;
     const tStr = formatRaceTime(phys.runTime);
-    const bestKey = pDir === -1 ? 'beiyi_best_up' : 'beiyi_best_down';
+    const bestKey = `beiyi_best_${m.id}_${pDir === -1 ? 'rev' : 'fwd'}`;
     let isNewBest = false;
     let bestStr = tStr;
     try {
@@ -1466,9 +1476,11 @@ export function bootBeiyiGame() {
         bestStr = formatRaceTime(prev);
       }
     } catch {}
-    const rank = phys.runTime < 340 ? 'S+' : (phys.runTime < 460 ? 'S' : (phys.runTime < 620 ? 'A' : 'B'));
-    if (elFmTitle) elFmTitle.textContent = pDir === -1 ? '🏁 攻頂石牌縣界公園！' : '🏁 抵達頭城二城終點！';
-    if (elFmRoute) elFmRoute.textContent = pDir === -1 ? '⬆ 反向挑戰 · 頭城 69.6K → 石牌 56.5K' : '⬇ 正向下坡 · 石牌 56.5K → 頭城 69.6K';
+    const parScale = world.lengthM / 13194.0;
+    const normT = phys.runTime / parScale;
+    const rank = normT < 340 ? 'S+' : (normT < 460 ? 'S' : (normT < 620 ? 'A' : 'B'));
+    if (elFmTitle) elFmTitle.textContent = pDir === -1 ? `🏁 抵達${m.startName}！` : `🏁 抵達${m.endName}！`;
+    if (elFmRoute) elFmRoute.textContent = pDir === -1 ? `⬆ ${m.revDirTag} · ${m.revLabel}` : `⬇ ${m.fwdDirTag} · ${m.fwdLabel}`;
     if (elFmRank)  elFmRank.textContent  = rank;
     if (elFmTime)  elFmTime.textContent  = tStr;
     if (elFmBest)  elFmBest.textContent  = isNewBest ? '🏆 刷新最佳紀錄！' : `最佳紀錄 ${bestStr}`;
@@ -1479,7 +1491,7 @@ export function bootBeiyiGame() {
         `<div class="fm-stat">甩尾總分<b>${Math.round(phys.totalDriftScore).toLocaleString()} PTS</b></div>` +
         `<div class="fm-stat">測速舉發<b class="${ticketCount > 0 ? 'red' : ''}">${ticketCount > 0 ? `${ticketCount} 張 · NT$${totalFines.toLocaleString()}` : '0 張 · 完美守法 🎉'}</b></div>`;
     }
-    if (elFmRev) elFmRev.textContent = pDir === -1 ? '⬇ 正向挑戰（石牌下坡）' : '⬆ 反向挑戰（頭城上坡）';
+    if (elFmRev) elFmRev.textContent = pDir === -1 ? `⬇ ${m.fwdDirTag}（${m.startShort}出發）` : `⬆ ${m.revDirTag}（${m.endShort}出發）`;
     if (elFmPhotos) elFmPhotos.style.display = ticketPhotos.length > 0 ? 'inline-flex' : 'none';
     elFinishModal.classList.add('open');
   }
@@ -1492,9 +1504,10 @@ export function bootBeiyiGame() {
       finishOrbitAngle = 0;
       clearStartLights();
       audio.playFinishFanfare();
+      const m = world.meta;
       if (elFbSub) elFbSub.textContent = (phys.dir === -1)
-        ? `攻頂石牌縣界公園！成績 ${formatRaceTime(phys.runTime)}`
-        : `抵達頭城二城終點！成績 ${formatRaceTime(phys.runTime)}`;
+        ? `抵達${m.startName}！成績 ${formatRaceTime(phys.runTime)}`
+        : `抵達${m.endName}！成績 ${formatRaceTime(phys.runTime)}`;
       elFinishBanner?.classList.add('show');
     }
     finishTimer += dt;
@@ -1564,11 +1577,16 @@ export function bootBeiyiGame() {
   const elMapWrap  = document.getElementById('minimap-wrap');
   const elAutoPill = document.getElementById('auto-pill');
   const elBtnVeh   = document.getElementById('btn-veh');
+  const elBtnRoute = document.getElementById('btn-route');
   const elBtnDir   = document.getElementById('btn-dir');
   const elBtnRot   = document.getElementById('btn-rot');
   const elBtnMap   = document.getElementById('btn-map');
   const elBtnCam   = document.getElementById('btn-cam');
   const elBtnMenu  = document.getElementById('btn-menu');
+  const elDirFwdTitle = document.getElementById('dir-fwd-title');
+  const elDirFwdSub   = document.getElementById('dir-fwd-sub');
+  const elDirRevTitle = document.getElementById('dir-rev-title');
+  const elDirRevSub   = document.getElementById('dir-rev-sub');
   const elBtnSmartGas  = document.getElementById('btn-smartgas');
   const elOptLandscape = document.getElementById('opt-landscape');
   const elOptAutoGas   = document.getElementById('opt-autogas');
@@ -1596,6 +1614,75 @@ export function bootBeiyiGame() {
   const SENS_LEVELS = [0.72, 1.0, 1.32]; // 柔和 / 標準 / 銳利
   let sensIdx = 1;
   let sceneDirty = true;
+
+  function refreshRouteUI() {
+    const m = world.meta;
+    SECTORS = (world.landmarks || []).slice(0, 5).map((lm, i) => ({
+      label: `${lm.km.toFixed(1)}K ${lm.name.split('·')[0].trim()}`,
+      s: i === 0 ? 24 : (i === 4 ? Math.max(24, world.lengthM - 85) : Math.round(lm.data[0])),
+    }));
+    const secBtns = document.querySelectorAll('#drawer-sectors .opt-btn');
+    secBtns.forEach((btn, i) => {
+      if (SECTORS[i]) {
+        btn.textContent = i === 4 ? `${SECTORS[i].label}（反向起點）` : SECTORS[i].label;
+      }
+    });
+    if (elDirFwdTitle) elDirFwdTitle.textContent = `⬇ ${m.fwdDirTag}`;
+    if (elDirFwdSub)   elDirFwdSub.textContent   = m.fwdLabel;
+    if (elDirRevTitle) elDirRevTitle.textContent = `⬆ ${m.revDirTag}`;
+    if (elDirRevSub)   elDirRevSub.textContent   = m.revLabel;
+  }
+
+  async function switchRoute(nextRouteId) {
+    const id = nextRouteId === 'pinglin' ? 'pinglin' : 'shipei';
+    if (routeSwitching) return;
+    if (id === activeRouteId) {
+      jumpTo(SECTORS[0].s, 0, 1, true);
+      menuOpen = false;
+      syncUI();
+      return;
+    }
+    routeSwitching = true;
+    if (elBtnRoute) elBtnRoute.textContent = '⏳';
+    try {
+      let data = routeCache[id];
+      if (!data && id === 'pinglin') {
+        if (typeof PINGLIN_DATA !== 'undefined') {
+          data = PINGLIN_DATA;
+        } else {
+          const mod = await import('./pinglin_data.js?v=20261229v22');
+          data = mod.PINGLIN_DATA;
+        }
+        routeCache[id] = data;
+      }
+      if (!data) throw new Error('Route dataset missing: ' + id);
+      const oldWorld = world;
+      const oldGpu = gpu;
+      activeRouteId = id;
+      world = new BeiyiWorld(data);
+      gpu = world.buildGPU(gl);
+      oldWorld.disposeGPU(gl, oldGpu);
+      phys.world = world;
+      traffic = buildBeiyiTraffic();
+      laneDown = traffic.filter(tc => tc.dir === 1);
+      laneUp   = traffic.filter(tc => tc.dir === -1);
+      camFired = new Uint8Array(world.speedCameras.length);
+      refreshRouteUI();
+      updateMinimapBounds();
+      if (window.__beiyi) {
+        window.__beiyi.world = world;
+        window.__beiyi.traffic = traffic;
+      }
+      menuOpen = false;
+      jumpTo(SECTORS[0].s, 0, 1, true);
+    } catch (err) {
+      console.error('switchRoute failed:', err);
+    } finally {
+      routeSwitching = false;
+      sceneDirty = true;
+      syncUI();
+    }
+  }
 
   function setTab(tab) {
     activeTab = tab;
@@ -1625,10 +1712,21 @@ export function bootBeiyiGame() {
       elBtnVeh.textContent = VEHICLE_SPECS[vehicleIdx].icon;
       elBtnVeh.title = `切換車款：${VEHICLE_SPECS[vehicleIdx].name} [G]`;
     }
+    if (elBtnRoute && !routeSwitching) {
+      const isPing = activeRouteId === 'pinglin';
+      elBtnRoute.textContent = isPing ? '🍵' : '⛰';
+      elBtnRoute.classList.toggle('active', isPing);
+      elBtnRoute.title = isPing
+        ? '目前：坪林 37.4K ⇄ 石牌 56.5K（國土茶園+北勢溪）· 點擊切換九彎十八拐 [M]'
+        : '目前：石牌 56.5K ⇄ 頭城 69.6K（九彎十八拐）· 點擊切換坪林段 [M]';
+    }
     if (elBtnDir) {
+      const m = world.meta;
       elBtnDir.textContent = routeDir === -1 ? '⬆' : '⇅';
       elBtnDir.classList.toggle('active', routeDir === -1);
-      elBtnDir.title = routeDir === -1 ? '目前：反向出發（頭城 68.5K → 石牌上坡）· 點擊切回下坡 [B]' : '目前：正向（石牌 56.5K → 頭城下坡）· 點擊反向出發 [B]';
+      elBtnDir.title = routeDir === -1
+        ? `目前：${m.revDirTag}（${m.revLabel}）· 點擊切回正向 [B]`
+        : `目前：${m.fwdDirTag}（${m.fwdLabel}）· 點擊反向出發 [B]`;
     }
     elBtnRot?.classList.toggle('active', forceLandscape || isForcedRot);
     elBtnMap.classList.toggle('active', showMap);
@@ -1639,6 +1737,7 @@ export function bootBeiyiGame() {
     elAutoPill.classList.toggle('hidden', !autoDrive);
     if (elLeftCtrl) elLeftCtrl.dataset.mode = ctrlMode;
 
+    document.querySelectorAll('#drawer-routes .opt-btn').forEach(b => b.classList.toggle('sel', b.dataset.route === activeRouteId));
     document.querySelectorAll('#drawer-vehicles .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.veh === vehicleIdx));
     document.querySelectorAll('#drawer-dir .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.dir === routeDir));
     document.querySelectorAll('#drawer-cams .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.cam === camMode));
@@ -1675,6 +1774,7 @@ export function bootBeiyiGame() {
   elPmNext?.addEventListener('click', (e) => { e.stopPropagation(); if (activePhotoIdx < ticketPhotos.length - 1) { activePhotoIdx++; renderPhotoModal(); } });
 
   elBtnVeh?.addEventListener('click', (e) => { e.stopPropagation(); selectVehicle(vehicleIdx + 1); });
+  elBtnRoute?.addEventListener('click', (e) => { e.stopPropagation(); switchRoute(activeRouteId === 'pinglin' ? 'shipei' : 'pinglin'); });
   elBtnDir?.addEventListener('click', (e) => { e.stopPropagation(); setDirection(-routeDir, true); });
   elBtnRot?.addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
   elBtnMap.addEventListener('click', (e) => { e.stopPropagation(); showMap = !showMap; syncUI(); });
@@ -1690,6 +1790,9 @@ export function bootBeiyiGame() {
 
   document.querySelectorAll('#drawer-tabs .tab-btn').forEach(btn => {
     btn.onclick = () => setTab(btn.dataset.tab);
+  });
+  document.querySelectorAll('#drawer-routes .opt-btn').forEach(btn => {
+    btn.onclick = () => { switchRoute(btn.dataset.route); };
   });
   document.querySelectorAll('#drawer-vehicles .opt-btn').forEach(btn => {
     btn.onclick = () => { selectVehicle(+btn.dataset.veh); };
@@ -1745,6 +1848,7 @@ export function bootBeiyiGame() {
         else if (menuOpen) { menuOpen = false; syncUI(); }
       }
       if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
+      if (k === 'KeyN') { switchRoute(activeRouteId === 'pinglin' ? 'shipei' : 'pinglin'); }
       if (k === 'KeyB') { setDirection(-routeDir, true); }
       if (k === 'KeyT') { timeIdx = (timeIdx + 1) % TIME_MODES.length; sceneDirty = true; syncUI(); }
       if (k === 'KeyC') { setCam(camMode + 1); }
@@ -2167,20 +2271,25 @@ export function bootBeiyiGame() {
     elStage.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
   }
 
+  refreshRouteUI();
   syncUI();
 
   // ===== FRAMELESS TRANSPARENT 1:1 GPS TRACK MINIMAP (Forza / CarX Style) =====
   const mapCanvas = document.getElementById('minimap');
   const mapCtx = mapCanvas.getContext('2d');
-  let mapMinX = 1e9, mapMaxX = -1e9, mapMinZ = 1e9, mapMaxZ = -1e9;
-  for (let i = 0; i < world.n; i++) {
-    if (world.rx[i] < mapMinX) mapMinX = world.rx[i];
-    if (world.rx[i] > mapMaxX) mapMaxX = world.rx[i];
-    if (world.rz[i] < mapMinZ) mapMinZ = world.rz[i];
-    if (world.rz[i] > mapMaxZ) mapMaxZ = world.rz[i];
-  }
+  let mapMinX = 1e9, mapMaxX = -1e9, mapMinZ = 1e9, mapMaxZ = -1e9, mapSpan = 1;
   const mapPad = 14;
-  const mapSpan = Math.max(mapMaxX - mapMinX, mapMaxZ - mapMinZ) || 1;
+  function updateMinimapBounds() {
+    mapMinX = 1e9; mapMaxX = -1e9; mapMinZ = 1e9; mapMaxZ = -1e9;
+    for (let i = 0; i < world.n; i++) {
+      if (world.rx[i] < mapMinX) mapMinX = world.rx[i];
+      if (world.rx[i] > mapMaxX) mapMaxX = world.rx[i];
+      if (world.rz[i] < mapMinZ) mapMinZ = world.rz[i];
+      if (world.rz[i] > mapMaxZ) mapMaxZ = world.rz[i];
+    }
+    mapSpan = Math.max(mapMaxX - mapMinX, mapMaxZ - mapMinZ) || 1;
+  }
+  updateMinimapBounds();
   const toMapX = (x) => mapPad + ((x - mapMinX) / mapSpan) * (mapCanvas.width - mapPad * 2);
   const toMapY = (z) => mapPad + ((z - mapMinZ) / mapSpan) * (mapCanvas.height - mapPad * 2);
 
@@ -2338,7 +2447,7 @@ export function bootBeiyiGame() {
       if (phys.s >= lm.data[0] - 400) zone = lm.name;
     }
     elZone.textContent = phys.finished
-      ? (pDir === -1 ? '🏁 抵達石牌縣界公園山頂！' : '🏁 抵達頭城二城終點！')
+      ? (pDir === -1 ? `🏁 抵達${world.meta.startName}！` : `🏁 抵達${world.meta.endName}！`)
       : zone;
     const mm = Math.floor(phys.runTime / 60);
     const ss = (phys.runTime % 60).toFixed(1).padStart(4, '0');
@@ -2443,7 +2552,8 @@ export function bootBeiyiGame() {
 
   window.__beiyi = {
     phys, world, specs: VEHICLE_SPECS, traffic, audio,
-    stepTraffic(dt) { stepTraffic(dt); },
+    switchRoute(id) { return switchRoute(id); },
+    getRouteId() { return activeRouteId; },
     setVehicle(i) { selectVehicle(i); },
     setDirection(d, jump = true) { setDirection(d, jump); },
     setTime(i) { timeIdx = i % TIME_MODES.length; sceneDirty = true; syncUI(); },
@@ -2508,12 +2618,21 @@ export function bootBeiyiGame() {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
     gl.depthMask(true);
 
-    P.ocean.use().set('uViewProj', vpM);
-    setCommonUniforms(P.ocean, tm, tSecNow, eye);
-    gl.bindVertexArray(gpu.ocean.vao);
-    gl.drawArrays(gl.TRIANGLES, 0, gpu.ocean.count);
+    if (gpu.ocean) {
+      P.ocean.use().set('uViewProj', vpM);
+      setCommonUniforms(P.ocean, tm, tSecNow, eye);
+      gl.bindVertexArray(gpu.ocean.vao);
+      gl.drawArrays(gl.TRIANGLES, 0, gpu.ocean.count);
+    }
 
-    P.terrain.use().set('uViewProj', vpM);
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
+    const lb = gpu.landBounds;
+    P.terrain.use()
+      .set('uViewProj', vpM)
+      .set('uLandTex', 4)
+      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
+      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0);
     setCommonUniforms(P.terrain, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.wideTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);

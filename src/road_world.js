@@ -23,15 +23,36 @@ function mulberry32(a) {
 }
 
 export class BeiyiWorld {
-  constructor() {
-    this.meta = BEIYI_DATA.meta;
-    this.landmarks = BEIYI_DATA.landmarks;
-    this.hairpins = BEIYI_DATA.hairpins;
+  constructor(data = BEIYI_DATA) {
+    this.data = data;
+    const rawMeta = data.meta || {};
+    this.meta = {
+      id: rawMeta.id || 'shipei',
+      shortName: rawMeta.shortName || '石牌 ⇄ 頭城',
+      title: rawMeta.title || '台9線 北宜公路 · 石牌縣界 → 九彎十八拐 → 頭城',
+      dataSource: rawMeta.dataSource || 'OSM + AWS Terrarium DEM',
+      startKm: rawMeta.startKm ?? 56.5,
+      endKm: rawMeta.endKm ?? 69.6,
+      startName: rawMeta.startName || '石牌縣界公園',
+      endName: rawMeta.endName || '頭城二城',
+      startShort: rawMeta.startShort || '石牌',
+      endShort: rawMeta.endShort || '頭城',
+      fwdLabel: rawMeta.fwdLabel || '石牌 56.5K → 頭城 69.6K',
+      revLabel: rawMeta.revLabel || '頭城 69.6K → 石牌 56.5K',
+      fwdDirTag: rawMeta.fwdDirTag || '正向下坡',
+      revDirTag: rawMeta.revDirTag || '反向挑戰',
+      hasOcean: rawMeta.hasOcean !== false,
+      hasNlscLand: !!rawMeta.hasNlscLand,
+      bridges: rawMeta.bridges || [],
+      ...rawMeta,
+    };
+    this.landmarks = data.landmarks;
+    this.hairpins = data.hairpins;
     this.n = this.meta.nPoints;
     this.ds = this.meta.ds;
     this.lengthM = this.meta.lengthM;
-    // 8 Authentic Taiwan 台9線 Fixed Radar Speed Cameras along Shipei -> Nine Bends -> Toucheng
-    this.speedCameras = [
+    // Authentic Taiwan 台9線 Fixed Radar Speed Cameras (route-specific!)
+    this.speedCameras = rawMeta.speedCameras || [
       { s:   420, km: '56.9K', limit: 50 },
       { s:  1650, km: '58.1K', limit: 40 },
       { s:  2900, km: '59.4K', limit: 40 },
@@ -42,7 +63,7 @@ export class BeiyiWorld {
       { s: 10850, km: '67.3K', limit: 50 },
     ];
 
-    const roadF32 = new Float32Array(decodeB64(BEIYI_DATA.roadB64));
+    const roadF32 = new Float32Array(decodeB64(data.roadB64));
     this.rx = new Float32Array(this.n);
     this.ry = new Float32Array(this.n);
     this.rz = new Float32Array(this.n);
@@ -115,13 +136,13 @@ export class BeiyiWorld {
     }
 
     // Decode terrain heightmaps (Int16 decimeters -> Float32 meters)
-    const locI16 = new Int16Array(decodeB64(BEIYI_DATA.localB64));
-    this.localMeta = BEIYI_DATA.local;
+    const locI16 = new Int16Array(decodeB64(data.localB64));
+    this.localMeta = data.local;
     this.localH = new Float32Array(locI16.length);
     for (let i = 0; i < locI16.length; i++) this.localH[i] = locI16[i] * 0.1;
 
-    const wideI16 = new Int16Array(decodeB64(BEIYI_DATA.wideB64));
-    this.wideMeta = BEIYI_DATA.wide;
+    const wideI16 = new Int16Array(decodeB64(data.wideB64));
+    this.wideMeta = data.wide;
     this.wideH = new Float32Array(wideI16.length);
     for (let i = 0; i < wideI16.length; i++) this.wideH[i] = wideI16[i] * 0.1;
   }
@@ -183,15 +204,61 @@ export class BeiyiWorld {
     const road = this._buildRoadMesh(gl);
     const leafTex = this._createFoliageAtlas(gl);
     const foliage = this._buildBotanicalFoliage(gl);
+    const landTex = this._createLandTex(gl);
+    const lm = this.localMeta;
     return {
       road,
       localTerrain: this._buildHeightmapMesh(gl, this.localH, this.localMeta),
       wideTerrain: this._buildHeightmapMesh(gl, this.wideH, this.wideMeta),
-      ocean: this._buildOceanQuad(gl),
+      ocean: this.meta.hasOcean ? this._buildOceanQuad(gl) : null,
       props: this._buildInstancedProps(gl),
       foliage,
       leafTex,
+      landTex,
+      hasLandTex: !!this.data.landPngB64,
+      landBounds: [lm.x0, lm.z0, 1.0 / Math.max(1, lm.x1 - lm.x0), 1.0 / Math.max(1, lm.z1 - lm.z0)],
     };
+  }
+
+  _createLandTex(gl) {
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    // 1x1 fallback pixel (forest biome = 0) so shader is immediately valid before PNG decode finishes
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([56, 78, 46, 0]));
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    if (this.data.landPngB64 && typeof Image !== 'undefined') {
+      const img = new Image();
+      img.onload = () => {
+        if (!gl.isTexture(tex)) return;
+        gl.bindTexture(gl.TEXTURE_2D, tex);
+        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      };
+      img.src = 'data:image/png;base64,' + this.data.landPngB64;
+    }
+    return tex;
+  }
+
+  disposeGPU(gl, gpu) {
+    if (!gpu) return;
+    const delMesh = (m) => {
+      if (!m) return;
+      if (m.vao) gl.deleteVertexArray(m.vao);
+      if (m.vbo) gl.deleteBuffer(m.vbo);
+      if (m.ebo) gl.deleteBuffer(m.ebo);
+      if (m.ibo) gl.deleteBuffer(m.ibo);
+    };
+    delMesh(gpu.road);
+    delMesh(gpu.localTerrain);
+    delMesh(gpu.wideTerrain);
+    delMesh(gpu.ocean);
+    for (const p of (gpu.props || [])) delMesh(p);
+    for (const f of (gpu.foliage || [])) delMesh(f);
+    if (gpu.leafTex) gl.deleteTexture(gpu.leafTex);
+    if (gpu.landTex) gl.deleteTexture(gpu.landTex);
   }
 
   _buildRoadMesh(gl) {
@@ -699,15 +766,22 @@ export class BeiyiWorld {
     const houses = [], sheds = [], towers = [], shipeis = [], refls = [], warns = [], gates = [];
     const rf = {};
 
-    // Place Shipei County Line Park Landmark right beside the starting overlook (s = 32m, left rest area)
-    this.sampleRoad(32, rf);
+    // Place Shipei County Line Park Landmark at 56.5K (start on Shipei->Toucheng, finish on Pinglin->Shipei!)
+    const isPinglin = this.meta.id === 'pinglin';
+    const shS = isPinglin ? (this.lengthM - 55) : 32;
+    this.sampleRoad(shS, rf);
     const shYaw = Math.atan2(rf.fx, rf.fz);
     shipeis.push(rf.x - rf.rx * 17.5, rf.y + 0.1, rf.z - rf.rz * 17.5, shYaw, 1, 1, 1, 0.5);
 
-    // Place Iconic 56.5K "頭城鎮 Toucheng Township" Overhead Cantilever Gate + Fan Palms at s = 54m (right side!)
-    this.sampleRoad(54, rf);
+    // Place Iconic 56.5K Cantilever Gate + Fan Palms at Shipei County Line (and Pinglin start welcome gate!)
+    const gateS = isPinglin ? (this.lengthM - 42) : 54;
+    this.sampleRoad(gateS, rf);
     const gateYaw = Math.atan2(-rf.fx, -rf.fz);
     gates.push(rf.x + rf.rx * 5.2, rf.y, rf.z + rf.rz * 5.2, gateYaw, 1, 1, 1, 0.5);
+    if (isPinglin) {
+      this.sampleRoad(54, rf);
+      gates.push(rf.x + rf.rx * 5.2, rf.y, rf.z + rf.rz * 5.2, Math.atan2(-rf.fx, -rf.fz), 1, 1, 1, 0.5);
+    }
 
     // Yellow/Black Chevron Signs on outer curves + Authentic Centerline Orange Flexible Bollards (shipei_510.jpg!)
     for (let s = 40; s < this.lengthM - 40; s += 10) {
@@ -829,14 +903,35 @@ export class BeiyiWorld {
       kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
     }
 
-    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 69.6K Toucheng Finish/Start Line (with 85m runoff!)
-    for (const gs of [160, 4000, 8500, this.lengthM - 95]) {
+    // Average Speed Camera Gantries evenly along route + Finish/Start Line (with 85m runoff!)
+    const gantrySpots = [160, Math.round(this.lengthM * 0.34), Math.round(this.lengthM * 0.68), this.lengthM - 95];
+    for (const gs of gantrySpots) {
       this.sampleRoad(gs, rf);
       const yaw = Math.atan2(rf.fx, rf.fz);
       gantries.push(rf.x, rf.y, rf.z, yaw, 1, 1, 1, 0.5);
     }
 
-    // Checkered Racing Start / Finish Line Asphalt Strip (placed at Shipei 68m & Toucheng lengthM - 95m!)
+    // Authentic Taiwan Mountain Highway Bridge Portals (坪林橋 / 石𥕢橋 / 青山橋 / 碧湖橋 / 湖底橋)
+    const bridgeM = makeMesh();
+    // Classic Taiwan red-and-white concrete bridge abutment pillars + overhead teal steel arch rib
+    bridgeM.box(-5.25, 0.85, 0, 0.34, 0.85, 0.42, 0.86, 0.87, 0.88, 0.1);
+    bridgeM.box( 5.25, 0.85, 0, 0.34, 0.85, 0.42, 0.86, 0.87, 0.88, 0.1);
+    bridgeM.box(-5.25, 1.50, 0, 0.36, 0.16, 0.44, 0.82, 0.14, 0.12, 0.3);
+    bridgeM.box( 5.25, 1.50, 0, 0.36, 0.16, 0.44, 0.82, 0.14, 0.12, 0.3);
+    bridgeM.box(-5.25, 3.60, 0, 0.20, 2.00, 0.24, 0.78, 0.14, 0.12, 0.15);
+    bridgeM.box( 5.25, 3.60, 0, 0.20, 2.00, 0.24, 0.78, 0.14, 0.12, 0.15);
+    bridgeM.box( 0.00, 5.65, 0, 5.45, 0.24, 0.24, 0.78, 0.14, 0.12, 0.15);
+    const bridgeInst = [];
+    for (const br of (this.meta.bridges || [])) {
+      const span = Math.max(12, br.s1 - br.s0);
+      const step = span > 60 ? 28 : span;
+      for (let bs = br.s0; bs <= br.s1 + 1; bs += step) {
+        this.sampleRoad(bs, rf);
+        bridgeInst.push(rf.x, rf.y, rf.z, Math.atan2(rf.fx, rf.fz), 1, 1, 1, 0.5);
+      }
+    }
+
+    // Checkered Racing Start / Finish Line Asphalt Strip (placed at Start 68m & Finish lengthM - 95m!)
     const checkeredM = makeMesh();
     const tiles = 16;
     const tileW = 8.4 / tiles;
@@ -856,16 +951,16 @@ export class BeiyiWorld {
       finishLines.push(rf.x, rf.y, rf.z, fyaw, 1, 1, 1, 0.5);
     }
 
-    // 98 Real OSM Buildings along Nine Bends & Toucheng foothills!
-    for (const b of (BEIYI_DATA.buildings || [])) {
+    // Real OSM Buildings along the active route!
+    for (const b of (this.data.buildings || [])) {
       const [bx, by, bz, bw, bh, bd, byaw, style] = b;
       const th = this.sampleLocalHeight(bx, bz) || by;
       const arr = style === 1 ? sheds : houses;
       arr.push(bx, th - 0.6, bz, byaw, bw, bh, bd, rng());
     }
 
-    // 19 Real Taipower High-Voltage Steel Towers!
-    for (const t of (BEIYI_DATA.towers || [])) {
+    // Real Taipower High-Voltage Steel Towers!
+    for (const t of (this.data.towers || [])) {
       const [tx, ty, tz] = t;
       const th = this.sampleLocalHeight(tx, tz) || ty;
       towers.push(tx, th - 1.0, tz, 0.4, 1, 1, 1, 0.5);
@@ -911,6 +1006,7 @@ export class BeiyiWorld {
       uploadInstanced(mirM, mirrors),
       uploadInstanced(kmM, kms),
       uploadInstanced(gantryM, gantries),
+      uploadInstanced(bridgeM, bridgeInst),
       uploadInstanced(checkeredM, finishLines),
       uploadInstanced(bldHouseM, houses),
       uploadInstanced(bldShedM, sheds),
