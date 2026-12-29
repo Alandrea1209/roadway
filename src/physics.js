@@ -1,0 +1,479 @@
+// 120 Hz Fixed-Timestep JDM Touge FR Sports Car Physics
+// Features: real downhill/uphill gravity on 1:1 Beiyi grades, 6-speed gearbox, turbo boost,
+// controllable touge drift oversteer, guardrail scrape collision, and particle emitters.
+
+const WALL_INNER  = 4.78; // inner face of steel guardrail (4.90m) & concrete toe-wall (4.92m) with clean safety margin
+
+const DEFAULT_SPEC = {
+  id: 'jdm', isMoto: false, isCvt: false, hasTurbo: true, driftAllow: true, audioType: 'jdm',
+  halfW: 1.04, halfL: 2.40, wheelR: 0.33, wheelbase: 2.68,
+  gearRatios: [3.15, 2.08, 1.48, 1.12, 0.90, 0.74],
+  gearMaxV:   [13.5, 21.8, 30.8, 40.5, 49.5, 56.0],
+  redline: 8400, idleRpm: 1050, maxSpeed: 52.0, accelBase: 4.25, brakeDecel: 12.2,
+  maxLatA: 9.8, driftLatA: 14.0, baseLock: 0.32,
+  maxLean: 0, maxRoll: 0.075, rollGain: 0.042,
+};
+
+export class JdmPhysics {
+  constructor(world, spec = DEFAULT_SPEC) {
+    this.world = world;
+    this.spec = spec || DEFAULT_SPEC;
+    this.rf = {};
+    this.particles = [];
+    this.reset(24);
+  }
+
+  setVehicle(spec) {
+    this.spec = spec || DEFAULT_SPEC;
+    this.gear = 1;
+    this.rpm = this.spec.idleRpm;
+    this.slip = 0;
+    this.roll = 0;
+    this.pitch = 0;
+    this.driftActive = false;
+    this.driftScore = 0;
+    this.v = Math.min(this.v, this.spec.maxSpeed);
+    this.clampToWalls();
+    this._syncPose();
+  }
+
+  reset(startS = 24, dir = this.dir || 1) {
+    this.dir = dir < 0 ? -1 : 1; // +1 = 石牌→頭城 (下坡), -1 = 頭城→石牌 (反向/上坡)
+    this.s = Math.max(10, Math.min(this.world.lengthM - 50, startS));
+    this.d = this.dir * 2.05; // Taiwan right-hand traffic lane for both downhill (+2.05) and uphill (-2.05)!
+    this.v = 0;    // speed (m/s)
+    this.yawRel = 0;  // heading offset relative to driver travel direction (rad, + = right)
+    this.slip = 0;    // rear drift slip angle (rad)
+    this.steer = 0;   // front wheel steering angle (rad)
+    this.wheelSpin = 0;
+    this.gear = 1;
+    this.rpm = this.spec ? this.spec.idleRpm : 1100;
+    this.boost = -0.35; // bar
+    this.throttle = 0;
+    this.brake = 0;
+    this.handbrake = 0;
+    this.pitch = 0;   // dynamic nose dive / squat / superbike wheelie
+    this.roll = 0;    // dynamic body roll (cars/trucks) or cornering lean (motorcycles!)
+    this.leanDeg = 0; // live motorcycle lean angle in degrees for HUD
+    this.accelG = 0;  // smoothed longitudinal G-force for camera surge & FOV punch
+    this.shiftCut = 0; // momentary torque cut during gear shifts (0 on CVT, crisp on quickshifter, heavy on trucks)
+    this.backfire = 0;
+    this.prevThrottle = 0;
+    this.scrape = 0;
+    this.camShake = 0;
+    this.driftDist = 0;
+    this.driftScore = 0;
+    this.lastDriftBank = 0;
+    this.driftBannerTimer = 0;
+    this.totalDriftScore = 0;
+    this.driftActive = false;
+    this.runTime = 0;
+    this.finished = false;
+    this.topSpeed = 0;
+    this.particles.length = 0;
+    this.clampToWalls();
+    this._syncPose();
+  }
+
+  step(input, dt, rainLevel = 0) {
+    const w = this.world;
+    const sp = this.spec;
+    const dir = this.dir || 1;
+    const rf = w.sampleRoad(this.s, this.rf);
+    const wetGrip = 1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13;
+
+    if (this.v > 0.5 && !this.finished) this.runTime += dt;
+    this.driftBannerTimer = Math.max(0, this.driftBannerTimer - dt);
+    this.shiftCut = Math.max(0, this.shiftCut - dt);
+
+    // Smooth driver inputs (supports analog gas/brake from 2D joystick or gamepad + optional Smart Auto-Gas!)
+    const tgtBrk = typeof input.brake === 'number' ? Math.max(0, Math.min(1, input.brake)) : (input.brake ? 1 : 0);
+    const tgtHb  = input.handbrake ? 1 : 0;
+    let tgtGas = typeof input.gas === 'number' ? Math.max(0, Math.min(1, input.gas)) : (input.gas ? 1 : 0);
+    if (tgtGas < 0.05 && input.autoGas && tgtBrk < 0.1) {
+      // Smart Auto-Gas: adapts corner entry speed cleanly to each vehicle class (fast on superbike, steady on heavy truck!)
+      const aheadS = Math.max(0, Math.min(w.lengthM - 1, this.s + dir * 26));
+      const aheadK = Math.max(Math.abs(rf.k), Math.abs(w.sampleRoad(aheadS, {}).k));
+      const classCap = Math.min(sp.maxSpeed * 0.72, sp.maxLatA > 10 ? 24.5 : (sp.halfL > 3.0 ? 15.5 : 22.0));
+      const cornerFactor = (sp.halfL > 3.0 ? 0.31 : (sp.isMoto ? 0.42 : 0.40)) * wetGrip;
+      const smartCap = Math.max(8.5, Math.min(classCap, cornerFactor / Math.sqrt(aheadK + 0.00025)));
+      tgtGas = this.v < smartCap ? 0.78 : (this.v < smartCap + 2.5 ? 0.25 : 0.0);
+    }
+    const rawStr = Math.max(-1, Math.min(1, ((input.right ? 1 : 0) - (input.left ? 1 : 0)) + (input.steerAnalog || 0)));
+    const sens = typeof input.steerSens === 'number' ? input.steerSens : 1.0;
+    // Progressive center-precision steering curve: tiny thumb nudges = fine lane control, full push = full hairpin lock
+    const absStr = Math.abs(rawStr);
+    const shapedStr = Math.sign(rawStr) * (0.22 * absStr + 0.78 * Math.pow(absStr, 2.35));
+
+    // Exhaust backfire pop on high-RPM throttle lift (sporty vehicles)
+    if (!sp.isCvt && sp.audioType !== 'diesel' && this.prevThrottle > 0.6 && tgtGas < 0.2 && this.rpm > sp.redline * 0.62) {
+      this.backfire = 1.0;
+    }
+    this.prevThrottle = tgtGas;
+    this.backfire = Math.max(0, this.backfire - dt * 6.5);
+
+    // Distinct throttle responsiveness: instant twist-grip on superbike, snappy CVT on scooter, weighty diesel spool on 6x4 trucks!
+    const gasResp = sp.id === 'superbike' ? 24.0
+      : sp.id === 'scooter' ? 18.0
+      : sp.halfL > 3.0 ? 4.8
+      : sp.id === 'truck' ? 9.5 : 13.5;
+    this.throttle += (tgtGas - this.throttle) * Math.min(1, dt * gasResp);
+    this.brake    += (tgtBrk - this.brake)    * Math.min(1, dt * (sp.halfL > 3.0 ? 8.5 : 16));
+    this.handbrake = tgtHb;
+
+    // Speed-sensitive lateral-G steering scaled to each vehicle's wheelbase, tire grip, and rain wetness
+    const maxLatA = (this.handbrake > 0.5 && sp.driftAllow ? sp.driftLatA : sp.maxLatA) * (0.82 + 0.18 * sens) * wetGrip;
+    const baseLock = sp.baseLock * (0.85 + 0.15 * sens);
+    const gripLimitSteer = Math.atan((maxLatA * sp.wheelbase) / Math.max(36, this.v * this.v));
+    const maxSteer = Math.min(baseLock, gripLimitSteer);
+    const isReleasing = absStr < 0.04;
+    const isCountering = shapedStr * this.steer < -0.005;
+    const steerScale = sp.halfL > 3.0 ? 0.72 : (sp.isMoto ? 1.12 : 1.0);
+    const steerRate = (isReleasing ? 16.0 : (isCountering ? 14.0 : 7.8 * (0.85 + 0.15 * sens))) * steerScale;
+    this.steer += (shapedStr * maxSteer - this.steer) * Math.min(1, dt * steerRate);
+
+    // Per-vehicle transmission: CVT (150cc Scooter) OR Multi-Speed Gearbox with distinct shift-cut durations
+    const absV = Math.abs(this.v);
+    const nGears = sp.gearRatios.length;
+    let targetRpm;
+    if (sp.isCvt) {
+      this.gear = 1;
+      const spdFrac = Math.min(1, absV / sp.maxSpeed);
+      // Authentic scooter CVT: jumps promptly into 5800-7400 RPM torque band on launch, rises smoothly toward top speed!
+      targetRpm = sp.idleRpm + this.throttle * 4600 * (0.72 + 0.28 * spdFrac) + spdFrac * 2900;
+    } else {
+      if (this.gear > nGears) this.gear = nGears;
+      if (this.gear < nGears && absV > sp.gearMaxV[this.gear - 1] * 0.93) {
+        this.gear++;
+        // Quickshifter pop on superbike (0.045s), crisp 6MT on JDM (0.11s), heavy commercial shift on trucks (0.26s)
+        this.shiftCut = sp.id === 'superbike' ? 0.045 : (sp.halfL > 3.0 ? 0.26 : (sp.id === 'truck' ? 0.18 : 0.11));
+        if (sp.audioType !== 'diesel') this.backfire = Math.max(this.backfire, sp.id === 'superbike' ? 0.85 : 0.65);
+      } else if (this.gear > 1 && absV < sp.gearMaxV[this.gear - 2] * 0.72) {
+        this.gear--;
+      }
+      const gearTop = sp.gearMaxV[this.gear - 1];
+      targetRpm = sp.idleRpm + (absV / gearTop) * (sp.redline - sp.idleRpm - 350) + (this.driftActive ? 450 : 0);
+    }
+    const rpmResp = sp.id === 'superbike' ? 18.0 : (sp.halfL > 3.0 ? 6.5 : 12.0);
+    this.rpm += (Math.min(sp.redline, Math.max(sp.idleRpm * 0.9, targetRpm)) - this.rpm) * Math.min(1, dt * rpmResp);
+
+    // Turbo boost spool (dramatic turbo kick on JDM, steady diesel boost on heavy trucks)
+    if (sp.hasTurbo) {
+      const spoolStart = sp.idleRpm + (sp.redline - sp.idleRpm) * (sp.id === 'jdm' ? 0.28 : 0.20);
+      const spoolSpan  = Math.max(500, (sp.redline - sp.idleRpm) * (sp.id === 'jdm' ? 0.36 : 0.48));
+      const maxBar = sp.audioType === 'diesel' ? 1.80 : 1.45;
+      const tgtBoost = (this.throttle > 0.2 && this.shiftCut <= 0)
+        ? (-0.2 + maxBar * this.throttle * Math.min(1, Math.max(0, this.rpm - spoolStart) / spoolSpan))
+        : -0.45;
+      const spoolRate = sp.id === 'jdm' ? 4.2 : (sp.audioType === 'diesel' ? 2.4 : 3.6);
+      this.boost += (tgtBoost - this.boost) * Math.min(1, dt * (tgtBoost > this.boost ? spoolRate : 11.0));
+    } else {
+      this.boost = 0;
+    }
+
+    // ===== DISTINCT PER-VEHICLE ACCELERATION CURVES =====
+    const rpmFrac = Math.min(1, Math.max(0, (this.rpm - sp.idleRpm) / Math.max(1000, sp.redline - sp.idleRpm)));
+    const spdFrac = Math.min(1, absV / Math.max(10, sp.maxSpeed));
+    let torqueCurve = 1.0;
+    let boostMul = 1.0;
+
+    if (sp.id === 'superbike') {
+      // 1000cc Inline-4: smooth low end, EXPLOSIVE high-RPM powerband rush above 7,500 RPM!
+      torqueCurve = rpmFrac < 0.45
+        ? (0.76 + rpmFrac * 0.65)
+        : (1.05 + Math.pow((rpmFrac - 0.45) / 0.55, 1.25) * 0.58);
+    } else if (sp.id === 'scooter') {
+      // 150cc CVT Scooter: very punchy 0-48 km/h urban launch, noticeably tapers off above 58 km/h!
+      const launchPop = absV < 13.0 ? (1.42 - (absV / 13.0) * 0.36) : Math.max(0.24, 1.06 - (spdFrac - 0.36) * 1.48);
+      torqueCurve = launchPop;
+    } else if (sp.id === 'jdm') {
+      // 90s JDM Turbo: noticeable lag at low RPM, violent turbo boost surge above +0.4 BAR!
+      torqueCurve = 0.68 + 0.42 * Math.sin(rpmFrac * Math.PI * 0.92);
+      boostMul = 1.0 + Math.max(0, this.boost) * 0.48;
+    } else if (sp.id === 'suv') {
+      // 4x4 SUV: broad low-mid torque, heavier aero drag at speed
+      torqueCurve = 0.92 + 0.26 * Math.sin(Math.min(1, rpmFrac * 1.15) * Math.PI);
+      boostMul = 1.0 + Math.max(0, this.boost) * 0.22;
+    } else if (sp.id === 'truck') {
+      // Taiwan Blue Mini-Truck: punchy short 1st/2nd utility gears, weak top end
+      torqueCurve = (this.gear <= 2 ? 1.24 : 0.88) * Math.max(0.45, 1.05 - spdFrac * 0.58);
+    } else {
+      // 6x4 Heavy Gravel Dump & Logistics Box Truck: heavy diesel inertia, deep low-RPM pull that falls off past 2200 RPM
+      torqueCurve = rpmFrac < 0.72 ? (0.86 + 0.28 * Math.sin((rpmFrac / 0.72) * Math.PI)) : 0.62;
+      boostMul = 1.0 + Math.max(0, this.boost) * 0.16;
+    }
+
+    const gearRatio = sp.gearRatios[Math.min(nGears - 1, this.gear - 1)];
+    const shiftMul = this.shiftCut > 0 ? 0.12 : 1.0;
+    const driveAccel = this.throttle * shiftMul * (sp.accelBase * (gearRatio / 2.08) * torqueCurve * boostMul);
+    const brakeDecel = (this.brake * sp.brakeDecel + this.handbrake * (sp.isMoto ? 7.5 : 6.5)) * wetGrip;
+    const engineBrake = (1.0 - this.throttle) * (0.52 + 0.55 * (gearRatio / 2.08)) * Math.min(1, absV / 3.5);
+    const aeroDragK = sp.halfL > 3.0 ? 0.00165 : (sp.id === 'suv' || sp.id === 'truck' ? 0.00105 : (sp.isMoto ? 0.00056 : 0.00072));
+    const aeroRollingDrag = aeroDragK * this.v * this.v + (sp.halfL > 3.0 ? 0.34 : 0.24);
+    // Heavy loaded gravel/box trucks feel real downhill momentum (+1) & uphill climb load (-1) on Beiyi's 9% slopes!
+    const gravScale = sp.halfL > 3.0 ? 1.18 : 1.0;
+    const gravAccel = -9.81 * (dir * rf.grade) * Math.cos(this.yawRel) * gravScale;
+
+    const steerTurnRate = (this.v / sp.wheelbase) * Math.tan(this.steer);
+    const lateralG = Math.abs(this.v * steerTurnRate) / 9.81;
+    const turnScrub = Math.min(1.8, lateralG * lateralG * 0.28);
+
+    let accel = driveAccel + gravAccel - Math.sign(this.v) * (aeroRollingDrag + engineBrake + turnScrub);
+    if (this.v > 0.2) {
+      accel -= brakeDecel;
+    } else if (this.brake > 0.3 && this.throttle < 0.1) {
+      accel = -(sp.isMoto ? 2.2 : 3.8) * this.brake;
+    } else if (this.v < -0.2 && this.throttle > 0.1) {
+      accel += 10.0;
+    } else if (Math.abs(this.v) <= 0.25 && this.throttle < 0.05 && this.brake > 0.1) {
+      this.v = 0;
+      accel = 0;
+    }
+
+    if (Math.abs(this.slip) > 0.12) {
+      accel -= Math.abs(this.slip) * 2.4;
+    }
+
+    const prevV = this.v;
+    this.v = Math.max(sp.isMoto ? -3.5 : -10, Math.min(sp.maxSpeed, this.v + accel * dt));
+    const netAccelG = ((this.v - prevV) / dt) / 9.81;
+    this.accelG += (Math.max(-1.6, Math.min(1.8, netAccelG)) - this.accelG) * Math.min(1, dt * 8.5);
+    if (this.v * 3.6 > this.topSpeed) this.topSpeed = this.v * 3.6;
+
+    // Intentional drift for drift-capable 4-wheelers (JDM / SUV / Blue Mini-Truck); motorcycles stay planted & lean!
+    const wantDrift = sp.driftAllow && this.v > 9.0 && Math.abs(this.steer) > 0.08 &&
+      (this.handbrake > 0.5 || (this.brake > 0.45 && this.v > 17.0 && lateralG > 1.05));
+
+    const tgtSlip = wantDrift
+      ? Math.sign(this.steer) * Math.min(0.46, (0.18 + this.handbrake * 0.24 + Math.max(0, lateralG - 0.9) * 0.14))
+      : 0;
+    this.slip += (tgtSlip - this.slip) * Math.min(1, dt * (wantDrift ? 6.5 : 11.5));
+    this.driftActive = Math.abs(this.slip) > 0.11 && this.v > 8.5;
+
+    const forwardV = this.v * Math.cos(this.yawRel);
+    const roadTurnRate = forwardV * (dir * rf.k);
+    const bankTurn = -(dir * rf.bank) * 0.10 * Math.min(1, absV / 14);
+    const alignAssist = isReleasing
+      ? -this.yawRel * Math.min(4.8, 2.4 + absV * 0.09)
+      : (this.steer * this.yawRel < 0
+          ? -this.yawRel * 1.45
+          : (Math.abs(this.yawRel) > 0.22 && !this.driftActive ? -this.yawRel * 0.72 : 0));
+    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + alignAssist - roadTurnRate;
+    this.yawRel += yawRate * dt;
+    this.yawRel = Math.max(-0.92, Math.min(0.92, this.yawRel));
+
+    const travelHeading = this.yawRel - this.slip * 0.38;
+    const ds = dir * this.v * Math.cos(travelHeading) * dt;
+    const dd = dir * this.v * Math.sin(travelHeading) * dt;
+    this.s += ds;
+    this.d += dd;
+
+    // Exact Oriented-Bounding-Box (OBB) + road-curvature sagitta guardrail/wall collision:
+    // Zero wall clipping AND zero magnetic wall-glue in BOTH downhill (+1) and uphill (-1) directions!
+    this.scrape = Math.max(0, this.scrape - dt * 5);
+    const maxD = this.maxLateralD(this.yawRel, rf.k);
+    if (Math.abs(this.d) > maxD) {
+      const side = Math.sign(this.d);       // world road-frame wall side (+1 or -1)
+      const driverSide = side * dir;        // driver-frame wall side (+1 = driver right, -1 = driver left)
+      const impactYaw = this.yawRel * driverSide;
+      const steeringAway = this.steer * driverSide < -0.02;
+      if (impactYaw > 0.01) {
+        // Nose hitting wall: deflect smoothly away from wall so car unsticks cleanly
+        this.yawRel = -driverSide * Math.min(0.08, Math.max(0.03, impactYaw * 0.25));
+        this.v *= Math.max(0.60, 1.0 - Math.sin(impactYaw) * 0.28 - 0.08 * dt * 10);
+        this.slip *= 0.25;
+        const safeD = this.maxLateralD(this.yawRel, rf.k);
+        this.d = side * Math.max(0, safeD - 0.05);
+        if (absV > 3.5) {
+          this.scrape = 1.0;
+          this.camShake = Math.min(0.4, this.camShake + 0.14);
+          this._emitSparks(driverSide);
+        }
+      } else {
+        // Car is already pointing parallel or AWAY from the wall:
+        // NEVER kill yawRel or speed when pulling away — simply push car inward so rear corner pivots cleanly off the rail!
+        if (!steeringAway && Math.abs(this.yawRel) > 0.55) {
+          this.yawRel *= 0.92;
+        }
+        this.slip *= 0.65;
+        this.d = side * maxD;
+      }
+    }
+
+    if (dir === 1) {
+      if (this.s < 8) { this.s = 8; this.v = Math.max(0, this.v); }
+      if (this.s >= w.lengthM - 35) {
+        this.s = w.lengthM - 35;
+        this.finished = true;
+      }
+    } else {
+      if (this.s > w.lengthM - 25) { this.s = w.lengthM - 25; this.v = Math.max(0, this.v); }
+      if (this.s <= 35) {
+        this.s = 35;
+        this.finished = true;
+      }
+    }
+
+    // Drift scoring with transient pop-up banner
+    if (this.driftActive) {
+      this.driftDist += absV * dt;
+      this.driftScore += absV * Math.abs(this.slip) * 85 * dt;
+      this.driftBannerTimer = 1.8;
+    } else if (this.driftScore > 80) {
+      this.lastDriftBank = Math.round(this.driftScore);
+      this.totalDriftScore += this.lastDriftBank;
+      this.driftScore = 0;
+      this.driftDist = 0;
+      this.driftBannerTimer = 2.0;
+    } else {
+      this.driftScore = Math.max(0, this.driftScore - 240 * dt);
+    }
+
+    // Dynamic chassis pitch: superbike wheelie lift under hard acceleration, SUV soft squat/dive, JDM crisp squat!
+    const pitchScale = sp.id === 'superbike' ? 0.0085
+      : sp.id === 'scooter' ? 0.0050
+      : sp.id === 'suv' || sp.id === 'truck' ? 0.0046
+      : sp.halfL > 3.0 ? 0.0036 : 0.0030;
+    const maxPitch = sp.id === 'superbike' ? 0.14 : (sp.isMoto ? 0.085 : 0.068);
+    const tgtPitch = Math.max(-maxPitch, Math.min(maxPitch, -accel * pitchScale));
+    let tgtRoll;
+    if (sp.isMoto) {
+      // REAL MOTORCYCLE CORNERING LEAN: roll < 0 leans RIGHT (+rx) into right turns; roll > 0 leans LEFT (-rx)!
+      const leanDir = Math.sign(steerTurnRate);
+      const leanAngle = Math.min(sp.maxLean, Math.atan(lateralG * 1.18) * Math.min(1, absV / 4.5));
+      tgtRoll = -leanDir * leanAngle;
+    } else {
+      // 4-wheelers & tall trucks roll outward slightly under cornering G-force!
+      const rollDir = Math.sign(steerTurnRate);
+      tgtRoll = rollDir * Math.min(sp.maxRoll, Math.min(1.8, lateralG) * sp.rollGain);
+    }
+    this.pitch += (tgtPitch - this.pitch) * Math.min(1, dt * 10);
+    this.roll  += (tgtRoll  - this.roll)  * Math.min(1, dt * (sp.isMoto ? 7.8 : 9.0));
+    this.leanDeg = sp.isMoto ? Math.round(Math.abs(this.roll) * 57.2958) : 0;
+    this.wheelSpin += (this.v / sp.wheelR) * dt;
+    this.camShake = Math.max(0, this.camShake - dt * 2.2);
+
+    this._syncPose();
+
+    if (this.driftActive && Math.random() < 0.72) {
+      this._emitTireSmoke();
+    }
+    this._stepParticles(dt);
+  }
+
+  maxLateralD(yaw = this.yawRel, k = this.rf.k || 0) {
+    const sp = this.spec;
+    const hw = sp.halfW + (sp.isMoto ? Math.abs(Math.sin(this.roll)) * 0.42 : 0);
+    const hl = sp.halfL;
+    const reach = hw * Math.abs(Math.cos(yaw)) + hl * Math.abs(Math.sin(yaw));
+    const sagitta = 0.5 * Math.abs(k) * hl * hl;
+    return Math.max(0.85, WALL_INNER - reach - sagitta);
+  }
+
+  clampToWalls() {
+    const rf = this.world.sampleRoad(this.s, this.rf);
+    const maxD = this.maxLateralD(this.yawRel, rf.k);
+    if (Math.abs(this.d) > maxD) {
+      this.d = Math.sign(this.d) * maxD;
+    }
+  }
+
+  _syncPose() {
+    const rf = this.world.sampleRoad(this.s, this.rf);
+    const dir = this.dir || 1;
+    // World position on road surface
+    this.pos = [
+      rf.x + rf.rx * this.d,
+      rf.y + rf.ry * this.d,
+      rf.z + rf.rz * this.d,
+    ];
+    // Driver-aligned road basis (flips both fwd and right when dir === -1 so handedness stays +1!)
+    const rfx = rf.fx * dir, rfy = rf.fy * dir, rfz = rf.fz * dir;
+    const rrx = rf.rx * dir, rry = rf.ry * dir, rrz = rf.rz * dir;
+    // Build orthonormal car basis rotated by yawRel (+ chassis pitch & roll/lean)
+    const cy = Math.cos(this.yawRel), sy = Math.sin(this.yawRel);
+    const fx0 = rfx * cy + rrx * sy;
+    const fy0 = rfy * cy + rry * sy;
+    const fz0 = rfz * cy + rrz * sy;
+    const rx0 = rrx * cy - rfx * sy;
+    const ry0 = rry * cy - rfy * sy;
+    const rz0 = rrz * cy - rfz * sy;
+    const ux0 = rf.ux, uy0 = rf.uy, uz0 = rf.uz;
+
+    // Apply body roll / motorcycle lean around forward, pitch around right
+    const cr = Math.cos(this.roll), sr = Math.sin(this.roll);
+    const rx1 = rx0 * cr + ux0 * sr, ry1 = ry0 * cr + uy0 * sr, rz1 = rz0 * cr + uz0 * sr;
+    const ux1 = ux0 * cr - rx0 * sr, uy1 = uy0 * cr - ry0 * sr, uz1 = uz0 * cr - rz0 * sr;
+
+    const cp = Math.cos(this.pitch), sp = Math.sin(this.pitch);
+    const fx2 = fx0 * cp + ux1 * sp, fy2 = fy0 * cp + uy1 * sp, fz2 = fz0 * cp + uz1 * sp;
+    const ux2 = ux1 * cp - fx0 * sp, uy2 = uy1 * cp - fy0 * sp, uz2 = uz1 * cp - fz0 * sp;
+
+    this.right = [rx1, ry1, rz1];
+    this.up    = [ux2, uy2, uz2];
+    this.fwd   = [fx2, fy2, fz2];
+    // Column-major 3x3 rotation matrix for WebGL shader (col0=right, col1=up, col2=fwd)
+    this.rotMat3 = new Float32Array([
+      rx1, ry1, rz1,
+      ux2, uy2, uz2,
+      fx2, fy2, fz2,
+    ]);
+  }
+
+  _emitTireSmoke() {
+    const sp = this.spec;
+    const xs = sp.isMoto ? [0] : [-sp.halfW * 0.78, sp.halfW * 0.78];
+    const rearZ = sp.halfL * 0.56;
+    for (const sx of xs) {
+      if (this.particles.length >= 160) this.particles.shift();
+      this.particles.push({
+        x: this.pos[0] - this.fwd[0] * rearZ + this.right[0] * sx,
+        y: this.pos[1] + 0.22,
+        z: this.pos[2] - this.fwd[2] * rearZ + this.right[2] * sx,
+        vx: (Math.random() - 0.5) * 1.4,
+        vy: 0.9 + Math.random() * 0.7,
+        vz: (Math.random() - 0.5) * 1.4,
+        size: 0.45 + Math.random() * 0.35,
+        grow: 2.2,
+        life: 0,
+        maxLife: 0.75 + Math.random() * 0.45,
+        r: 0.85, g: 0.87, b: 0.90, a: 0.38,
+      });
+    }
+  }
+
+  _emitSparks(side) {
+    const hw = this.spec.halfW * 0.9;
+    for (let i = 0; i < 4; i++) {
+      if (this.particles.length >= 160) this.particles.shift();
+      this.particles.push({
+        x: this.pos[0] + this.right[0] * side * hw + this.fwd[0] * (Math.random() * 2 - 1),
+        y: this.pos[1] + 0.55,
+        z: this.pos[2] + this.right[2] * side * hw + this.fwd[2] * (Math.random() * 2 - 1),
+        vx: -this.fwd[0] * (this.v * 0.45) - this.right[0] * side * (2 + Math.random() * 4),
+        vy: 1.5 + Math.random() * 3.0,
+        vz: -this.fwd[2] * (this.v * 0.45) - this.right[2] * side * (2 + Math.random() * 4),
+        size: 0.14,
+        grow: -0.1,
+        life: 0,
+        maxLife: 0.28 + Math.random() * 0.2,
+        r: 3.2, g: 1.4, b: 0.35, a: 0.95,
+      });
+    }
+  }
+
+  _stepParticles(dt) {
+    for (let i = this.particles.length - 1; i >= 0; i--) {
+      const p = this.particles[i];
+      p.life += dt;
+      if (p.life >= p.maxLife) {
+        this.particles.splice(i, 1);
+        continue;
+      }
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+      p.size = Math.max(0.05, p.size + p.grow * dt);
+    }
+  }
+}

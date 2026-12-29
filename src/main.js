@@ -1,0 +1,2673 @@
+// Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
+// pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
+
+import { Program, makeTarget, freeTarget, makeShadowTarget, perspective, ortho, lookAt, mul4 } from './glx.js';
+import {
+  SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
+  ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
+  SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
+  FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
+} from './shaders.js';
+import { BeiyiWorld } from './road_world.js';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js';
+import { JdmPhysics } from './physics.js';
+import { JdmAudio } from './audio.js';
+import { buildCockpitMarkup } from './cockpits.js';
+
+function invert4(out, m) {
+  const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
+  const m20=m[8],m21=m[9],m22=m[10],m23=m[11], m30=m[12],m31=m[13],m32=m[14],m33=m[15];
+  const b00=m00*m11-m01*m10, b01=m00*m12-m02*m10, b02=m00*m13-m03*m10;
+  const b03=m01*m12-m02*m11, b04=m01*m13-m03*m11, b05=m02*m13-m03*m12;
+  const b06=m20*m31-m21*m30, b07=m20*m32-m22*m30, b08=m20*m33-m23*m30;
+  const b09=m21*m32-m22*m31, b10=m21*m33-m23*m31, b11=m22*m33-m23*m32;
+  let det = b00*b11 - b01*b10 + b02*b09 + b03*b08 - b04*b07 + b05*b06;
+  if (!det) return out;
+  det = 1 / det;
+  out[0]  = (m11*b11 - m12*b10 + m13*b09) * det;
+  out[1]  = (m02*b10 - m01*b11 - m03*b09) * det;
+  out[2]  = (m31*b05 - m32*b04 + m33*b03) * det;
+  out[3]  = (m22*b04 - m21*b05 - m23*b03) * det;
+  out[4]  = (m12*b08 - m10*b11 - m13*b07) * det;
+  out[5]  = (m00*b11 - m02*b08 + m03*b07) * det;
+  out[6]  = (m32*b02 - m30*b05 - m33*b01) * det;
+  out[7]  = (m20*b05 - m22*b02 + m23*b01) * det;
+  out[8]  = (m10*b10 - m11*b08 + m13*b06) * det;
+  out[9]  = (m01*b08 - m00*b10 - m03*b06) * det;
+  out[10] = (m30*b04 - m31*b02 + m33*b00) * det;
+  out[11] = (m21*b02 - m20*b04 - m23*b00) * det;
+  out[12] = (m11*b07 - m10*b09 - m12*b06) * det;
+  out[13] = (m00*b09 - m01*b07 + m02*b06) * det;
+  out[14] = (m31*b01 - m30*b03 - m32*b00) * det;
+  out[15] = (m20*b03 - m21*b01 + m22*b00) * det;
+  return out;
+}
+
+const norm3 = (v) => { const l = Math.hypot(v[0], v[1], v[2]) || 1; return [v[0]/l, v[1]/l, v[2]/l]; };
+
+const TIME_MODES = [
+  {
+    name: '晨曦日出',
+    sunDir: norm3([0.92, 0.165, 0.24]),
+    sunCol: [2.55, 1.50, 0.78],
+    skyZenith: [0.11, 0.30, 0.68],
+    skyHorizon: [0.90, 0.58, 0.38],
+    fogCol: [0.64, 0.49, 0.41],
+    fogDensity: 0.00011, night: 0.0, wet: 0.32, headlights: 0.45, rain: 0.0,
+    exposure: 1.04, bloomK: 0.42, grade: [1.04, 0.24, 0.16], veil: 0.95, veilCol: [1.0, 0.72, 0.42],
+  },
+  {
+    name: '北宜夕陽',
+    sunDir: norm3([-0.76, 0.19, 0.62]),
+    sunCol: [2.42, 1.38, 0.70],
+    skyZenith: [0.13, 0.26, 0.58],
+    skyHorizon: [0.86, 0.50, 0.36],
+    fogCol: [0.54, 0.42, 0.44],
+    fogDensity: 0.00012, night: 0.12, wet: 0.25, headlights: 0.65, rain: 0.0,
+    exposure: 1.06, bloomK: 0.46, grade: [1.06, 0.28, 0.22], veil: 1.05, veilCol: [1.0, 0.66, 0.38],
+  },
+  {
+    name: '蘭陽夜景',
+    sunDir: norm3([0.55, 0.42, 0.72]),
+    sunCol: [0.42, 0.54, 0.82],
+    skyZenith: [0.008, 0.015, 0.042],
+    skyHorizon: [0.032, 0.046, 0.095],
+    fogCol: [0.018, 0.028, 0.055],
+    fogDensity: 0.00009, night: 1.0, wet: 0.78, headlights: 1.0, rain: 0.0,
+    exposure: 1.24, bloomK: 0.72, grade: [1.08, 0.22, -0.14], veil: 0.0, veilCol: [0.55, 0.75, 1.0],
+  },
+  {
+    name: '山嵐濃霧',
+    sunDir: norm3([0.65, 0.38, 0.35]),
+    sunCol: [1.55, 1.48, 1.35],
+    skyZenith: [0.34, 0.44, 0.54],
+    skyHorizon: [0.64, 0.68, 0.72],
+    fogCol: [0.55, 0.60, 0.64],
+    fogDensity: 0.00058, night: 0.15, wet: 0.92, headlights: 0.95, rain: 0.0,
+    exposure: 1.05, bloomK: 0.38, grade: [0.92, 0.18, -0.08], veil: 0.35, veilCol: [0.88, 0.92, 0.96],
+  },
+  {
+    name: '實景日間',
+    sunDir: norm3([0.52, 0.72, 0.44]),
+    sunCol: [2.25, 2.20, 2.10],
+    skyZenith: [0.18, 0.44, 0.84],
+    skyHorizon: [0.76, 0.84, 0.92],
+    fogCol: [0.68, 0.75, 0.82],
+    fogDensity: 0.00008, night: 0.0, wet: 0.08, headlights: 0.05, rain: 0.0,
+    exposure: 1.02, bloomK: 0.24, grade: [0.98, 0.16, 0.00], veil: 0.45, veilCol: [1.0, 0.96, 0.88],
+  },
+  {
+    name: '北宜雨天',
+    sunDir: norm3([0.45, 0.55, 0.35]),
+    sunCol: [1.05, 1.12, 1.24],
+    skyZenith: [0.14, 0.19, 0.27],
+    skyHorizon: [0.34, 0.40, 0.47],
+    fogCol: [0.30, 0.36, 0.42],
+    fogDensity: 0.00038, night: 0.28, wet: 1.0, headlights: 0.95, rain: 1.0,
+    exposure: 1.08, bloomK: 0.44, grade: [0.94, 0.20, -0.14], veil: 0.10, veilCol: [0.74, 0.82, 0.92],
+  },
+];
+
+const JDM_PAINTS = [
+  { name: '灣岸藍', main: [0.04, 0.22, 0.72], accent: [0.04, 0.22, 0.72] },
+  { name: '熊貓白', main: [0.86, 0.87, 0.85], accent: [0.03, 0.03, 0.035] },
+  { name: '日落黃', main: [0.92, 0.64, 0.03], accent: [0.92, 0.64, 0.03] },
+  { name: '冠軍白', main: [0.88, 0.87, 0.82], accent: [0.88, 0.87, 0.82] },
+  { name: '赤紅',   main: [0.70, 0.04, 0.04], accent: [0.70, 0.04, 0.04] },
+];
+
+const SECTORS = [
+  { label: '56.5K 石牌縣界', s: 24 },
+  { label: '59.0K 九彎上段', s: 2500 },
+  { label: '62.0K 跑馬全景', s: 5500 },
+  { label: '65.0K 九彎髮夾', s: 8500 },
+  { label: '68.5K 頭城入口', s: 11850 },
+];
+
+export function bootBeiyiGame() {
+  const canvas = document.getElementById('gl-canvas');
+  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+  if (!gl) {
+    const eb = document.getElementById('err-banner');
+    eb.textContent = 'WebGL 2 無法啟動，請確認瀏覽器已開啟硬體加速。';
+    eb.style.display = 'block';
+    return;
+  }
+
+  const hasFloat = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
+  let useHDR = hasFloat;
+  if (useHDR) {
+    const testT = makeTarget(gl, 8, 8, true, true);
+    if (!testT.ok) useHDR = false;
+    freeTarget(gl, testT);
+  }
+
+  const P = {
+    sky:      new Program(gl, SKY_VS, SKY_FS, 'sky'),
+    ocean:    new Program(gl, OCEAN_VS, OCEAN_FS, 'ocean'),
+    terrain:  new Program(gl, TERRAIN_VS, TERRAIN_FS, 'terrain'),
+    road:     new Program(gl, ROAD_VS, ROAD_FS, 'road'),
+    prop:     new Program(gl, PROP_VS, PROP_FS, 'prop'),
+    leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
+    car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
+    shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
+    shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
+    shCar:    new Program(gl, SHADOW_CAR_VS, SHADOW_FS, 'sh-car'),
+    fx:       new Program(gl, FX_VS, FX_FS, 'fx'),
+    down:     new Program(gl, FS_VS, BLOOM_DOWN_FS, 'bloom-down'),
+    post:     new Program(gl, FS_VS, POST_FS, 'post'),
+  };
+  const tShadow = makeShadowTarget(gl, 1024);
+
+  const world = new BeiyiWorld();
+  const gpu = world.buildGPU(gl);
+  const fleet = createVehicleFleet(gl);
+  let vehicleIdx = 0;
+  const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
+  const audio = new JdmAudio();
+
+  const MAX_FX = 160;
+  const fxData = new Float32Array(MAX_FX * 8);
+  const fxVao = gl.createVertexArray();
+  gl.bindVertexArray(fxVao);
+  const fxBuf = gl.createBuffer();
+  gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
+  gl.bufferData(gl.ARRAY_BUFFER, fxData.byteLength, gl.DYNAMIC_DRAW);
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 4, gl.FLOAT, false, 32, 0);
+  gl.vertexAttribDivisor(0, 1);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 4, gl.FLOAT, false, 32, 16);
+  gl.vertexAttribDivisor(1, 1);
+  gl.bindVertexArray(null);
+  const emptyVao = gl.createVertexArray();
+
+  const elStage = document.getElementById('app-stage');
+  const rainCanvas = document.getElementById('rain-canvas');
+  const rainCtx = rainCanvas ? rainCanvas.getContext('2d') : null;
+  const elCockpit = document.getElementById('cockpit-ui');
+  let elFpWheel = null, elFpMoto = null, elFpSpd = null, elFpGear = null, elFpRpm = null, elFpThrottleHand = null;
+  let builtCockpitId = '';
+  function rebuildCockpit(vId) {
+    if (!elCockpit || builtCockpitId === vId) return;
+    builtCockpitId = vId;
+    elCockpit.innerHTML = buildCockpitMarkup(vId);
+    elFpWheel = elCockpit.querySelector('#fp-wheel-wrap');
+    elFpMoto  = elCockpit.querySelector('#fp-moto-wrap');
+    elFpSpd   = elCockpit.querySelector('#fp-spd-txt');
+    elFpGear  = elCockpit.querySelector('#fp-gear-txt');
+    elFpRpm   = elCockpit.querySelector('#fp-rpm-fill');
+    elFpThrottleHand = elCockpit.querySelector('#fp-throttle-hand');
+  }
+  rebuildCockpit(VEHICLE_SPECS[0].id);
+  const elFlashFx = document.getElementById('flash-fx');
+  const elRadar   = document.getElementById('hud-radar');
+  let forceLandscape = false;
+  let isForcedRot = false;
+
+  const RAIN_DROPS = [];
+  for (let i = 0; i < 96; i++) {
+    RAIN_DROPS.push({
+      x: Math.random(),
+      y: Math.random(),
+      len: 14 + Math.random() * 24,
+      spd: 1.05 + Math.random() * 0.85,
+      a: 0.22 + Math.random() * 0.34,
+    });
+  }
+  function drawRain(dt, rainLevel) {
+    if (!rainCanvas || !rainCtx) return;
+    if (rainLevel <= 0.02) {
+      if (rainCanvas.style.display !== 'none') rainCanvas.style.display = 'none';
+      return;
+    }
+    if (rainCanvas.style.display !== 'block') rainCanvas.style.display = 'block';
+    const w = rainCanvas.width, h = rainCanvas.height;
+    rainCtx.clearRect(0, 0, w, h);
+    const speedFactor = 1.0 + Math.min(1.6, Math.abs(phys.v) * 0.045);
+    const windSlant = -0.16 - phys.steer * 0.22;
+    rainCtx.lineWidth = 1.25;
+    rainCtx.lineCap = 'round';
+    for (let i = 0; i < RAIN_DROPS.length; i++) {
+      const d = RAIN_DROPS[i];
+      d.y += d.spd * speedFactor * dt * 1.15;
+      d.x += windSlant * d.spd * dt * 0.45;
+      if (d.y > 1.05) { d.y = -0.06; d.x = Math.random(); }
+      if (d.x < -0.05) d.x += 1.1;
+      if (d.x > 1.05) d.x -= 1.1;
+      const px = d.x * w, py = d.y * h;
+      const len = d.len * (0.85 + speedFactor * 0.28);
+      rainCtx.strokeStyle = `rgba(205,226,255,${(d.a * rainLevel).toFixed(2)})`;
+      rainCtx.beginPath();
+      rainCtx.moveTo(px, py);
+      rainCtx.lineTo(px + windSlant * len, py + len);
+      rainCtx.stroke();
+    }
+  }
+
+  let tScene = null, tBloom1 = null, tBloom2 = null;
+  let curW = 0, curH = 0;
+  function ensureTargets() {
+    const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+    const cssW = Math.max(320, Math.floor(canvas.clientWidth));
+    const cssH = Math.max(200, Math.floor(canvas.clientHeight));
+    const w = Math.max(320, Math.floor(cssW * dpr));
+    const h = Math.max(200, Math.floor(cssH * dpr));
+    if (rainCanvas && (rainCanvas.width !== cssW || rainCanvas.height !== cssH)) {
+      rainCanvas.width = cssW;
+      rainCanvas.height = cssH;
+    }
+    if (w === curW && h === curH) return;
+    curW = w; curH = h;
+    canvas.width = w; canvas.height = h;
+    freeTarget(gl, tScene); freeTarget(gl, tBloom1); freeTarget(gl, tBloom2);
+    tScene  = makeTarget(gl, w, h, useHDR, true);
+    tBloom1 = makeTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), useHDR, false);
+    tBloom2 = makeTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), useHDR, false);
+  }
+  function applyStageLayout() {
+    const vw = window.innerWidth, vh = window.innerHeight;
+    isForcedRot = forceLandscape && vh > vw;
+    if (elStage) {
+      if (isForcedRot) {
+        elStage.style.width = `${vh}px`;
+        elStage.style.height = `${vw}px`;
+        elStage.style.transformOrigin = '0 0';
+        elStage.style.transform = `translate(${vw}px, 0px) rotate(90deg)`;
+      } else {
+        elStage.style.width = '100%';
+        elStage.style.height = '100%';
+        elStage.style.transformOrigin = '';
+        elStage.style.transform = '';
+      }
+      const isMobileLandscape = isForcedRot || (vw > vh && (vh <= 540 || matchMedia('(pointer: coarse)').matches));
+      elStage.classList.toggle('landscape-ui', isMobileLandscape);
+    }
+    ensureTargets();
+  }
+  applyStageLayout();
+  window.addEventListener('resize', applyStageLayout);
+  window.addEventListener('orientationchange', () => setTimeout(applyStageLayout, 80));
+
+  // State
+  let timeIdx = 0;
+  let paintIdx = 0;
+  let sectorIdx = 0;
+  let camMode = 0; // 0=Chase, 1=First-Person Cockpit/Rider, 2=Hood, 3=Bumper
+  let autoDrive = true;
+  const isTouchFirst = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || matchMedia('(pointer: coarse)').matches || window.innerWidth <= 820;
+  let autoGas = isTouchFirst;
+  let trafficOn = true;
+  let radarOn = true;
+  let showMap = true;
+  let menuOpen = false;
+  let touchDbg = false;
+  let activeTab = 'garage';
+
+  // ===== STRICT NON-OVERLAPPING, NO-OVERTAKING NPC TRAFFIC + RANDOM TAIWAN CONVOYS =====
+  const TRAFFIC_COLORS = [
+    [0.82, 0.83, 0.85], [0.12, 0.13, 0.15], [0.05, 0.24, 0.68],
+    [0.72, 0.08, 0.06], [0.88, 0.62, 0.04], [0.22, 0.42, 0.28], [0.55, 0.57, 0.60],
+  ];
+  function npcBaseSpeed(vIdx, rnd) {
+    if (vIdx === 5) return 6.4 + rnd * 1.4;       // 6x4 gravel dump truck (~23-28 km/h)
+    if (vIdx === 6) return 6.9 + rnd * 1.5;       // 6x4 box truck (~25-30 km/h)
+    if (vIdx === 4) return 8.2 + rnd * 1.6;       // Taiwan blue mini-truck (~30-35 km/h)
+    if (vIdx === 3) return 9.6 + rnd * 1.8;       // 4x4 SUV (~35-41 km/h)
+    if (vIdx === 2) return 10.4 + rnd * 2.2;      // 150cc scooter (~37-45 km/h)
+    if (vIdx === 0) return 11.4 + rnd * 2.4;      // JDM coupe (~41-50 km/h)
+    return 13.0 + rnd * 2.6;                      // 1000cc superbike (~47-56 km/h)
+  }
+  function npcColor(vIdx, cIdx) {
+    if (vIdx === 4) return [0.06, 0.28, 0.72];
+    if (vIdx === 5) return [0.12, 0.36, 0.24];
+    return TRAFFIC_COLORS[cIdx % TRAFFIC_COLORS.length];
+  }
+  function buildBeiyiTraffic() {
+    const list = [];
+    let convoySeq = 1;
+    // Randomized authentic Taiwan Beiyi Highway convoys (superbikes, scooters, gravel trucks, JDM crew, logistics)
+    const CONVOY_TEMPLATES = [
+      { name: '重機跑山車隊', vList: [1, 1, 1, 1], base: 13.8, gap: 4.8 },
+      { name: '砂石聯隊',     vList: [5, 5, 5],    base: 7.2,  gap: 6.2 },
+      { name: '速克達團騎',   vList: [2, 2, 2, 2], base: 11.2, gap: 4.5 },
+      { name: 'JDM 晨跑車隊', vList: [0, 0, 0],    base: 12.6, gap: 5.8 },
+      { name: '大貨車物流隊', vList: [6, 4, 6],    base: 7.6,  gap: 6.0 },
+    ];
+    // Shuffle templates so every run spawns fresh random convoys in different sections!
+    const shuffled = CONVOY_TEMPLATES.slice().sort(() => Math.random() - 0.5);
+    const convoyAnchors = [
+      { dir:  1, s: 240 + Math.random() * 140 },
+      { dir: -1, s: 980 + Math.random() * 260 },
+      { dir:  1, s: 3100 + Math.random() * 500 },
+      { dir: -1, s: 5900 + Math.random() * 600 },
+      { dir:  1, s: 8200 + Math.random() * 700 },
+    ];
+    for (let c = 0; c < convoyAnchors.length; c++) {
+      const tpl = shuffled[c % shuffled.length];
+      const anc = convoyAnchors[c];
+      const cid = convoySeq++;
+      const count = Math.max(2, tpl.vList.length - (Math.random() < 0.3 ? 1 : 0));
+      let curS = anc.s;
+      for (let m = 0; m < count; m++) {
+        const vIdx = tpl.vList[m % tpl.vList.length];
+        const sp = VEHICLE_SPECS[vIdx];
+        if (m > 0) {
+          const prevSp = VEHICLE_SPECS[tpl.vList[(m - 1) % tpl.vList.length]];
+          curS -= anc.dir * (prevSp.halfL + sp.halfL + tpl.gap);
+        }
+        const spd = tpl.base + (m === 0 ? 0 : (Math.random() - 0.3) * 0.5);
+        list.push({
+          id: list.length,
+          s: Math.max(80, Math.min(world.lengthM - 120, curS)),
+          d: anc.dir < 0 ? -2.05 : 2.05,
+          targetD: anc.dir < 0 ? -2.05 : 2.05,
+          passTargetId: -1,
+          passLean: 0,
+          dir: anc.dir,
+          vIdx,
+          baseSpeed: spd,
+          speed: spd,
+          convoyId: cid,
+          convoyName: tpl.name,
+          braking: false,
+          color: npcColor(vIdx, c * 3 + m),
+          spin: 0,
+          rf: {},
+        });
+      }
+    }
+    // Solo varied-speed vehicles across both lanes — rich mix of superbikes & scooters near BOTH starts
+    // (56.5K downhill & 68.5K uphill) and throughout the mountain so players constantly see authentic in-lane bike overtakes!
+    const SOLO_PLAN = [
+      // dir = 1 (downhill 56.5K -> 68.5K)
+      { dir:  1, vIdx: 2, s:  195, spd:  9.0 },
+      { dir:  1, vIdx: 1, s:  155, spd: 15.4 },
+      { dir:  1, vIdx: 2, s:  560, spd:  9.4 },
+      { dir:  1, vIdx: 2, s:  518, spd: 13.4 },
+      { dir:  1, vIdx: 5, s: 1280, spd:  7.4 },
+      { dir:  1, vIdx: 1, s: 2190, spd: 11.4 },
+      { dir:  1, vIdx: 1, s: 2145, spd: 16.0 },
+      { dir:  1, vIdx: 4, s: 3750, spd:  8.5 },
+      { dir:  1, vIdx: 2, s: 4720, spd:  9.2 },
+      { dir:  1, vIdx: 1, s: 4675, spd: 15.6 },
+      { dir:  1, vIdx: 6, s: 6150, spd:  7.6 },
+      { dir:  1, vIdx: 3, s: 7400, spd: 10.2 },
+      { dir:  1, vIdx: 2, s: 8620, spd:  9.5 },
+      { dir:  1, vIdx: 1, s: 8575, spd: 15.2 },
+      { dir:  1, vIdx: 0, s: 9850, spd: 12.4 },
+      // dir = -1 (uphill 68.5K -> 56.5K)
+      { dir: -1, vIdx: 2, s: 1750, spd:  9.2 },
+      { dir: -1, vIdx: 1, s: 1795, spd: 15.3 },
+      { dir: -1, vIdx: 4, s: 2950, spd:  8.6 },
+      { dir: -1, vIdx: 2, s: 4380, spd:  9.4 },
+      { dir: -1, vIdx: 2, s: 4425, spd: 13.4 },
+      { dir: -1, vIdx: 5, s: 5250, spd:  7.3 },
+      { dir: -1, vIdx: 1, s: 7320, spd: 11.2 },
+      { dir: -1, vIdx: 1, s: 7368, spd: 15.9 },
+      { dir: -1, vIdx: 0, s: 8900, spd: 12.2 },
+      { dir: -1, vIdx: 6, s: 10350, spd: 7.8 },
+      { dir: -1, vIdx: 3, s: 11350, spd: 10.1 },
+      { dir: -1, vIdx: 2, s: 12820, spd:  9.1 },
+      { dir: -1, vIdx: 1, s: 12865, spd: 15.5 },
+    ];
+    for (let i = 0; i < SOLO_PLAN.length; i++) {
+      const p = SOLO_PLAN[i];
+      const sp = VEHICLE_SPECS[p.vIdx];
+      let sCand = Math.max(110, Math.min(world.lengthM - 120, p.s));
+      // Guarantee zero initial overlap with any existing NPC in the same lane
+      for (let tries = 0; tries < 20; tries++) {
+        const clash = list.some(o => o.dir === p.dir && Math.abs(o.s - sCand) < (VEHICLE_SPECS[o.vIdx].halfL + sp.halfL + 14));
+        if (!clash) break;
+        sCand = Math.max(110, Math.min(world.lengthM - 120, sCand - p.dir * 34));
+      }
+      list.push({
+        id: list.length,
+        s: sCand,
+        d: p.dir < 0 ? -2.05 : 2.05,
+        targetD: p.dir < 0 ? -2.05 : 2.05,
+        passTargetId: -1,
+        passSide: -1, // -1 = inner strip (near centerline, safe >=0.54m), +1 = outer strip (near shoulder)
+        passPlayer: false,
+        passLean: 0,
+        paceTimer: 10 + (i % 7) * 3.5,
+        dir: p.dir,
+        vIdx: p.vIdx,
+        baseSpeed: p.spd,
+        speed: p.spd,
+        convoyId: 0,
+        convoyName: '',
+        braking: false,
+        color: npcColor(p.vIdx, i + 2),
+        spin: 0,
+        rf: {},
+      });
+    }
+    return list;
+  }
+  const traffic = buildBeiyiTraffic();
+  const laneDown = traffic.filter(tc => tc.dir === 1);
+  const laneUp   = traffic.filter(tc => tc.dir === -1);
+  let motoOvertakeCount = 0;
+  let motoPlayerOvertakeCount = 0;
+
+  function stepTraffic(rawDt) {
+    const pSp = phys.spec;
+    const lanes = [laneDown, laneUp];
+    for (let li = 0; li < 2; li++) {
+      const lane = lanes[li];
+      const dir = li === 0 ? 1 : -1;
+      // Sort strictly front-to-back along direction of travel (index 0 is furthest ahead!)
+      lane.sort((a, b) => (b.s - a.s) * dir);
+
+      // 1) Reset target lateral positions & plan lively IN-LANE motorcycle/superbike overtakes (NEVER crossing centerline d=0!)
+      for (let i = 0; i < lane.length; i++) {
+        const tc = lane[i];
+        tc.targetD = dir * 2.05;
+        // Organic rider pace shifts on solo motorcycles/scooters so bikes keep naturally catching & overtaking each other!
+        const tSp = VEHICLE_SPECS[tc.vIdx];
+        if (tSp.isMoto && tc.convoyId === 0) {
+          tc.paceTimer = (tc.paceTimer ?? 14) - rawDt;
+          if (tc.paceTimer <= 0) {
+            tc.paceTimer = 14 + Math.random() * 14;
+            const fastMood = tc.baseSpeed < (tc.vIdx === 1 ? 13.2 : 11.4);
+            tc.baseSpeed = tc.vIdx === 1
+              ? (fastMood ? 14.8 + Math.random() * 1.8 : 10.6 + Math.random() * 1.4)
+              : (fastMood ? 12.8 + Math.random() * 1.3 : 8.8 + Math.random() * 1.1);
+          }
+        }
+      }
+      const byId = new Map();
+      for (let i = 0; i < lane.length; i++) byId.set(lane[i].id, lane[i]);
+
+      for (let i = 0; i < lane.length; i++) {
+        const tc = lane[i];
+        const tSp = VEHICLE_SPECS[tc.vIdx];
+        if (!tSp.isMoto) { tc.passTargetId = -1; tc.passPlayer = false; continue; }
+
+        // A) Track ongoing NPC-moto-overtaking-NPC-moto pass
+        if (tc.passTargetId >= 0) {
+          const tgt = byId.get(tc.passTargetId);
+          if (!tgt) {
+            tc.passTargetId = -1;
+          } else {
+            const relAhead = (tgt.s - tc.s) * dir; // negative means tc is now ahead of tgt!
+            if (relAhead < -4.8) {
+              motoOvertakeCount++;
+              tc.passTargetId = -1;
+            } else if (relAhead > 38) {
+              tc.passTargetId = -1;
+            }
+          }
+        }
+
+        // B) Track ongoing NPC-moto-overtaking-PLAYER-moto pass (when player is riding a slower scooter/superbike!)
+        if (tc.passPlayer) {
+          const pRel = (phys.s - tc.s) * dir;
+          if (!pSp.isMoto || (phys.dir || 1) !== dir || pRel > 34) {
+            tc.passPlayer = false;
+          } else if (pRel < -4.8) {
+            motoOvertakeCount++;
+            motoPlayerOvertakeCount++;
+            tc.passPlayer = false;
+          }
+        }
+
+        // C) Initiate pass on slower NPC motorcycle / superbike ahead (even between scooters, superbikes, or within convoys!)
+        if (tc.passTargetId < 0 && !tc.passPlayer && i > 0) {
+          const ahead = lane[i - 1];
+          const aSp = VEHICLE_SPECS[ahead.vIdx];
+          const gap = (ahead.s - tc.s) * dir - (tSp.halfL + aSp.halfL);
+          const faster = (tc.baseSpeed > ahead.baseSpeed + 0.6) || (tc.baseSpeed > ahead.speed + 0.9);
+          // ONLY motorcycles/scooters may overtake other motorcycles/scooters inside the SAME lane!
+          if (aSp.isMoto && faster && gap < 28.0 && gap > 0.4) {
+            const passD = dir * 1.02; // inner edge 1.02 - 0.48 = 0.54m (strictly NEVER crosses double-yellow line!)
+            let corridorClear = true;
+            for (let j = 0; j < lane.length; j++) {
+              const o = lane[j];
+              if (o.id === tc.id || o.id === ahead.id) continue;
+              const oSp = VEHICLE_SPECS[o.vIdx];
+              const relS = (o.s - tc.s) * dir;
+              const relAheadS = (o.s - ahead.s) * dir;
+              if (relS > -6 && relAheadS < 15) {
+                if (!oSp.isMoto || Math.abs(o.d - passD) < 0.78) {
+                  corridorClear = false;
+                  break;
+                }
+              }
+            }
+            // Also check player isn't blocking the inner passing strip
+            const pRel = (phys.s - tc.s) * dir;
+            if (corridorClear && pRel > -6 && pRel < gap + 14 && Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.45) {
+              corridorClear = false;
+            }
+            if (corridorClear) {
+              tc.passTargetId = ahead.id;
+              tc.passSide = -1;
+            }
+          }
+        }
+
+        // D) Initiate in-lane pass around a slower PLAYER motorcycle/superbike (choosing inner OR outer strip inside the same lane!)
+        if (tc.passTargetId < 0 && !tc.passPlayer && pSp.isMoto && (phys.dir || 1) === dir) {
+          const pGap = (phys.s - tc.s) * dir - (tSp.halfL + pSp.halfL);
+          const pInSameLane = phys.d * dir > 0.4 && phys.d * dir < 4.1;
+          const pSpeedAlong = Math.max(0, phys.v);
+          if (pInSameLane && pGap > 1.0 && pGap < 26.0 && tc.baseSpeed > pSpeedAlong + 1.2) {
+            const pAbsD = Math.abs(phys.d);
+            // Pick whichever strip inside the lane leaves >= 0.45m pure gap from the player bike (inner 1.00m or outer 3.06m)!
+            let chosenSide = 0;
+            if (pAbsD >= 2.25) chosenSide = -1;       // player on right -> pass cleanly on inner strip (1.00m, still 0.52m off centerline!)
+            else if (pAbsD <= 1.72) chosenSide = 1;   // player near centerline -> pass cleanly on outer strip (3.06m, still 0.56m off rail!)
+            if (chosenSide !== 0) {
+              const passD = dir * (chosenSide < 0 ? 1.00 : 3.06);
+              let corridorClear = true;
+              for (let j = 0; j < lane.length; j++) {
+                const o = lane[j];
+                if (o.id === tc.id) continue;
+                const oSp = VEHICLE_SPECS[o.vIdx];
+                const relS = (o.s - tc.s) * dir;
+                const relP = (o.s - phys.s) * dir;
+                if (relS > -6 && relP < 15 && (!oSp.isMoto || Math.abs(o.d - passD) < 0.85)) {
+                  corridorClear = false;
+                  break;
+                }
+              }
+              if (corridorClear) {
+                tc.passPlayer = true;
+                tc.passSide = chosenSide;
+              }
+            }
+          }
+        }
+
+        if (tc.passTargetId >= 0) {
+          const tgt = byId.get(tc.passTargetId);
+          if (tgt) {
+            tc.targetD = dir * 1.02;  // inner half of own lane (strictly NEVER crosses d=0!)
+            tgt.targetD = dir * 2.90; // slower bike yields smoothly right inside own lane (0.92m lateral clearance!)
+          }
+        } else if (tc.passPlayer) {
+          tc.targetD = dir * (tc.passSide < 0 ? 1.00 : 3.06);
+        }
+      }
+
+      // 2) Smooth lateral steering + lateral merge-safety guard + HARD centerline & wall guard on every NPC
+      for (let i = 0; i < lane.length; i++) {
+        const tc = lane[i];
+        const tSp = VEHICLE_SPECS[tc.vIdx];
+        const prevD = tc.d;
+        const maxStep = (tSp.isMoto ? 3.0 : 1.4) * rawDt;
+        const diffD = tc.targetD - tc.d;
+        let nextD = Math.abs(diffD) <= maxStep ? tc.targetD : (tc.d + Math.sign(diffD) * maxStep);
+        // HARD MATHEMATICAL CENTERLINE & WALL GUARD: inner edge ALWAYS >= 0.44m away from d=0!
+        const minAbsD = tSp.halfW + 0.44;
+        const maxAbsD = 4.10 - tSp.halfW;
+        nextD = dir * Math.max(minAbsD, Math.min(maxAbsD, Math.abs(nextD)));
+        // Never steer laterally into another vehicle currently alongside us!
+        let latBlocked = false;
+        for (let j = 0; j < lane.length; j++) {
+          if (j === i) continue;
+          const o = lane[j];
+          const oSp = VEHICLE_SPECS[o.vIdx];
+          if (Math.abs(tc.s - o.s) < (tSp.halfL + oSp.halfL + 1.0)) {
+            const curSep = Math.abs(tc.d - o.d);
+            const nextSep = Math.abs(nextD - o.d);
+            if (nextSep < (tSp.halfW + oSp.halfW + 0.28) && nextSep < curSep) {
+              latBlocked = true;
+              break;
+            }
+          }
+        }
+        if (!latBlocked) tc.d = nextD;
+        const latV = (tc.d - prevD) / Math.max(0.001, rawDt);
+        tc.passLean += (Math.max(-0.28, Math.min(0.28, -latV * dir * 0.12)) - tc.passLean) * Math.min(1, rawDt * 8);
+      }
+
+      // 3) Update front-to-back longitudinal motion with strict 2D non-overlap & ZERO-REVERSE invariant!
+      for (let i = 0; i < lane.length; i++) {
+        const tc = lane[i];
+        const prevS = tc.s; // HARD INVARIANT: NPC must NEVER move backwards against `dir`!
+        const tSp = VEHICLE_SPECS[tc.vIdx];
+        const kAhead = Math.abs(world.sampleRoad(tc.s + dir * 24, tc.rf).k);
+        // Realistic per-vehicle mountain cornering pace (superbikes & sport bikes corner notably faster than slow scooters/trucks!)
+        const curveMul = tc.vIdx === 1 ? 1.42 : (tc.vIdx === 0 ? 1.22 : (tc.vIdx >= 5 ? 0.80 : 1.0));
+        const isPassing = (tc.passTargetId >= 0 || tc.passPlayer);
+        const passBoost = isPassing ? 1.18 : 1.0;
+        const curveCap = Math.max(5.6, (0.50 * curveMul * passBoost) / Math.sqrt(kAhead + 0.00045));
+        let targetV = Math.min(tc.baseSpeed * passBoost, curveCap);
+        let minGap = 6.2;
+        let followGap = 11.5;
+        let blocker = null;
+        let sumHalfL = 0;
+
+        // Cancel motorcycle pass if player is blocking the active passing strip ahead
+        if (tc.passTargetId >= 0) {
+          const pRelPass = (phys.s - tc.s) * dir;
+          if (pRelPass > -6 && pRelPass < 24 && Math.abs(phys.d - dir * 1.02) < pSp.halfW + tSp.halfW + 0.50) {
+            tc.passTargetId = -1;
+            tc.targetD = dir * 2.05;
+          }
+        } else if (tc.passPlayer) {
+          // If player drifts into the NPC's passing strip, abort pass safely and brake cleanly behind player!
+          const passD = dir * (tc.passSide < 0 ? 1.00 : 3.06);
+          if (Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.25) {
+            tc.passPlayer = false;
+            tc.targetD = dir * 2.05;
+          }
+        }
+
+        // Find the nearest vehicle ahead (NPC OR blocking Player!) whose lateral footprint overlaps tc's path
+        let blockerS = 0;
+        let blockerSpeed = 0;
+        let blockedByPlayer = false;
+        let bestCenterDist = 1e9;
+        for (let j = i - 1; j >= 0; j--) {
+          const cand = lane[j];
+          const cSp = VEHICLE_SPECS[cand.vIdx];
+          const latOverlap = Math.abs(tc.d - cand.d) < (tSp.halfW + cSp.halfW + 0.34);
+          if (!latOverlap) continue;
+          blocker = cand;
+          blockerS = cand.s;
+          blockerSpeed = Math.max(0, cand.speed);
+          sumHalfL = cSp.halfL + tSp.halfL;
+          bestCenterDist = (cand.s - tc.s) * dir;
+          const sameConvoy = tc.convoyId > 0 && tc.convoyId === cand.convoyId;
+          minGap = sameConvoy ? 3.8 : (tSp.isMoto && cSp.isMoto ? 3.6 : 6.2);
+          followGap = sameConvoy ? 5.6 : (tSp.isMoto && cSp.isMoto ? 6.5 : 11.5);
+          break;
+        }
+
+        // Check if PLAYER is blocking tc's path ahead (stopped, slower, or wrong-way head-on!) -> NPC MUST brake & full-stop!
+        const pCenterDist = (phys.s - tc.s) * dir;
+        const pLatMargin = (tSp.isMoto && pSp.isMoto) ? 0.32 : 0.50;
+        const pLatOverlap = Math.abs(tc.d - phys.d) < (tSp.halfW + pSp.halfW + pLatMargin);
+        if (pCenterDist > 0.2 && pLatOverlap && pCenterDist < bestCenterDist) {
+          blocker = { s: phys.s, speed: Math.max(0, phys.v * (phys.dir || 1) * dir) };
+          blockerS = phys.s;
+          blockerSpeed = blocker.speed;
+          sumHalfL = pSp.halfL + tSp.halfL;
+          minGap = 3.2;
+          followGap = 8.5;
+          blockedByPlayer = true;
+        }
+
+        if (blocker) {
+          const bumperGap = (blockerS - tc.s) * dir - sumHalfL;
+          const lookDist = followGap + 28.0;
+          if (bumperGap < lookDist) {
+            if (blockerSpeed < 0.8 && bumperGap <= followGap + 1.5) {
+              // Come to a crisp, complete stop cleanly behind a stopped/blocking player or queued car (zero creep!)
+              targetV = 0;
+            } else if (bumperGap <= minGap + 0.35) {
+              targetV = Math.min(targetV, Math.max(0, blockerSpeed * 0.85));
+            } else if (bumperGap <= followGap) {
+              const t = Math.max(0, (bumperGap - minGap) / Math.max(0.5, followGap - minGap));
+              targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * (t * 0.35));
+            } else {
+              const blend = (bumperGap - followGap) / 28.0;
+              targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * blend);
+            }
+          }
+        }
+
+        targetV = Math.max(0, targetV);
+        if (targetV < tc.speed) {
+          // Stronger emergency braking when player suddenly blocks or stops ahead!
+          const decelRate = blockedByPlayer ? 16.5 : 11.5;
+          tc.speed = Math.max(targetV, tc.speed - decelRate * rawDt);
+        } else {
+          tc.speed = Math.min(targetV, tc.speed + 3.8 * rawDt);
+        }
+        if (tc.speed < 0.05 && targetV < 0.05) tc.speed = 0;
+        tc.speed = Math.max(0, tc.speed);
+        tc.s += dir * tc.speed * rawDt;
+
+        // Hard 2D non-overlap clamp against EVERY laterally overlapping vehicle ahead — NEVER pushes tc backwards!
+        if (blocker) {
+          const minCenter = sumHalfL + minGap;
+          const curCenter = (blockerS - tc.s) * dir;
+          if (curCenter < minCenter) {
+            const clampedS = blockerS - dir * minCenter;
+            // Only limit forward motion; NEVER move tc behind prevS (zero reversing!)
+            tc.s = dir === 1 ? Math.max(prevS, clampedS) : Math.min(prevS, clampedS);
+            tc.speed = Math.max(0, Math.min(tc.speed, blockerSpeed));
+            if (blockerSpeed < 0.5 || curCenter < sumHalfL + 0.5) tc.speed = 0;
+          }
+          const finalGap = (blockerS - tc.s) * dir - sumHalfL;
+          tc.braking = (blockedByPlayer && finalGap < followGap + 14.0) ||
+            (tc.speed < 0.4 && finalGap < followGap + 8.0) ||
+            (tc.speed < tc.baseSpeed - 1.1 && finalGap < followGap + 10.0) ||
+            (finalGap < followGap + 1.5 && tc.speed > blockerSpeed - 0.3);
+        } else {
+          tc.braking = targetV < tc.speed - 0.6;
+        }
+        // Final mathematical no-reverse guard on NPC before rendering/collision
+        if ((tc.s - prevS) * dir < 0) tc.s = prevS;
+        if (tc.speed < 0) tc.speed = 0;
+        tc.spin += (tc.speed / tSp.wheelR) * rawDt;
+
+        // Calm non-shoving Player-vs-NPC physical contact stop (NEVER reverses NPC & NEVER flings player sideways!)
+        const sumL = pSp.halfL + tSp.halfL;
+        const sumW = pSp.halfW + tSp.halfW;
+        const dxS = phys.s - tc.s;
+        const dxD = phys.d - tc.d;
+        if (Math.abs(dxS) < sumL && Math.abs(dxD) < sumW) {
+          const penS = sumL - Math.abs(dxS);
+          const penD = sumW - Math.abs(dxD);
+          if (penS <= penD + 0.45) {
+            // Longitudinal bumper contact: NPC holds ground (NEVER reverses); player stops cleanly against bumper!
+            const sSign = dxS >= 0 ? 1 : -1;
+            const pDir = phys.dir || 1;
+            const npcAheadOfPlayer = (tc.s - phys.s) * pDir > 0;
+            // Lock NPC brakes if player is ahead of NPC in NPC's direction
+            if ((phys.s - tc.s) * dir > 0) {
+              tc.speed = 0;
+              tc.braking = true;
+            }
+            phys.s = tc.s + sSign * (sumL + 0.06);
+            const vTowardNpc = phys.v * pDir * (-sSign);
+            if (vTowardNpc > 0) {
+              const npcAlongPlayer = tc.speed * dir * pDir;
+              if (vTowardNpc - Math.max(0, npcAlongPlayer) > 5.0) {
+                phys.camShake = Math.min(0.32, phys.camShake + 0.14);
+                phys._emitSparks(0);
+              }
+              phys.v = npcAheadOfPlayer
+                ? Math.min(phys.v, Math.max(0, npcAlongPlayer))
+                : Math.max(0, phys.v);
+            }
+            phys._syncPose();
+          } else {
+            // Pure gentle side-brush: clamp lateral edge without launching sideways
+            const dSign = dxD >= 0 ? 1 : -1;
+            phys.d = tc.d + dSign * (sumW + 0.04);
+            phys.clampToWalls();
+            phys._syncPose();
+            phys.v *= 0.94;
+          }
+        }
+      }
+
+      // 4) Safe wrap-around at route ends: place strictly BEHIND the rearmost vehicle in this lane!
+      const lead = lane[0];
+      if (lead && ((dir === 1 && lead.s > world.lengthM - 55) || (dir === -1 && lead.s < 40))) {
+        const tail = lane[lane.length - 1];
+        const sumH = VEHICLE_SPECS[lead.vIdx].halfL + VEHICLE_SPECS[tail.vIdx].halfL;
+        if (dir === 1) {
+          const safeStart = Math.min(60, tail.s - sumH - 18);
+          if (safeStart >= 15) {
+            lead.s = safeStart;
+            lead.d = 2.05;
+            lead.targetD = 2.05;
+            lead.passTargetId = -1;
+            lead.speed = Math.min(lead.baseSpeed, tail.speed);
+          }
+        } else {
+          const safeStart = Math.max(world.lengthM - 80, tail.s + sumH + 18);
+          if (safeStart <= world.lengthM - 25) {
+            lead.s = safeStart;
+            lead.d = -2.05;
+            lead.targetD = -2.05;
+            lead.passTargetId = -1;
+            lead.speed = Math.min(lead.baseSpeed, tail.speed);
+          }
+        }
+      }
+    }
+  }
+
+  // ===== SPEED CAMERAS (8 TAIWAN FIXED RADAR POLES + SHUTTER ANIMATION + LIVE EVIDENCE PHOTO GALLERY) =====
+  let ticketCount = 0;
+  let totalFines = 0;
+  let flashTimer = 0;
+  let radarBannerTimer = 0;
+  let radarBannerText = '';
+  let radarBannerMode = '';
+  const camFired = new Uint8Array(world.speedCameras.length);
+  let prevPlayerS = phys.s;
+
+  const ticketPhotos = []; // { id, km, limit, kmh, over, fine, vehicle, weather, timeStr, dataUrl }
+  let pendingPhoto = null;
+  let photoModalOpen = false;
+  let activePhotoIdx = 0;
+  let photoToastTimer = 0;
+  let shutterTimer = 0;
+
+  const elShutterFrame  = document.getElementById('shutter-frame');
+  const elBtnPhotos     = document.getElementById('btn-photos');
+  const elPhotoBadge    = document.getElementById('photo-badge');
+  const elPhotoToast    = document.getElementById('photo-toast');
+  const elPhotoToastImg = document.getElementById('photo-toast-img');
+  const elPhotoToastSpd = document.getElementById('photo-toast-spd');
+  const elPhotoModal    = document.getElementById('photo-modal');
+  const elPmSummary     = document.getElementById('pm-summary');
+  const elPmEmpty       = document.getElementById('pm-empty');
+  const elPmContent     = document.getElementById('pm-content');
+  const elPmFrame       = document.getElementById('pm-frame');
+  const elPmImg         = document.getElementById('pm-img');
+  const elPmZoomBtn     = document.getElementById('pm-zoom-btn');
+  const elPmSaveHint    = document.getElementById('pm-save-hint');
+  const elPmInfo        = document.getElementById('pm-info');
+  const elPmThumbs      = document.getElementById('pm-thumbs');
+  const elPmPrev        = document.getElementById('pm-prev');
+  const elPmNext        = document.getElementById('pm-next');
+  const elPmDl          = document.getElementById('pm-dl');
+  const elOptOpenPhotos = document.getElementById('opt-open-photos');
+  const elOptPhotosSub  = document.getElementById('opt-photos-sub');
+  const elLightbox      = document.getElementById('photo-lightbox');
+  const elLbStage       = document.getElementById('lb-stage');
+  const elLbImg         = document.getElementById('lb-img');
+  const elLbCaption     = document.getElementById('lb-caption');
+  const elLbOut         = document.getElementById('lb-out');
+  const elLbLvl         = document.getElementById('lb-lvl');
+  const elLbIn          = document.getElementById('lb-in');
+  const elLbReset       = document.getElementById('lb-reset');
+  const elLbDl          = document.getElementById('lb-dl');
+  const elLbClose       = document.getElementById('lb-close');
+
+  // HD 800x450 Speed-Camera Evidence Capture Canvas
+  const capCanvas = document.createElement('canvas');
+  capCanvas.width = 800;
+  capCanvas.height = 450;
+  const capCtx = capCanvas.getContext('2d');
+
+  // Full-Screen Interactive Lightbox Zoom Viewer (1.0x .. 4.0x via Buttons, Pinch, Wheel, Tap & Pan!)
+  let lightboxOpen = false;
+  let lbZoom = 1.0, lbPanX = 0, lbPanY = 0;
+  let lbDrag = false, lbDragX = 0, lbDragY = 0, lbDragged = 0;
+  let lbPinchDist = 0, lbPinchBaseZoom = 1.0;
+
+  function applyLightboxTransform() {
+    if (!elLbImg || !elLbStage) return;
+    lbZoom = Math.max(1.0, Math.min(4.0, lbZoom));
+    if (lbZoom <= 1.02) { lbZoom = 1.0; lbPanX = 0; lbPanY = 0; }
+    const maxPanX = (elLbStage.clientWidth  || 480) * (lbZoom - 1) * 0.48;
+    const maxPanY = (elLbStage.clientHeight || 280) * (lbZoom - 1) * 0.48;
+    lbPanX = Math.max(-maxPanX, Math.min(maxPanX, lbPanX));
+    lbPanY = Math.max(-maxPanY, Math.min(maxPanY, lbPanY));
+    elLbImg.style.transform = `translate(${lbPanX.toFixed(1)}px, ${lbPanY.toFixed(1)}px) scale(${lbZoom.toFixed(2)})`;
+    if (elLbLvl) elLbLvl.textContent = `🔍 ${lbZoom.toFixed(1)}x`;
+  }
+  function openLightbox() {
+    const p = ticketPhotos[activePhotoIdx];
+    if (!p || !elLightbox || !elLbImg) return;
+    lightboxOpen = true;
+    elLbImg.src = p.dataUrl;
+    if (elLbCaption) elLbCaption.textContent = `台9線 ${p.km} · 實測 ${p.kmh} km/h（限速 ${p.limit}）· ${p.vehicle}`;
+    lbZoom = 1.6; lbPanX = 0; lbPanY = 0; // Opens immediately magnified full-screen for crystal-clear inspection!
+    elLightbox.classList.add('open');
+    applyLightboxTransform();
+  }
+  function closeLightbox() {
+    lightboxOpen = false;
+    lbZoom = 1.0; lbPanX = 0; lbPanY = 0;
+    elLightbox?.classList.remove('open');
+    applyLightboxTransform();
+  }
+  function resetPhotoZoom() { closeLightbox(); }
+
+  if (elPmZoomBtn) elPmZoomBtn.addEventListener('click', (e) => { e.stopPropagation(); openLightbox(); });
+  if (elPmFrame)   elPmFrame.addEventListener('click', (e) => { e.stopPropagation(); openLightbox(); });
+  if (elLbClose)   elLbClose.addEventListener('click', (e) => { e.stopPropagation(); closeLightbox(); });
+  if (elLbIn)      elLbIn.addEventListener('click', (e) => { e.stopPropagation(); lbZoom = Math.min(4.0, lbZoom + 0.6); applyLightboxTransform(); });
+  if (elLbOut)     elLbOut.addEventListener('click', (e) => { e.stopPropagation(); lbZoom = Math.max(1.0, lbZoom - 0.6); applyLightboxTransform(); });
+  if (elLbReset)   elLbReset.addEventListener('click', (e) => { e.stopPropagation(); lbZoom = 1.0; lbPanX = 0; lbPanY = 0; applyLightboxTransform(); });
+  if (elLbLvl)     elLbLvl.addEventListener('click', (e) => {
+    e.stopPropagation();
+    lbZoom = lbZoom < 1.5 ? 1.8 : (lbZoom < 2.4 ? 2.6 : (lbZoom < 3.4 ? 3.6 : 1.0));
+    if (lbZoom <= 1.01) { lbPanX = 0; lbPanY = 0; }
+    applyLightboxTransform();
+  });
+  if (elLbStage) {
+    elLbStage.addEventListener('wheel', (e) => {
+      if (!lightboxOpen) return;
+      e.preventDefault();
+      lbZoom = Math.max(1.0, Math.min(4.0, lbZoom + (e.deltaY < 0 ? 0.35 : -0.35)));
+      applyLightboxTransform();
+    }, { passive: false });
+    elLbStage.addEventListener('touchstart', (e) => {
+      if (!lightboxOpen) return;
+      if (e.touches.length === 2) {
+        e.preventDefault();
+        lbDrag = false;
+        lbPinchDist = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY) || 1;
+        lbPinchBaseZoom = lbZoom;
+      }
+    }, { passive: false });
+    elLbStage.addEventListener('touchmove', (e) => {
+      if (!lightboxOpen) return;
+      if (e.touches.length === 2 && lbPinchDist > 0) {
+        e.preventDefault();
+        const d = Math.hypot(e.touches[0].clientX - e.touches[1].clientX, e.touches[0].clientY - e.touches[1].clientY);
+        lbZoom = Math.max(1.0, Math.min(4.0, lbPinchBaseZoom * (d / lbPinchDist)));
+        applyLightboxTransform();
+      }
+    }, { passive: false });
+    elLbStage.addEventListener('touchend', (e) => { if (e.touches.length < 2) lbPinchDist = 0; });
+    elLbStage.addEventListener('pointerdown', (e) => {
+      if (!lightboxOpen || lbPinchDist > 0) return;
+      lbDrag = true; lbDragX = e.clientX; lbDragY = e.clientY; lbDragged = 0;
+      elLbStage.classList.add('dragging');
+    });
+    window.addEventListener('pointermove', (e) => {
+      if (!lbDrag || !lightboxOpen || lbPinchDist > 0) return;
+      const dx = e.clientX - lbDragX, dy = e.clientY - lbDragY;
+      lbDragX = e.clientX; lbDragY = e.clientY;
+      lbDragged += Math.hypot(dx, dy);
+      if (lbZoom > 1.01) { lbPanX += dx; lbPanY += dy; applyLightboxTransform(); }
+    });
+    window.addEventListener('pointerup', () => {
+      if (!lbDrag) return;
+      lbDrag = false;
+      elLbStage.classList.remove('dragging');
+      if (lbDragged < 8 && lightboxOpen) {
+        lbZoom = lbZoom < 1.5 ? 2.0 : (lbZoom < 2.7 ? 3.2 : 1.0);
+        if (lbZoom <= 1.01) { lbPanX = 0; lbPanY = 0; }
+        applyLightboxTransform();
+      }
+    });
+  }
+
+  // Mobile-friendly Save / Share to Phone Gallery (Web Share File -> Blob Download -> Long-press fallback)
+  let saveHintTimer = 0;
+  function showSaveHint(msg) {
+    if (!elPmSaveHint) return;
+    elPmSaveHint.textContent = msg;
+    elPmSaveHint.classList.add('show');
+    clearTimeout(saveHintTimer);
+    saveHintTimer = setTimeout(() => elPmSaveHint?.classList.remove('show'), 4500);
+  }
+  async function downloadActivePhoto() {
+    const p = ticketPhotos[activePhotoIdx];
+    if (!p || !p.dataUrl) return;
+    const filename = `beiyi_${p.km}_${p.kmh}kmh.jpg`;
+    try {
+      const binStr = atob(p.dataUrl.split(',')[1]);
+      const u8 = new Uint8Array(binStr.length);
+      for (let i = 0; i < binStr.length; i++) u8[i] = binStr.charCodeAt(i);
+      const blob = new Blob([u8], { type: 'image/jpeg' });
+      const file = new File([blob], filename, { type: 'image/jpeg' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+          await navigator.share({ files: [file], title: `北宜測速舉發照 ${p.km} (${p.kmh} km/h)` });
+          showSaveHint('已開啟手機分享／儲存相簿選單！');
+          return;
+        } catch (err) {
+          if (err && err.name === 'AbortError') return;
+        }
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 4000);
+      showSaveHint(`已下載 ${filename}！若預覽器攔截下載，請長按照片直接儲存。`);
+    } catch {
+      showSaveHint('請直接長按上方超速照片即可儲存至手機相簿！');
+    }
+  }
+  if (elPmDl) elPmDl.addEventListener('click', (e) => { e.stopPropagation(); downloadActivePhoto(); });
+  if (elLbDl) elLbDl.addEventListener('click', (e) => { e.stopPropagation(); downloadActivePhoto(); });
+
+  function formatNowStr() {
+    const d = new Date();
+    const p2 = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}/${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  }
+
+  function updatePhotoCounters() {
+    const n = ticketPhotos.length;
+    if (elBtnPhotos) elBtnPhotos.classList.toggle('has-photos', n > 0);
+    if (elPhotoBadge) elPhotoBadge.textContent = String(n);
+    if (elOptPhotosSub) {
+      elOptPhotosSub.textContent = n > 0
+        ? `已拍攝 ${n} 張超速照 · 累計罰鍰 NT$${totalFines.toLocaleString()}`
+        : '目前尚無違規紀錄（0 張）';
+    }
+  }
+
+  function showPhotoToast(photo) {
+    if (!elPhotoToast || !elPhotoToastImg) return;
+    elPhotoToastImg.src = photo.dataUrl;
+    if (elPhotoToastSpd) elPhotoToastSpd.textContent = `${photo.kmh} KM/H (${photo.km})`;
+    elPhotoToast.classList.remove('show', 'exit');
+    void elPhotoToast.offsetWidth; // restart Polaroid snap animation cleanly!
+    elPhotoToast.classList.add('show');
+    clearTimeout(photoToastTimer);
+    photoToastTimer = setTimeout(() => {
+      if (!elPhotoToast) return;
+      elPhotoToast.classList.add('exit');
+      setTimeout(() => elPhotoToast?.classList.remove('show', 'exit'), 360);
+    }, 4600);
+  }
+
+  function renderPhotoModal() {
+    if (!elPhotoModal) return;
+    elPhotoModal.classList.toggle('open', photoModalOpen);
+    if (!photoModalOpen) return;
+    resetPhotoZoom();
+    elPmSaveHint?.classList.remove('show');
+    const n = ticketPhotos.length;
+    if (elPmSummary) elPmSummary.textContent = `累計舉發 ${ticketCount} 張 · 總罰鍰 NT$${totalFines.toLocaleString()}`;
+    if (n === 0) {
+      if (elPmEmpty) elPmEmpty.style.display = 'block';
+      if (elPmContent) elPmContent.style.display = 'none';
+      if (elPmPrev) elPmPrev.disabled = true;
+      if (elPmNext) elPmNext.disabled = true;
+      if (elPmDl) elPmDl.style.display = 'none';
+      return;
+    }
+    activePhotoIdx = Math.max(0, Math.min(n - 1, activePhotoIdx));
+    const p = ticketPhotos[activePhotoIdx];
+    if (elPmEmpty) elPmEmpty.style.display = 'none';
+    if (elPmContent) elPmContent.style.display = 'flex';
+    if (elPmImg) elPmImg.src = p.dataUrl;
+    if (elPmInfo) {
+      elPmInfo.innerHTML =
+        `<div>舉發地點：<b>台9線 ${p.km}</b></div>` +
+        `<div>舉發車種：<b>${p.vehicle}</b></div>` +
+        `<div>實測／限速：<span class="red">${p.kmh}</span> / ${p.limit} km/h (+${p.over})</div>` +
+        `<div>法定罰鍰：<span class="red">NT$${p.fine.toLocaleString()}</span></div>` +
+        `<div>拍攝鏡頭：<b>固定測速桿鏡頭</b></div>` +
+        `<div>採證編號：<b>#BY-${String(p.id).padStart(3, '0')}</b></div>`;
+    }
+    if (elPmDl) elPmDl.style.display = 'inline-flex';
+    if (elPmPrev) elPmPrev.disabled = activePhotoIdx <= 0;
+    if (elPmNext) elPmNext.disabled = activePhotoIdx >= n - 1;
+    if (elPmThumbs) {
+      elPmThumbs.innerHTML = '';
+      for (let i = 0; i < n; i++) {
+        const tp = ticketPhotos[i];
+        const b = document.createElement('button');
+        b.className = 'pm-thumb' + (i === activePhotoIdx ? ' active' : '');
+        b.innerHTML = `<img src="${tp.dataUrl}" alt="${tp.km}"/><span>${tp.kmh}</span>`;
+        b.onclick = () => { activePhotoIdx = i; renderPhotoModal(); };
+        elPmThumbs.appendChild(b);
+      }
+    }
+  }
+
+  function openPhotoModal(idx = ticketPhotos.length - 1) {
+    menuOpen = false;
+    photoModalOpen = true;
+    activePhotoIdx = Math.max(0, idx);
+    clearAllTouchState();
+    elPhotoToast?.classList.remove('show', 'exit');
+    syncUI();
+    renderPhotoModal();
+  }
+  function closePhotoModal() {
+    photoModalOpen = false;
+    resetPhotoZoom();
+    if (elPhotoModal) elPhotoModal.classList.remove('open');
+    syncUI();
+  }
+
+  function captureSpeedPhoto(meta) {
+    if (!capCtx || !canvas.width || !canvas.height) return;
+    const cw = capCanvas.width, ch = capCanvas.height;
+    const sw = canvas.width, sh = canvas.height;
+    const srcAsp = sw / sh, dstAsp = cw / ch;
+    let sx = 0, sy = 0, sW = sw, sH = sh;
+    if (srcAsp > dstAsp) {
+      sW = Math.round(sh * dstAsp);
+      sx = Math.round((sw - sW) * 0.5);
+    } else {
+      sH = Math.round(sw / dstAsp);
+      sy = Math.round((sh - sH) * 0.5);
+    }
+    capCtx.fillStyle = '#020617';
+    capCtx.fillRect(0, 0, cw, ch);
+    capCtx.drawImage(canvas, sx, sy, sW, sH, 0, 0, cw, ch);
+
+    // Subtle strobe flash glow + CCTV vignette + scanlines
+    capCtx.fillStyle = 'rgba(255,255,255,0.06)';
+    capCtx.fillRect(0, 0, cw, ch);
+    const vig = capCtx.createRadialGradient(cw * 0.5, ch * 0.5, cw * 0.24, cw * 0.5, ch * 0.5, cw * 0.65);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(0,0,0,0.42)');
+    capCtx.fillStyle = vig;
+    capCtx.fillRect(0, 0, cw, ch);
+
+    // Red radar target reticle brackets centered on the speeding vehicle (pole lens aims directly at player!)
+    const rx = cw * 0.5, ry = ch * 0.50, rw = 196, rh = 132;
+    capCtx.strokeStyle = 'rgba(239,68,68,0.92)';
+    capCtx.lineWidth = 3;
+    const br = 22;
+    const corners = [
+      [rx - rw * 0.5, ry - rh * 0.5, 1, 1],
+      [rx + rw * 0.5, ry - rh * 0.5, -1, 1],
+      [rx - rw * 0.5, ry + rh * 0.5, 1, -1],
+      [rx + rw * 0.5, ry + rh * 0.5, -1, -1],
+    ];
+    for (const [cx0, cy0, dx, dy] of corners) {
+      capCtx.beginPath();
+      capCtx.moveTo(cx0 + dx * br, cy0);
+      capCtx.lineTo(cx0, cy0);
+      capCtx.lineTo(cx0, cy0 + dy * br);
+      capCtx.stroke();
+    }
+    capCtx.fillStyle = 'rgba(220,38,38,0.92)';
+    capCtx.fillRect(rx - 86, ry - rh * 0.5 - 26, 172, 22);
+    capCtx.fillStyle = '#fff';
+    capCtx.font = 'bold 14px monospace';
+    capCtx.textAlign = 'center';
+    capCtx.fillText(`RADAR LOCK ${meta.kmh} KM/H`, rx, ry - rh * 0.5 - 10);
+
+    // Authentic Taiwan Police Fixed Radar CCTV Top & Bottom Telemetry Bars
+    const timeStr = formatNowStr();
+    capCtx.fillStyle = 'rgba(5,8,15,0.88)';
+    capCtx.fillRect(0, 0, cw, 38);
+    capCtx.fillRect(0, ch - 34, cw, 34);
+    capCtx.textAlign = 'left';
+    capCtx.font = 'bold 16px monospace';
+    capCtx.fillStyle = '#f8fafc';
+    capCtx.fillText(`宜蘭縣警局 固定式測速桿  台9線 ${meta.km}`, 14, 25);
+    capCtx.textAlign = 'right';
+    capCtx.fillStyle = '#fde047';
+    capCtx.fillText(`限速:${meta.limit}`, cw - 175, 25);
+    capCtx.fillStyle = '#f87171';
+    capCtx.fillText(`實測:${meta.kmh}KM/H`, cw - 14, 25);
+
+    capCtx.textAlign = 'left';
+    capCtx.font = 'bold 14px monospace';
+    capCtx.fillStyle = '#cbd5e1';
+    capCtx.fillText(`${timeStr}  ${meta.vehicle}`, 14, ch - 11);
+    capCtx.textAlign = 'right';
+    capCtx.fillStyle = '#fca5a5';
+    capCtx.fillText(`超速+${meta.over}  罰鍰 NT$${meta.fine.toLocaleString()}  #BY-${String(meta.id).padStart(3, '0')}`, cw - 14, ch - 11);
+
+    const dataUrl = capCanvas.toDataURL('image/jpeg', 0.86);
+    const rec = { ...meta, timeStr, dataUrl };
+    ticketPhotos.push(rec);
+    if (ticketPhotos.length > 24) ticketPhotos.shift();
+    updatePhotoCounters();
+    showPhotoToast(rec);
+  }
+
+  function triggerCameraFlash() {
+    flashTimer = 0.42;
+    audio.playShutter();
+    if (elShutterFrame) {
+      elShutterFrame.classList.remove('snap');
+      void elShutterFrame.offsetWidth;
+      elShutterFrame.classList.add('snap');
+      clearTimeout(shutterTimer);
+      shutterTimer = setTimeout(() => elShutterFrame?.classList.remove('snap'), 290);
+    }
+  }
+  function updateSpeedCameras(dt) {
+    if (flashTimer > 0) {
+      flashTimer = Math.max(0, flashTimer - dt);
+      let op = 0;
+      if (flashTimer > 0.33) op = 0.92;
+      else if (flashTimer > 0.24) op = 0.0;
+      else if (flashTimer > 0.14) op = 0.80;
+      else op = (flashTimer / 0.14) * 0.45;
+      if (elFlashFx) elFlashFx.style.opacity = op.toFixed(2);
+    } else if (elFlashFx && elFlashFx.style.opacity !== '0') {
+      elFlashFx.style.opacity = '0';
+    }
+    if (radarBannerTimer > 0) radarBannerTimer = Math.max(0, radarBannerTimer - dt);
+
+    const cams = world.speedCameras;
+    const pDir = phys.dir || 1;
+    for (let i = 0; i < cams.length; i++) {
+      const sc = cams[i];
+      // Classic Taiwan rear-shooting radar loop zone sits 10.5m past the fixed speed camera pole in travel direction!
+      const triggerS = sc.s + pDir * 10.5;
+      if (Math.abs(phys.s - triggerS) > 220) camFired[i] = 0;
+      const crossed = pDir === 1
+        ? (prevPlayerS <= triggerS && phys.s >= triggerS)
+        : (prevPlayerS >= triggerS && phys.s <= triggerS);
+      if (radarOn && !camFired[i] && crossed) {
+        camFired[i] = 1;
+        const kmh = Math.round(Math.abs(phys.v) * 3.6);
+        if (kmh > sc.limit + 3) {
+          triggerCameraFlash();
+          const over = kmh - sc.limit;
+          const fine = over >= 40 ? 12000 : (over >= 20 ? 2400 : 1800);
+          ticketCount++;
+          totalFines += fine;
+          // Exact 3D world position of the fixed speed camera radar lens on the roadside pole!
+          const rfPole = world.sampleRoad(sc.s, {});
+          const poleEye = [
+            rfPole.x + rfPole.rx * 4.75 + rfPole.ux * 3.10,
+            rfPole.y + rfPole.ry * 4.75 + rfPole.uy * 3.10,
+            rfPole.z + rfPole.rz * 4.75 + rfPole.uz * 3.10,
+          ];
+          const poleTgt = [
+            phys.pos[0],
+            phys.pos[1] + (phys.spec.halfL > 3.0 ? 1.45 : 0.72),
+            phys.pos[2],
+          ];
+          pendingPhoto = {
+            id: ticketCount,
+            km: sc.km,
+            limit: sc.limit,
+            kmh,
+            over,
+            fine,
+            vehicle: phys.spec.name,
+            weather: TIME_MODES[timeIdx].name,
+            poleEye,
+            poleTgt,
+          };
+          radarBannerText = `📸 ${sc.km} 超速拍照！${kmh} km/h（限速 ${sc.limit}）· 罰鍰 NT$${fine.toLocaleString()} (累計${ticketCount}張)`;
+          radarBannerMode = 'ticket';
+          radarBannerTimer = 3.6;
+        } else {
+          radarBannerText = `✓ ${sc.km} 測速通過 · ${kmh} km/h（限速 ${sc.limit}）`;
+          radarBannerMode = 'ok';
+          radarBannerTimer = 2.0;
+        }
+      }
+    }
+    prevPlayerS = phys.s;
+  }
+
+  const keys = Object.create(null);
+  const touchInput = { gas: false, brake: false, left: false, right: false, handbrake: false, steerAnalog: 0 };
+
+  const camEye = [0, 0, 0];
+  const camTgt = [0, 0, 0];
+  function snapCamera() {
+    const sp = phys.spec;
+    const port = curW < curH;
+    const back = port ? sp.camBackPort : sp.camBack;
+    const hUp  = port ? sp.camHighPort : sp.camHigh;
+    camEye[0] = phys.pos[0] - phys.fwd[0] * back;
+    camEye[1] = phys.pos[1] + hUp;
+    camEye[2] = phys.pos[2] - phys.fwd[2] * back;
+    camTgt[0] = phys.pos[0] + phys.fwd[0] * 14;
+    camTgt[1] = phys.pos[1] + (sp.halfL > 3.0 ? 1.85 : 0.95);
+    camTgt[2] = phys.pos[2] + phys.fwd[2] * 14;
+  }
+  snapCamera();
+  function setCam(mode) {
+    camMode = ((mode % 4) + 4) % 4;
+    snapCamera();
+    sceneDirty = true;
+    syncUI();
+  }
+  let routeDir = 1; // +1 = 石牌→頭城(下坡), -1 = 頭城→石牌(反向出發上坡)
+  const jumpTo = (s, idx = sectorIdx, dir = routeDir) => {
+    routeDir = dir < 0 ? -1 : 1;
+    sectorIdx = idx;
+    const clampedS = Math.max(24, Math.min(world.lengthM - 80, s));
+    phys.reset(clampedS, routeDir);
+    prevPlayerS = phys.s;
+    camFired.fill(0);
+    snapCamera();
+    sceneDirty = true;
+    syncUI();
+  };
+  function setDirection(dir, jumpStart = true) {
+    const nextDir = dir < 0 ? -1 : 1;
+    routeDir = nextDir;
+    if (jumpStart) {
+      if (nextDir === -1) jumpTo(world.lengthM - 85, 4, -1);
+      else jumpTo(SECTORS[0].s, 0, 1);
+    } else {
+      jumpTo(phys.s, sectorIdx, nextDir);
+    }
+  }
+  function selectVehicle(idx) {
+    vehicleIdx = ((idx % VEHICLE_SPECS.length) + VEHICLE_SPECS.length) % VEHICLE_SPECS.length;
+    phys.setVehicle(VEHICLE_SPECS[vehicleIdx]);
+    rebuildCockpit(VEHICLE_SPECS[vehicleIdx].id);
+    snapCamera();
+    sceneDirty = true;
+    syncUI();
+  }
+
+  const takeManual = () => {
+    if (autoDrive) { autoDrive = false; syncUI(); }
+    audio.start();
+  };
+
+  // DOM References
+  const elDrawerBackdrop = document.getElementById('drawer-backdrop');
+  const elMapWrap  = document.getElementById('minimap-wrap');
+  const elAutoPill = document.getElementById('auto-pill');
+  const elBtnVeh   = document.getElementById('btn-veh');
+  const elBtnDir   = document.getElementById('btn-dir');
+  const elBtnRot   = document.getElementById('btn-rot');
+  const elBtnMap   = document.getElementById('btn-map');
+  const elBtnCam   = document.getElementById('btn-cam');
+  const elBtnMenu  = document.getElementById('btn-menu');
+  const elBtnSmartGas  = document.getElementById('btn-smartgas');
+  const elOptLandscape = document.getElementById('opt-landscape');
+  const elOptAutoGas   = document.getElementById('opt-autogas');
+  const elOptAutoDrive = document.getElementById('opt-autodrive');
+  const elOptTraffic   = document.getElementById('opt-traffic');
+  const elOptRadar     = document.getElementById('opt-radar');
+  const elOptMute      = document.getElementById('opt-mute');
+  const elOptTouchDbg  = document.getElementById('opt-touchdbg');
+  const elBtnResume    = document.getElementById('btn-resume');
+  const elTouchDbg     = document.getElementById('touch-dbg');
+  const elWebviewWarn  = document.getElementById('webview-warn');
+  if (elWebviewWarn) elWebviewWarn.addEventListener('click', () => { elWebviewWarn.style.display = 'none'; });
+  const elLeftCtrl     = document.getElementById('left-ctrl');
+  const elJoyPad       = document.getElementById('joy-pad');
+  const elJoyKnob      = document.getElementById('joy-knob');
+  const elWheelPad     = document.getElementById('wheel-pad');
+  const elWheelSvg     = document.getElementById('wheel-svg');
+  const elLeftBtn      = document.getElementById('t-left');
+  const elRightBtn     = document.getElementById('t-right');
+  const elGasPedal     = document.getElementById('t-gas');
+  const elBrakePedal   = document.getElementById('t-brake');
+  const elDriftPedal   = document.getElementById('t-drift');
+
+  let ctrlMode = 'joy'; // 'joy' (2D Thumbstick) | 'arrows' (Split Keys) | 'wheel' (3-Spoke JDM Wheel)
+  const SENS_LEVELS = [0.72, 1.0, 1.32]; // 柔和 / 標準 / 銳利
+  let sensIdx = 1;
+  let sceneDirty = true;
+
+  function setTab(tab) {
+    activeTab = tab;
+    document.querySelectorAll('#drawer-tabs .tab-btn').forEach(b => b.classList.toggle('active', b.dataset.tab === tab));
+    document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === tab));
+  }
+
+  function toggleLandscape() {
+    forceLandscape = !forceLandscape;
+    try {
+      if (forceLandscape) {
+        screen.orientation?.lock?.('landscape')?.catch?.(() => {});
+      } else {
+        screen.orientation?.unlock?.();
+      }
+    } catch {}
+    applyStageLayout();
+    syncUI();
+  }
+
+  function syncUI() {
+    elDrawerBackdrop.classList.toggle('open', menuOpen);
+    elDrawerBackdrop.style.display = menuOpen ? 'flex' : 'none';
+    elDrawerBackdrop.style.zIndex = '60';
+    elMapWrap.classList.toggle('hidden', !showMap);
+    if (elBtnVeh) {
+      elBtnVeh.textContent = VEHICLE_SPECS[vehicleIdx].icon;
+      elBtnVeh.title = `切換車款：${VEHICLE_SPECS[vehicleIdx].name} [G]`;
+    }
+    if (elBtnDir) {
+      elBtnDir.textContent = routeDir === -1 ? '⬆' : '⇅';
+      elBtnDir.classList.toggle('active', routeDir === -1);
+      elBtnDir.title = routeDir === -1 ? '目前：反向出發（頭城 68.5K → 石牌上坡）· 點擊切回下坡 [B]' : '目前：正向（石牌 56.5K → 頭城下坡）· 點擊反向出發 [B]';
+    }
+    elBtnRot?.classList.toggle('active', forceLandscape || isForcedRot);
+    elBtnMap.classList.toggle('active', showMap);
+    elBtnCam.classList.toggle('active', camMode === 1);
+    document.body.classList.toggle('fp-cockpit-on', camMode === 1);
+    document.body.classList.toggle('fp-car-mirror', camMode === 1 && !phys.spec.isMoto);
+    elBtnMenu.classList.toggle('active', menuOpen);
+    elAutoPill.classList.toggle('hidden', !autoDrive);
+    if (elLeftCtrl) elLeftCtrl.dataset.mode = ctrlMode;
+
+    document.querySelectorAll('#drawer-vehicles .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.veh === vehicleIdx));
+    document.querySelectorAll('#drawer-dir .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.dir === routeDir));
+    document.querySelectorAll('#drawer-cams .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.cam === camMode));
+    document.querySelectorAll('#drawer-ctrls .opt-btn').forEach(b => b.classList.toggle('sel', b.dataset.ctrl === ctrlMode));
+    document.querySelectorAll('#drawer-sens .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.sens === sensIdx));
+    document.querySelectorAll('#drawer-sectors .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.sec === sectorIdx));
+    document.querySelectorAll('#drawer-times .opt-btn').forEach(b => b.classList.toggle('sel', +b.dataset.time === timeIdx));
+    document.querySelectorAll('#drawer-paints .swatch').forEach(b => b.classList.toggle('sel', +b.dataset.paint === paintIdx));
+
+    // Toggle switches keep their inner HTML labels & switch-pill intact!
+    elOptLandscape?.classList.toggle('sel', forceLandscape);
+    elOptAutoGas?.classList.toggle('sel', autoGas);
+    elBtnSmartGas?.classList.toggle('active', autoGas);
+    elOptAutoDrive?.classList.toggle('sel', autoDrive);
+    elOptTraffic?.classList.toggle('sel', trafficOn);
+    elOptRadar?.classList.toggle('sel', radarOn);
+    elOptMute?.classList.toggle('sel', !audio.muted);
+    elOptTouchDbg?.classList.toggle('sel', touchDbg);
+
+    if (elTouchDbg) elTouchDbg.style.display = touchDbg ? 'block' : 'none';
+    elGasPedal?.classList.toggle('auto-on', autoGas && !autoDrive);
+    if (elDriftPedal) elDriftPedal.textContent = phys.spec.isMoto ? '急煞' : '甩尾';
+    updatePhotoCounters();
+  }
+
+  // Top bar, Photo Gallery & Ergonomic 3-Tab Settings Modal interactions
+  elBtnPhotos?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
+  elPhotoToast?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
+  if (elOptOpenPhotos) elOptOpenPhotos.onclick = () => { openPhotoModal(); };
+  document.getElementById('pm-x')?.addEventListener('click', (e) => { e.stopPropagation(); closePhotoModal(); });
+  document.getElementById('pm-close')?.addEventListener('click', (e) => { e.stopPropagation(); closePhotoModal(); });
+  elPhotoModal?.addEventListener('click', (e) => { if (e.target === elPhotoModal) closePhotoModal(); });
+  elPmPrev?.addEventListener('click', (e) => { e.stopPropagation(); if (activePhotoIdx > 0) { activePhotoIdx--; renderPhotoModal(); } });
+  elPmNext?.addEventListener('click', (e) => { e.stopPropagation(); if (activePhotoIdx < ticketPhotos.length - 1) { activePhotoIdx++; renderPhotoModal(); } });
+
+  elBtnVeh?.addEventListener('click', (e) => { e.stopPropagation(); selectVehicle(vehicleIdx + 1); });
+  elBtnDir?.addEventListener('click', (e) => { e.stopPropagation(); setDirection(-routeDir, true); });
+  elBtnRot?.addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
+  elBtnMap.addEventListener('click', (e) => { e.stopPropagation(); showMap = !showMap; syncUI(); });
+  elBtnCam.addEventListener('click', (e) => { e.stopPropagation(); setCam(camMode + 1); });
+  elBtnMenu.addEventListener('click', (e) => { e.stopPropagation(); menuOpen = !menuOpen; if (menuOpen) { photoModalOpen = false; closeLightbox(); elPhotoModal?.classList.remove('open'); clearAllTouchState(); } syncUI(); });
+  elBtnSmartGas?.addEventListener('click', (e) => { e.stopPropagation(); takeManual(); autoGas = !autoGas; syncUI(); });
+  document.getElementById('btn-close').addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; syncUI(); });
+  elBtnResume?.addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; syncUI(); });
+  elDrawerBackdrop.addEventListener('click', (e) => {
+    if (e.target === elDrawerBackdrop) { menuOpen = false; syncUI(); }
+  });
+  elAutoPill.addEventListener('click', () => { takeManual(); });
+
+  document.querySelectorAll('#drawer-tabs .tab-btn').forEach(btn => {
+    btn.onclick = () => setTab(btn.dataset.tab);
+  });
+  document.querySelectorAll('#drawer-vehicles .opt-btn').forEach(btn => {
+    btn.onclick = () => { selectVehicle(+btn.dataset.veh); };
+  });
+  document.querySelectorAll('#drawer-dir .opt-btn').forEach(btn => {
+    btn.onclick = () => { setDirection(+btn.dataset.dir, true); menuOpen = false; syncUI(); };
+  });
+  document.querySelectorAll('#drawer-cams .opt-btn').forEach(btn => {
+    btn.onclick = () => { setCam(+btn.dataset.cam); };
+  });
+  document.querySelectorAll('#drawer-ctrls .opt-btn').forEach(btn => {
+    btn.onclick = () => { ctrlMode = btn.dataset.ctrl; clearAllTouchState(); syncUI(); };
+  });
+  document.querySelectorAll('#drawer-sens .opt-btn').forEach(btn => {
+    btn.onclick = () => { sensIdx = +btn.dataset.sens; syncUI(); };
+  });
+  document.querySelectorAll('#drawer-sectors .opt-btn').forEach(btn => {
+    btn.onclick = () => {
+      const i = +btn.dataset.sec;
+      const targetS = i === 4 ? (world.lengthM - 85) : SECTORS[i].s;
+      const nextDir = i === 4 ? -1 : (i === 0 ? 1 : routeDir);
+      jumpTo(targetS, i, nextDir);
+      menuOpen = false; syncUI();
+    };
+  });
+  document.querySelectorAll('#drawer-times .opt-btn').forEach(btn => {
+    btn.onclick = () => { timeIdx = +btn.dataset.time; sceneDirty = true; syncUI(); };
+  });
+  document.querySelectorAll('#drawer-paints .swatch').forEach(btn => {
+    btn.onclick = () => { paintIdx = +btn.dataset.paint; sceneDirty = true; syncUI(); };
+  });
+  if (elOptLandscape) elOptLandscape.onclick = () => { toggleLandscape(); };
+  if (elOptAutoGas) elOptAutoGas.onclick = () => { autoGas = !autoGas; syncUI(); };
+  if (elOptAutoDrive) elOptAutoDrive.onclick = () => { autoDrive = !autoDrive; syncUI(); };
+  if (elOptTraffic) elOptTraffic.onclick = () => { trafficOn = !trafficOn; sceneDirty = true; syncUI(); };
+  if (elOptRadar) elOptRadar.onclick = () => { radarOn = !radarOn; syncUI(); };
+  if (elOptMute) elOptMute.onclick = () => { audio.start(); audio.toggleMute(); syncUI(); };
+  if (elOptTouchDbg) elOptTouchDbg.onclick = () => { touchDbg = !touchDbg; syncUI(); };
+  document.getElementById('opt-reset').onclick = () => { jumpTo(phys.s, sectorIdx, routeDir); menuOpen = false; syncUI(); };
+
+  // Keyboard bindings
+  window.addEventListener('keydown', (e) => {
+    const k = e.code;
+    if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) e.preventDefault();
+    keys[k] = true;
+    if (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) {
+      takeManual();
+    }
+    if (!e.repeat) {
+      if (k === 'Escape') {
+        if (lightboxOpen) closeLightbox();
+        else if (photoModalOpen) closePhotoModal();
+        else if (menuOpen) { menuOpen = false; syncUI(); }
+      }
+      if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
+      if (k === 'KeyB') { setDirection(-routeDir, true); }
+      if (k === 'KeyT') { timeIdx = (timeIdx + 1) % TIME_MODES.length; sceneDirty = true; syncUI(); }
+      if (k === 'KeyC') { setCam(camMode + 1); }
+      if (k === 'KeyP') { paintIdx = (paintIdx + 1) % JDM_PAINTS.length; sceneDirty = true; syncUI(); }
+      if (k === 'KeyR') { jumpTo(phys.s, sectorIdx, routeDir); }
+      if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
+      if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+      if (k === 'Digit1') { jumpTo(SECTORS[0].s, 0, 1); }
+      if (k === 'Digit2') { jumpTo(SECTORS[1].s, 1, routeDir); }
+      if (k === 'Digit3') { jumpTo(SECTORS[2].s, 2, routeDir); }
+      if (k === 'Digit4') { jumpTo(SECTORS[3].s, 3, routeDir); }
+      if (k === 'Digit5') { jumpTo(world.lengthM - 85, 4, -1); }
+    }
+  });
+  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
+  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; clearAllTouchState(); });
+
+  // ===== STATELESS HARDWARE MULTI-TOUCH ENGINE (Raw e.touches Scanner + Strict Non-Touch PointerId Fallback) =====
+  // On touchscreens, EVERY touchstart/touchmove/touchend/touchcancel rebuilds control state directly from
+  // the OS's live `e.touches` array (all fingers physically on the glass right now).
+  // Releasing, tapping, wiggling, or canceling GAS can NEVER clear a finger still resting on LEFT/RIGHT/JOY/WHEEL!
+  const elArrowsPad = document.getElementById('arrows-pad');
+  const hasNativeTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
+
+  const leftState  = { arrowL: false, arrowR: false, joyActive: false, joyX: 0, joyGas: 0, joyBrake: 0, knobX: 0, knobY: 0, wheelActive: false, wheelX: 0, wheelDeg: 0 };
+  const rightState = { gas: false, brake: false, handbrake: false };
+
+  // Touch identifier anchors + explicit liveTouches map so buggy WebViews that empty e.touches on GAS release NEVER drop LEFT/JOY!
+  let joyTouchId = null;
+  let wheelTouchId = null;
+  const arrowTouchIds = new Set();
+  const pedalTouchMap = new Map(); // touchId -> 'gas' | 'brake' | 'handbrake'
+  const liveTouches = new Map();   // touchId -> { x, y }
+
+  // Strict pointerId anchors for desktop mouse / stylus / pointer-only WebViews
+  const pedalPtrSets = [];
+  const arrowPtrs = new Map();
+  let joyPtrId = null;
+  let wheelPtrId = null;
+
+  function hitBox(el, x, y, pad = 6) {
+    if (!el) return false;
+    const r = el.getBoundingClientRect();
+    return r.width > 0 && r.height > 0 && x >= r.left - pad && x <= r.right + pad && y >= r.top - pad && y <= r.bottom + pad;
+  }
+
+  // Convert screen-space offset from element center into visual local (right, up) pixels (handles 90° forced landscape!)
+  function localOffset(el, x, y) {
+    const r = el.getBoundingClientRect();
+    const cx = r.left + r.width * 0.5;
+    const cy = r.top + r.height * 0.5;
+    if (isForcedRot) {
+      // Stage rotated +90° CW: visual Right = +screenY, visual Up = +screenX!
+      return { dx: y - cy, dUp: x - cx };
+    }
+    return { dx: x - cx, dUp: -(y - cy) };
+  }
+
+  function clearJoy() {
+    leftState.joyActive = false; leftState.joyX = 0; leftState.joyGas = 0; leftState.joyBrake = 0;
+    leftState.knobX = 0; leftState.knobY = 0;
+  }
+  function clearWheel() {
+    leftState.wheelActive = false; leftState.wheelX = 0; leftState.wheelDeg = 0;
+  }
+  function applyJoyPoint(x, y) {
+    const { dx, dUp } = localOffset(elJoyPad, x, y);
+    const maxR = 46;
+    const mag = Math.hypot(dx, dUp);
+    const cl = mag > maxR ? maxR / mag : 1;
+    leftState.joyActive = true;
+    leftState.knobX = dx * cl;
+    leftState.knobY = -dUp * cl;
+    const rawX = Math.max(-1, Math.min(1, dx / 54));
+    const dz = dUp > 18 ? 0.16 : 0.11;
+    const ax = Math.abs(rawX);
+    leftState.joyX = ax <= dz ? 0 : Math.sign(rawX) * ((ax - dz) / (1 - dz));
+    // Smooth 1-thumb throttle when pushing UP (even while turning L/R),
+    // but ONLY trigger brake when deliberately pulling straight DOWN (never during normal L/R steering!).
+    leftState.joyGas = dUp > 18 ? Math.min(1, (dUp - 18) / 26) : 0;
+    leftState.joyBrake = (dUp < -30 && -dUp > Math.abs(dx) * 1.15) ? Math.min(1, (-dUp - 30) / 22) : 0;
+  }
+  function applyWheelPoint(x, y) {
+    const { dx } = localOffset(elWheelPad, x, y);
+    const rawX = Math.max(-1, Math.min(1, dx / 58));
+    const dz = 0.08;
+    const ax = Math.abs(rawX);
+    leftState.wheelActive = true;
+    leftState.wheelX = ax <= dz ? 0 : Math.sign(rawX) * ((ax - dz) / (1 - dz));
+    leftState.wheelDeg = leftState.wheelX * 125;
+  }
+
+  function clearAllTouchState() {
+    joyTouchId = null;
+    wheelTouchId = null;
+    arrowTouchIds.clear();
+    pedalTouchMap.clear();
+    liveTouches.clear();
+    for (const s of pedalPtrSets) s.clear();
+    arrowPtrs.clear();
+    joyPtrId = null;
+    wheelPtrId = null;
+    leftState.arrowL = false; leftState.arrowR = false;
+    clearJoy();
+    clearWheel();
+    rightState.gas = false; rightState.brake = false; rightState.handbrake = false;
+    recomputeControls();
+  }
+
+  function recomputeControls() {
+    let steerVal = 0;
+    if (ctrlMode === 'arrows') {
+      steerVal = (leftState.arrowR ? 1 : 0) - (leftState.arrowL ? 1 : 0);
+    } else if (ctrlMode === 'joy') {
+      steerVal = leftState.joyX;
+    } else if (ctrlMode === 'wheel') {
+      steerVal = leftState.wheelX;
+    }
+
+    const gasVal   = Math.max(rightState.gas ? 1.0 : 0.0, ctrlMode === 'joy' ? leftState.joyGas : 0.0);
+    const brakeVal = Math.max(rightState.brake ? 1.0 : 0.0, ctrlMode === 'joy' ? leftState.joyBrake : 0.0);
+    const hb       = rightState.handbrake;
+
+    touchInput.steerAnalog = Math.max(-1, Math.min(1, steerVal));
+    touchInput.gas = gasVal;
+    touchInput.brake = brakeVal;
+    touchInput.handbrake = hb;
+
+    // Tactile Visual Feedback
+    elJoyPad?.classList.toggle('active', leftState.joyActive);
+    if (elJoyKnob) elJoyKnob.style.transform = `translate(${leftState.knobX.toFixed(1)}px, ${leftState.knobY.toFixed(1)}px)`;
+    elLeftBtn?.classList.toggle('pressed', leftState.arrowL);
+    elRightBtn?.classList.toggle('pressed', leftState.arrowR);
+    if (elWheelSvg) elWheelSvg.style.transform = `rotate(${leftState.wheelDeg.toFixed(1)}deg)`;
+    elGasPedal?.classList.toggle('pressed', rightState.gas || (ctrlMode === 'joy' && leftState.joyGas > 0.15));
+    elBrakePedal?.classList.toggle('pressed', rightState.brake || (ctrlMode === 'joy' && leftState.joyBrake > 0.15));
+    elDriftPedal?.classList.toggle('pressed', hb);
+  }
+
+  // ----- PATH 1: CHANGED-TOUCHES-SAFE CAPTURE-PHASE TOUCH ENGINE -----
+  function isTouchOnControl(x, y) {
+    if (hitBox(elGasPedal, x, y, 5) || hitBox(elBrakePedal, x, y, 5) || hitBox(elDriftPedal, x, y, 4)) return true;
+    if (ctrlMode === 'arrows' && (hitBox(elLeftBtn, x, y, 6) || hitBox(elRightBtn, x, y, 6) || hitBox(elArrowsPad, x, y, 4))) return true;
+    if (ctrlMode === 'joy' && hitBox(elJoyPad, x, y, 14)) return true;
+    if (ctrlMode === 'wheel' && hitBox(elWheelPad, x, y, 14)) return true;
+    return false;
+  }
+
+  function applyLiveTouchMap() {
+    let rGas = false, rBrake = false, rHb = false;
+    let aL = false, aR = false;
+    let foundJoy = false, foundWheel = false;
+
+    for (const [id, pt] of liveTouches.entries()) {
+      const x = pt.x, y = pt.y;
+      let pRole = pedalTouchMap.get(id);
+      if (!pRole && id !== joyTouchId && id !== wheelTouchId && !arrowTouchIds.has(id)) {
+        if (hitBox(elGasPedal, x, y, 5)) pRole = 'gas';
+        else if (hitBox(elBrakePedal, x, y, 5)) pRole = 'brake';
+        else if (hitBox(elDriftPedal, x, y, 4)) pRole = 'handbrake';
+        if (pRole) pedalTouchMap.set(id, pRole);
+      }
+      if (pRole) {
+        if (pRole === 'gas') rGas = true;
+        else if (pRole === 'brake') rBrake = true;
+        else if (pRole === 'handbrake') rHb = true;
+        continue;
+      }
+
+      if (ctrlMode === 'arrows') {
+        if (arrowTouchIds.has(id) || hitBox(elLeftBtn, x, y, 6) || hitBox(elRightBtn, x, y, 6) || hitBox(elArrowsPad, x, y, 4)) {
+          arrowTouchIds.add(id);
+          const { dx } = localOffset(elArrowsPad, x, y);
+          if (dx < 0) aL = true; else aR = true;
+        }
+      } else if (ctrlMode === 'joy') {
+        if (id === joyTouchId || (joyTouchId === null && hitBox(elJoyPad, x, y, 14))) {
+          joyTouchId = id;
+          applyJoyPoint(x, y);
+          foundJoy = true;
+        }
+      } else if (ctrlMode === 'wheel') {
+        if (id === wheelTouchId || (wheelTouchId === null && hitBox(elWheelPad, x, y, 14))) {
+          wheelTouchId = id;
+          applyWheelPoint(x, y);
+          foundWheel = true;
+        }
+      }
+    }
+
+    if (!foundJoy) clearJoy();
+    if (!foundWheel) clearWheel();
+    leftState.arrowL = aL;
+    leftState.arrowR = aR;
+    rightState.gas = rGas;
+    rightState.brake = rBrake;
+    rightState.handbrake = rHb;
+
+    if (rGas || rBrake || rHb || aL || aR || foundJoy || foundWheel) takeManual();
+    recomputeControls();
+  }
+
+  let lastDbgTag = '';
+  function showDbg(tag) {
+    if (!touchDbg || !elTouchDbg) return;
+    const cur = `${tag} G${rightState.gas?1:0}L${leftState.arrowL?1:0}R${leftState.arrowR?1:0}J${leftState.joyX.toFixed(1)}`;
+    elTouchDbg.textContent = lastDbgTag ? `${lastDbgTag} → ${cur}` : cur;
+    lastDbgTag = tag;
+  }
+
+  // Detect Android App previewer WebView bug where lifting 1 of 2 fingers causes host ViewGroup
+  // to fire touchcancel ~100ms later on the remaining finger: smoothly decay steering (no wall jerk)
+  // and show a one-time actionable hint.
+  let lastMultiEndTs = 0;
+  let cancelGraceSteer = 0;
+  let cancelGraceUntil = 0;
+  let webviewWarnShown = false;
+  let webviewWarnTimer = 0;
+  function notifyWebviewCancel() {
+    if (webviewWarnShown || !elWebviewWarn) return;
+    webviewWarnShown = true;
+    elWebviewWarn.style.display = 'block';
+    clearTimeout(webviewWarnTimer);
+    webviewWarnTimer = setTimeout(() => { if (elWebviewWarn) elWebviewWarn.style.display = 'none'; }, 7500);
+  }
+
+  function onGlobalTouch(e) {
+    if (menuOpen) return;
+    let changedIsUiBtn = false;
+    let changedHitsCtrl = false;
+    if (e.changedTouches) {
+      for (let i = 0; i < e.changedTouches.length; i++) {
+        const t = e.changedTouches[i];
+        const isBtn = !!(t.target && t.target.closest && t.target.closest('button'));
+        if (isBtn) changedIsUiBtn = true;
+        else if (isTouchOnControl(t.clientX, t.clientY)) changedHitsCtrl = true;
+      }
+    }
+    const anyHeld = (liveTouches.size > 0);
+    if (!changedHitsCtrl && !anyHeld) return;
+    if (!changedIsUiBtn && e.cancelable) e.preventDefault();
+
+    const prevCount = liveTouches.size;
+    const prevSteer = touchInput.steerAnalog;
+
+    if (e.type === 'touchstart' || e.type === 'touchmove') {
+      cancelGraceUntil = 0;
+      if (e.touches) {
+        for (let i = 0; i < e.touches.length; i++) {
+          const t = e.touches[i];
+          liveTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }
+      if (e.changedTouches) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const t = e.changedTouches[i];
+          liveTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }
+    } else if (e.type === 'touchend' || e.type === 'touchcancel') {
+      // ONLY delete fingers explicitly listed in e.changedTouches!
+      // Even if a buggy Android WebView sends empty e.touches when GAS lifts, held LEFT/JOY fingers stay alive!
+      if (e.changedTouches) {
+        for (let i = 0; i < e.changedTouches.length; i++) {
+          const id = e.changedTouches[i].identifier;
+          liveTouches.delete(id);
+          pedalTouchMap.delete(id);
+          arrowTouchIds.delete(id);
+          if (joyTouchId === id) joyTouchId = null;
+          if (wheelTouchId === id) wheelTouchId = null;
+        }
+      }
+      // Also refresh coordinates of any fingers the OS still reports in e.touches
+      if (e.touches) {
+        for (let i = 0; i < e.touches.length; i++) {
+          const t = e.touches[i];
+          liveTouches.set(t.identifier, { x: t.clientX, y: t.clientY });
+        }
+      }
+      const now = performance.now();
+      if (e.type === 'touchend' && prevCount >= 2 && liveTouches.size >= 1) {
+        lastMultiEndTs = now;
+      } else if (e.type === 'touchcancel') {
+        if (Math.abs(prevSteer) > 0.05) {
+          cancelGraceSteer = prevSteer;
+          cancelGraceUntil = now + 320;
+        }
+        if ((now - lastMultiEndTs) < 550) {
+          notifyWebviewCancel();
+        }
+      }
+    }
+
+    applyLiveTouchMap();
+    const tIds = e.touches ? Array.from(e.touches, t => t.identifier).join(',') : '';
+    const cIds = e.changedTouches ? Array.from(e.changedTouches, t => t.identifier).join(',') : '';
+    showDbg(`${e.type.replace('touch', 't')}[T:${tIds}|C:${cIds}]`);
+  }
+  window.addEventListener('touchstart', onGlobalTouch, { passive: false, capture: true });
+  window.addEventListener('touchmove', onGlobalTouch, { passive: false, capture: true });
+  window.addEventListener('touchend', onGlobalTouch, { passive: false, capture: true });
+  window.addEventListener('touchcancel', onGlobalTouch, { passive: false, capture: true });
+
+  // ----- PATH 2: DESKTOP MOUSE / NON-TOUCH POINTER FALLBACK -----
+  // On touch-capable Android WebViews, DO NOT register PointerEvent listeners on controls so Blink
+  // never sees dual TouchEvent + PointerEvent gesture ownership conflicts; only keep mouse fallback!
+  const skipTouchPtr = (e) => hasNativeTouch && e.pointerType === 'touch';
+  const isRightPedalPt = (x, y) => hitBox(elGasPedal, x, y, 16) || hitBox(elBrakePedal, x, y, 16) || hitBox(elDriftPedal, x, y, 14);
+  const isPtrOnPedal = (id) => pedalPtrSets.some(s => s.has(id));
+  let lastPedalUpId = null, lastPedalUpTs = 0;
+  const justReleasedPedalSameId = (id) => id === lastPedalUpId && (performance.now() - lastPedalUpTs) < 25;
+
+  for (const el of [elGasPedal, elBrakePedal, elDriftPedal, elJoyPad, elArrowsPad, elWheelPad]) {
+    if (el) el.addEventListener('contextmenu', (e) => e.preventDefault());
+  }
+
+  if (!hasNativeTouch) {
+    function bindPointerPedal(el, key) {
+      if (!el) return;
+      const ownIds = new Set();
+      pedalPtrSets.push(ownIds);
+      el.addEventListener('pointerdown', (e) => {
+        if (menuOpen || skipTouchPtr(e)) return;
+        e.preventDefault(); e.stopPropagation();
+        ownIds.add(e.pointerId); takeManual();
+        if (!rightState[key]) { rightState[key] = true; recomputeControls(); }
+        showDbg(`pdown(${e.pointerId},${e.pointerType})`);
+      });
+      const endPtr = (e) => {
+        if (skipTouchPtr(e) || !ownIds.delete(e.pointerId)) return;
+        lastPedalUpId = e.pointerId; lastPedalUpTs = performance.now();
+        const active = ownIds.size > 0;
+        if (rightState[key] !== active) { rightState[key] = active; recomputeControls(); }
+        showDbg(`${e.type}(${e.pointerId})`);
+      };
+      window.addEventListener('pointerup', endPtr);
+      window.addEventListener('pointercancel', endPtr);
+    }
+    bindPointerPedal(elGasPedal, 'gas');
+    bindPointerPedal(elBrakePedal, 'brake');
+    bindPointerPedal(elDriftPedal, 'handbrake');
+
+    if (elJoyPad) {
+      elJoyPad.addEventListener('pointerdown', (e) => {
+        if (menuOpen || skipTouchPtr(e) || joyPtrId !== null) return;
+        e.preventDefault(); e.stopPropagation();
+        joyPtrId = e.pointerId; takeManual(); applyJoyPoint(e.clientX, e.clientY); recomputeControls();
+        showDbg(`joyDown(${e.pointerId})`);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (skipTouchPtr(e) || e.pointerId !== joyPtrId) return;
+        if (isPtrOnPedal(e.pointerId) && isRightPedalPt(e.clientX, e.clientY)) return;
+        applyJoyPoint(e.clientX, e.clientY); recomputeControls();
+      });
+      const endJoy = (e) => {
+        if (skipTouchPtr(e) || e.pointerId !== joyPtrId) return;
+        if (justReleasedPedalSameId(e.pointerId)) return;
+        joyPtrId = null; clearJoy(); recomputeControls();
+        showDbg(`joyUp(${e.pointerId})`);
+      };
+      window.addEventListener('pointerup', endJoy);
+      window.addEventListener('pointercancel', endJoy);
+    }
+
+    if (elArrowsPad) {
+      const syncArrowPtrs = () => {
+        let aL = false, aR = false;
+        for (const side of arrowPtrs.values()) { if (side === 'L') aL = true; else aR = true; }
+        if (leftState.arrowL !== aL || leftState.arrowR !== aR) {
+          leftState.arrowL = aL; leftState.arrowR = aR; recomputeControls();
+        }
+      };
+      elArrowsPad.addEventListener('pointerdown', (e) => {
+        if (menuOpen || skipTouchPtr(e)) return;
+        e.preventDefault(); e.stopPropagation(); takeManual();
+        const { dx } = localOffset(elArrowsPad, e.clientX, e.clientY);
+        arrowPtrs.set(e.pointerId, dx < 0 ? 'L' : 'R'); syncArrowPtrs();
+        showDbg(`arrDown(${e.pointerId})`);
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (skipTouchPtr(e) || !arrowPtrs.has(e.pointerId)) return;
+        if (isPtrOnPedal(e.pointerId) && isRightPedalPt(e.clientX, e.clientY)) return;
+        const { dx } = localOffset(elArrowsPad, e.clientX, e.clientY);
+        arrowPtrs.set(e.pointerId, dx < 0 ? 'L' : 'R'); syncArrowPtrs();
+      });
+      const endArr = (e) => {
+        if (skipTouchPtr(e) || !arrowPtrs.has(e.pointerId)) return;
+        if (justReleasedPedalSameId(e.pointerId)) return;
+        arrowPtrs.delete(e.pointerId);
+        syncArrowPtrs();
+        showDbg(`arrUp(${e.pointerId})`);
+      };
+      window.addEventListener('pointerup', endArr);
+      window.addEventListener('pointercancel', endArr);
+    }
+
+    if (elWheelPad) {
+      elWheelPad.addEventListener('pointerdown', (e) => {
+        if (menuOpen || skipTouchPtr(e) || wheelPtrId !== null) return;
+        e.preventDefault(); e.stopPropagation();
+        wheelPtrId = e.pointerId; takeManual(); applyWheelPoint(e.clientX, e.clientY); recomputeControls();
+      });
+      window.addEventListener('pointermove', (e) => {
+        if (skipTouchPtr(e) || e.pointerId !== wheelPtrId) return;
+        if (isPtrOnPedal(e.pointerId) && isRightPedalPt(e.clientX, e.clientY)) return;
+        applyWheelPoint(e.clientX, e.clientY); recomputeControls();
+      });
+      const endWheel = (e) => {
+        if (skipTouchPtr(e) || e.pointerId !== wheelPtrId) return;
+        if (justReleasedPedalSameId(e.pointerId)) return;
+        wheelPtrId = null; clearWheel(); recomputeControls();
+      };
+      window.addEventListener('pointerup', endWheel);
+      window.addEventListener('pointercancel', endWheel);
+    }
+  }
+
+  // Prevent iOS/Android pinch-zoom gestures on stage from ever cancelling active multi-touch controls
+  if (elStage) {
+    elStage.addEventListener('gesturestart', (e) => e.preventDefault(), { passive: false });
+  }
+
+  syncUI();
+
+  // ===== FRAMELESS TRANSPARENT 1:1 GPS TRACK MINIMAP (Forza / CarX Style) =====
+  const mapCanvas = document.getElementById('minimap');
+  const mapCtx = mapCanvas.getContext('2d');
+  let mapMinX = 1e9, mapMaxX = -1e9, mapMinZ = 1e9, mapMaxZ = -1e9;
+  for (let i = 0; i < world.n; i++) {
+    if (world.rx[i] < mapMinX) mapMinX = world.rx[i];
+    if (world.rx[i] > mapMaxX) mapMaxX = world.rx[i];
+    if (world.rz[i] < mapMinZ) mapMinZ = world.rz[i];
+    if (world.rz[i] > mapMaxZ) mapMaxZ = world.rz[i];
+  }
+  const mapPad = 14;
+  const mapSpan = Math.max(mapMaxX - mapMinX, mapMaxZ - mapMinZ) || 1;
+  const toMapX = (x) => mapPad + ((x - mapMinX) / mapSpan) * (mapCanvas.width - mapPad * 2);
+  const toMapY = (z) => mapPad + ((z - mapMinZ) / mapSpan) * (mapCanvas.height - mapPad * 2);
+
+  function drawMinimap() {
+    if (!showMap) return;
+    const ctx = mapCtx, w = mapCanvas.width, h = mapCanvas.height;
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle dark outer halo stroke so frameless track outline stays crisp over bright sky OR dark forest!
+    ctx.beginPath();
+    for (let i = 0; i < world.n; i += 4) {
+      const mx = toMapX(world.rx[i]), my = toMapY(world.rz[i]);
+      if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+    }
+    ctx.strokeStyle = 'rgba(6, 10, 18, 0.72)';
+    ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+    ctx.lineWidth = 3.2; ctx.stroke();
+
+    const curIdx = Math.min(world.n - 1, Math.floor(phys.s / world.ds));
+    ctx.beginPath();
+    if (phys.dir === -1) {
+      for (let i = curIdx; i < world.n; i += 4) {
+        const mx = toMapX(world.rx[i]), my = toMapY(world.rz[i]);
+        if (i === curIdx) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+      }
+    } else {
+      for (let i = 0; i <= curIdx; i += 4) {
+        const mx = toMapX(world.rx[i]), my = toMapY(world.rz[i]);
+        if (i === 0) ctx.moveTo(mx, my); else ctx.lineTo(mx, my);
+      }
+    }
+    ctx.strokeStyle = '#facc15'; ctx.lineWidth = 3.2; ctx.stroke();
+
+    // Mark Taiwan 台9線 fixed speed cameras on minimap when radar is enabled
+    if (radarOn && world.speedCameras) {
+      for (const sc of world.speedCameras) {
+        const si = Math.min(world.n - 1, Math.floor(sc.s / world.ds));
+        const sx = toMapX(world.rx[si]), sy = toMapY(world.rz[si]);
+        ctx.fillStyle = '#facc15';
+        ctx.beginPath(); ctx.arc(sx, sy, 2.7, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#090d16'; ctx.lineWidth = 1.1; ctx.stroke();
+      }
+    }
+
+    const cx = toMapX(phys.pos[0]), cy = toMapY(phys.pos[2]);
+    ctx.fillStyle = '#ff3b30';
+    ctx.beginPath(); ctx.arc(cx, cy, 5.2, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.0; ctx.stroke();
+    // Subtle heading tick on minimap dot
+    const hl = Math.hypot(phys.fwd[0], phys.fwd[2]) || 1;
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(cx + (phys.fwd[0] / hl) * 8.5, cy + (phys.fwd[2] / hl) * 8.5);
+    ctx.strokeStyle = '#fff'; ctx.lineWidth = 2.0; ctx.stroke();
+  }
+
+  const projM = new Float32Array(16);
+  const viewM = new Float32Array(16);
+  const vpM   = new Float32Array(16);
+  const invVpM = new Float32Array(16);
+
+  const lookAheadRf = {};
+  function computeAutoInput() {
+    const dir = phys.dir || 1;
+    const sNear = Math.max(0, Math.min(world.lengthM - 1, phys.s + dir * 22));
+    const sFar  = Math.max(0, Math.min(world.lengthM - 1, phys.s + dir * 64));
+    const rfNear = world.sampleRoad(sNear, lookAheadRf);
+    const kNear = rfNear.k * dir; // driver-frame curvature!
+    const rfFar = world.sampleRoad(sFar, {});
+    const maxK = Math.max(Math.abs(kNear), Math.abs(rfFar.k), Math.abs(phys.rf.k));
+    const targetV = Math.max(8.5, Math.min(19.5, 0.34 / Math.sqrt(maxK + 0.00028)));
+    const targetLane = dir * (2.0 - Math.sign(kNear) * 0.60);
+    const errD = (targetLane - phys.d) * dir; // driver-frame lateral error (+ = right)
+    const desiredYaw = Math.max(-0.45, Math.min(0.45, errD * 0.14 + kNear * 18.0));
+    const steerCmd = Math.max(-1, Math.min(1, (desiredYaw - phys.yawRel) * 2.6));
+    return {
+      gas: phys.v < targetV ? 1 : 0,
+      brake: phys.v > targetV + 2.2 ? 1 : 0,
+      handbrake: false,
+      autoGas: false,
+      left: false, right: false,
+      steerAnalog: steerCmd,
+    };
+  }
+
+  function readInput() {
+    if (menuOpen || photoModalOpen || lightboxOpen) return { gas: 0, brake: 1, handbrake: false, autoGas: false, left: false, right: false, steerAnalog: 0 };
+    // Check ALL connected physical Bluetooth/USB gamepads first (auto-takes over from AI cruise!)
+    let gpSteer = 0, gpGas = 0, gpBrake = 0, gpHb = false;
+    const pads = navigator.getGamepads ? navigator.getGamepads() : [];
+    for (const gp of pads) {
+      if (!gp || !gp.connected) continue;
+      if (Math.abs(gp.axes[0] || 0) > 0.12) gpSteer = gp.axes[0];
+      if ((gp.buttons[7]?.value || 0) > 0.08) gpGas = gp.buttons[7].value;
+      if ((gp.buttons[6]?.value || 0) > 0.08) gpBrake = gp.buttons[6].value;
+      if (gp.buttons[0]?.pressed || gp.buttons[1]?.pressed) gpHb = true;
+      if (Math.abs(gpSteer) > 0.12 || gpGas > 0.1 || gpBrake > 0.1 || gpHb) {
+        takeManual();
+      }
+      break;
+    }
+    if (autoDrive) return computeAutoInput();
+    let touchSteer = touchInput.steerAnalog;
+    if (Math.abs(touchSteer) < 0.01 && cancelGraceUntil > 0) {
+      const rem = cancelGraceUntil - performance.now();
+      if (rem > 0) touchSteer = cancelGraceSteer * (rem / 320);
+      else cancelGraceUntil = 0;
+    }
+    const steerAnalog = Math.abs(gpSteer) > 0.05 ? gpSteer : touchSteer;
+    const keyGas = (keys.ArrowUp || keys.KeyW) ? 1 : 0;
+    const keyBrk = (keys.ArrowDown || keys.KeyS) ? 1 : 0;
+    return {
+      gas: Math.max(keyGas, Number(touchInput.gas) || 0, gpGas),
+      brake: Math.max(keyBrk, Number(touchInput.brake) || 0, gpBrake),
+      handbrake: !!(keys.Space || touchInput.handbrake || gpHb),
+      autoGas: autoGas,
+      left: !!(keys.ArrowLeft || keys.KeyA),
+      right: !!(keys.ArrowRight || keys.KeyD),
+      steerAnalog,
+      steerSens: SENS_LEVELS[sensIdx],
+    };
+  }
+
+  // HUD updates (~24 Hz)
+  const elKm     = document.getElementById('hud-km');
+  const elZone   = document.getElementById('hud-zone');
+  const elSub    = document.getElementById('hud-sub');
+  const elSpeed  = document.getElementById('hud-speed');
+  const elGear   = document.getElementById('hud-gear');
+  const elRpmBar = document.getElementById('hud-rpm-bar');
+  const elBoost  = document.getElementById('hud-boost');
+  const elWarn   = document.getElementById('hud-warn');
+  const elDrift  = document.getElementById('hud-drift');
+
+  let hudAccum = 0;
+  function updateHUD(dt) {
+    hudAccum += dt;
+    if (hudAccum < 0.04) return;
+    hudAccum = 0;
+
+    const pDir = phys.dir || 1;
+    const km = (world.meta.startKm + phys.s / 1000).toFixed(1);
+    elKm.textContent = `台9線 ${km}K ${pDir === -1 ? '▲上坡' : '▼'}`;
+    let zone = world.landmarks[0].name;
+    for (const lm of world.landmarks) {
+      if (phys.s >= lm.data[0] - 400) zone = lm.name;
+    }
+    elZone.textContent = phys.finished
+      ? (pDir === -1 ? '🏁 抵達石牌縣界公園山頂！' : '🏁 抵達頭城二城終點！')
+      : zone;
+    const mm = Math.floor(phys.runTime / 60);
+    const ss = (phys.runTime % 60).toFixed(1).padStart(4, '0');
+    const tStr = ticketCount > 0 ? ` · 📸${ticketCount}` : '';
+    const gradePct = phys.rf.grade * pDir * 100;
+    const gradeStr = `${gradePct >= 0 ? '+' : ''}${gradePct.toFixed(1)}%`;
+    elSub.textContent = `${Math.round(phys.pos[1])}m · ${gradeStr} · ${String(mm).padStart(2, '0')}:${ss}${tStr}`;
+
+    const sp = phys.spec;
+    elSpeed.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
+    elGear.textContent = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'CVT' : String(phys.gear));
+    const redline = sp.redline || 8400;
+    const rpmPct = Math.min(100, Math.max(0, (phys.rpm / redline) * 100));
+    elRpmBar.style.width = `${rpmPct}%`;
+    elRpmBar.style.background = phys.rpm > redline * 0.86
+      ? 'linear-gradient(90deg, #f59e0b, #ef4444)'
+      : 'linear-gradient(90deg, #38bdf8, #facc15)';
+    if (sp.isMoto) {
+      elBoost.textContent = phys.leanDeg >= 4 ? `LEAN ${phys.leanDeg}°` : `${Math.round(phys.rpm).toLocaleString()} RPM`;
+    } else if (sp.hasTurbo) {
+      elBoost.textContent = `${phys.boost >= 0 ? '+' : ''}${phys.boost.toFixed(1)} BAR`;
+    } else {
+      elBoost.textContent = `${Math.round(phys.rpm).toLocaleString()} RPM`;
+    }
+
+    let peakK = 0;
+    for (let ahead = 55; ahead <= 170; ahead += 25) {
+      const sLook = Math.max(0, Math.min(world.lengthM - 1, phys.s + pDir * ahead));
+      const k = world.sampleRoad(sLook, lookAheadRf).k * pDir;
+      if (Math.abs(k) > Math.abs(peakK)) peakK = k;
+    }
+    if (Math.abs(peakK) > 0.015) {
+      const r = Math.round(1 / Math.abs(peakK));
+      const tight = r < 55 ? '髮夾彎' : '急彎';
+      elWarn.textContent = peakK > 0 ? `右${tight} R${r}m ➔` : `⬅ 左${tight} R${r}m`;
+      elWarn.classList.add('show');
+    } else {
+      elWarn.classList.remove('show');
+    }
+
+    // Speed Camera Radar Approach / Overspeed Ticket Banner (works both downhill & reverse uphill!)
+    if (elRadar) {
+      if (radarBannerTimer > 0) {
+        elRadar.textContent = radarBannerText;
+        elRadar.classList.toggle('ticket', radarBannerMode === 'ticket');
+        elRadar.classList.toggle('ok', radarBannerMode === 'ok');
+        elRadar.classList.add('show');
+      } else if (radarOn && world.speedCameras) {
+        let nearCam = null, nearDist = 9999;
+        for (const sc of world.speedCameras) {
+          const dist = (sc.s - phys.s) * pDir;
+          if (dist > 6 && dist <= 175 && dist < nearDist) { nearCam = sc; nearDist = dist; }
+        }
+        if (nearCam) {
+          elRadar.textContent = `📸 前方 ${Math.round(nearDist)}m 測速照相（${nearCam.km}）· 限速 ${nearCam.limit}`;
+          elRadar.classList.remove('ticket', 'ok');
+          elRadar.classList.add('show');
+        } else {
+          elRadar.classList.remove('show', 'ticket', 'ok');
+        }
+      } else {
+        elRadar.classList.remove('show', 'ticket', 'ok');
+      }
+    }
+
+    // Transient drift popup ONLY during active drift or 2s after banking (never clutters screen!)
+    if (phys.driftActive && phys.driftScore > 25) {
+      elDrift.textContent = `DRIFT +${Math.round(phys.driftScore).toLocaleString()} · ${Math.round(phys.driftDist)}m`;
+      elDrift.classList.add('show');
+    } else if (phys.driftBannerTimer > 0 && phys.lastDriftBank > 0) {
+      elDrift.textContent = `NICE DRIFT +${phys.lastDriftBank.toLocaleString()}`;
+      elDrift.classList.add('show');
+    } else {
+      elDrift.classList.remove('show');
+    }
+
+    drawMinimap();
+  }
+
+  const lightViewM = new Float32Array(16);
+  const lightProjM = new Float32Array(16);
+  const lightVpM   = new Float32Array(16);
+  let shadowActive = false;
+
+  function setCommonUniforms(prog, tm, tSec, eye = camEye) {
+    prog.set('uCam', eye[0], eye[1], eye[2]);
+    prog.set('uSunDir', tm.sunDir[0], tm.sunDir[1], tm.sunDir[2]);
+    prog.set('uSunCol', tm.sunCol[0], tm.sunCol[1], tm.sunCol[2]);
+    prog.set('uSkyZenith', tm.skyZenith[0], tm.skyZenith[1], tm.skyZenith[2]);
+    prog.set('uSkyHorizon', tm.skyHorizon[0], tm.skyHorizon[1], tm.skyHorizon[2]);
+    prog.set('uFogCol', tm.fogCol[0], tm.fogCol[1], tm.fogCol[2]);
+    prog.set('uAtmo', tm.fogDensity, tm.night, tm.wet, tSec);
+    prog.set('uCarPos', phys.pos[0], phys.pos[1], phys.pos[2]);
+    prog.set('uCarFwd', phys.fwd[0], phys.fwd[1], phys.fwd[2]);
+    prog.set('uCarRight', phys.right[0], phys.right[1], phys.right[2]);
+    prog.set('uCarSize', phys.spec.halfW, phys.spec.halfL);
+    prog.set('uCarLights', tm.headlights, Math.max(phys.brake, phys.handbrake * 0.8), Math.abs(phys.v), phys.backfire);
+    prog.set('uLightVP', lightVpM);
+    prog.set('uShadowMap', 3);
+    prog.set('uShadowOn', shadowActive ? 1.0 : 0.0);
+  }
+
+  window.__beiyi = {
+    phys, world, specs: VEHICLE_SPECS, traffic, audio,
+    setVehicle(i) { selectVehicle(i); },
+    setDirection(d, jump = true) { setDirection(d, jump); },
+    setTime(i) { timeIdx = i % TIME_MODES.length; sceneDirty = true; syncUI(); },
+    setCam(i) { setCam(i); },
+    setSector(s) { jumpTo(s, sectorIdx, routeDir); },
+    setAuto(v) { autoDrive = !!v; syncUI(); },
+    setRadar(v) { radarOn = !!v; syncUI(); },
+    setTab(t) { setTab(t); },
+    openMenu(v) { menuOpen = !!v; syncUI(); },
+    openPhotos(i) { openPhotoModal(i); },
+    openLightbox() { openLightbox(); },
+    closePhotos() { closePhotoModal(); },
+    getPhotos() { return ticketPhotos; },
+    stepTraffic(dt) { stepTraffic(dt); },
+    getMotoOvertakes() { return motoOvertakeCount; },
+    getMotoPlayerOvertakes() { return motoPlayerOvertakeCount; },
+    triggerFlash() { triggerCameraFlash(); },
+    getTickets() { return { count: ticketCount, fines: totalFines }; },
+  };
+
+  // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
+  const markDirty = () => { sceneDirty = true; };
+  elDrawerBackdrop.addEventListener('click', markDirty, true);
+  window.addEventListener('resize', markDirty);
+
+  const DT = 1 / 120;
+  let accum = 0;
+  let lastTs = performance.now();
+  let tSec = 0;
+
+  function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0) {
+    const aspect = curW / curH;
+    perspective(projM, vFov, aspect, 0.28, 36000);
+    lookAt(viewM, eye, tgt, up);
+    mul4(vpM, projM, viewM);
+    invert4(invVpM, vpM);
+
+    // ========= PASS 1: HDR 3D SCENE =========
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tScene.fb);
+    gl.viewport(0, 0, curW, curH);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+    if (shadowActive) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, tShadow.tex);
+    }
+
+    gl.depthMask(false);
+    P.sky.use().set('uInvViewProj', invVpM);
+    setCommonUniforms(P.sky, tm, tSecNow, eye);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+
+    P.ocean.use().set('uViewProj', vpM);
+    setCommonUniforms(P.ocean, tm, tSecNow, eye);
+    gl.bindVertexArray(gpu.ocean.vao);
+    gl.drawArrays(gl.TRIANGLES, 0, gpu.ocean.count);
+
+    P.terrain.use().set('uViewProj', vpM);
+    setCommonUniforms(P.terrain, tm, tSecNow, eye);
+    gl.bindVertexArray(gpu.wideTerrain.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
+    gl.bindVertexArray(gpu.localTerrain.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
+
+    P.road.use().set('uViewProj', vpM);
+    setCommonUniforms(P.road, tm, tSecNow, eye);
+    gl.bindVertexArray(gpu.road.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+    P.prop.use().set('uViewProj', vpM);
+    setCommonUniforms(P.prop, tm, tSecNow, eye);
+    for (const batch of gpu.props) {
+      if (!batch.instCount) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+
+    if (gpu.leafTex && gpu.foliage) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.leafTex);
+      P.leaf.use().set('uViewProj', vpM).set('uLeafTex', 0);
+      setCommonUniforms(P.leaf, tm, tSecNow, eye);
+      for (const batch of gpu.foliage) {
+        if (!batch.instCount) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+      }
+    }
+
+    if (drawPlayer) {
+      P.car.use()
+        .set('uViewProj', vpM)
+        .set('uPos', phys.pos[0], phys.pos[1], phys.pos[2])
+        .set('uRot', phys.rotMat3)
+        .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
+        .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
+        .set('uWheelPiv', 0, 0, 0, 0)
+        .set('uWheelSpin', 0, 0);
+      setCommonUniforms(P.car, tm, tSecNow, eye);
+      gl.bindVertexArray(vMesh.body.vao);
+      gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+
+      for (const w of vMesh.wheels) {
+        const wm = w.mesh || vMesh.wheel;
+        gl.bindVertexArray(wm.vao);
+        P.car.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
+        P.car.set('uWheelSpin', phys.wheelSpin, w.front ? phys.steer * 0.9 : 0);
+        gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+
+    // Nearby mixed two-way Beiyi mountain traffic (convoys + in-lane overtaking motorcycles!)
+    if (trafficOn) {
+      const tRot = new Float32Array(9);
+      P.car.use().set('uViewProj', vpM);
+      setCommonUniforms(P.car, tm, tSecNow, eye);
+      for (const tc of traffic) {
+        if (Math.abs(tc.s - phys.s) > 420) continue;
+        const rf = world.sampleRoad(tc.s, tc.rf);
+        const dir = tc.dir;
+        const tSp = VEHICLE_SPECS[tc.vIdx];
+        const tMesh = fleet[tc.vIdx];
+        const fx = rf.fx * dir, fy = rf.fy * dir, fz = rf.fz * dir;
+        let rx = rf.rx * dir, ry = rf.ry * dir, rz = rf.rz * dir;
+        let ux = rf.ux, uy = rf.uy, uz = rf.uz;
+        // Traffic motorcycles & scooters naturally lean into Nine Bends curves + in-lane overtakes!
+        if (tSp.isMoto) {
+          const lean = Math.max(-0.52, Math.min(0.52, -rf.k * dir * tc.speed * tc.speed * 0.085 + (tc.passLean || 0)));
+          const cl = Math.cos(lean), sl = Math.sin(lean);
+          const nrx = rx * cl + ux * sl, nry = ry * cl + uy * sl, nrz = rz * cl + uz * sl;
+          const nux = ux * cl - rx * sl, nuy = uy * cl - ry * sl, nuz = uz * cl - rz * sl;
+          rx = nrx; ry = nry; rz = nrz; ux = nux; uy = nuy; uz = nuz;
+        }
+        tRot[0] = rx; tRot[1] = ry; tRot[2] = rz;
+        tRot[3] = ux; tRot[4] = uy; tRot[5] = uz;
+        tRot[6] = fx; tRot[7] = fy; tRot[8] = fz;
+        const px = rf.x + rf.rx * tc.d, py = rf.y + rf.ry * tc.d, pz = rf.z + rf.rz * tc.d;
+        P.car
+          .set('uPos', px, py, pz)
+          .set('uRot', tRot)
+          .set('uPaint', tc.color[0], tc.color[1], tc.color[2])
+          .set('uPaintAccent', tc.color[0], tc.color[1], tc.color[2])
+          .set('uCarLights', Math.max(0.6, tm.headlights), tc.braking ? 0.95 : 0.15, tc.speed, 0.0)
+          .set('uWheelPiv', 0, 0, 0, 0)
+          .set('uWheelSpin', 0, 0);
+        gl.bindVertexArray(tMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, tMesh.body.count, gl.UNSIGNED_INT, 0);
+        for (const w of tMesh.wheels) {
+          const wm = w.mesh || tMesh.wheel;
+          gl.bindVertexArray(wm.vao);
+          P.car.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
+          P.car.set('uWheelSpin', tc.spin, 0);
+          gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+        }
+      }
+    }
+
+    if (phys.particles.length > 0) {
+      const nFx = Math.min(MAX_FX, phys.particles.length);
+      for (let i = 0; i < nFx; i++) {
+        const pt = phys.particles[i];
+        const fade = 1 - pt.life / pt.maxLife;
+        const o = i * 8;
+        fxData[o] = pt.x; fxData[o+1] = pt.y; fxData[o+2] = pt.z; fxData[o+3] = pt.size;
+        fxData[o+4] = pt.r; fxData[o+5] = pt.g; fxData[o+6] = pt.b; fxData[o+7] = pt.a * fade;
+      }
+      gl.bindBuffer(gl.ARRAY_BUFFER, fxBuf);
+      gl.bufferSubData(gl.ARRAY_BUFFER, 0, fxData.subarray(0, nFx * 8));
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+      gl.depthMask(false);
+      P.fx.use()
+        .set('uViewProj', vpM)
+        .set('uCamR', viewM[0], viewM[4], viewM[8])
+        .set('uCamU', viewM[1], viewM[5], viewM[9]);
+      gl.bindVertexArray(fxVao);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nFx);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+    }
+
+    // ========= PASS 2: BLOOM PYRAMID =========
+    gl.disable(gl.DEPTH_TEST);
+    gl.bindVertexArray(emptyVao);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tBloom1.fb);
+    gl.viewport(0, 0, tBloom1.w, tBloom1.h);
+    gl.activeTexture(gl.TEXTURE0);
+    gl.bindTexture(gl.TEXTURE_2D, tScene.tex);
+    P.down.use().set('uTex', 0).set('uTexel', 1 / curW, 1 / curH).set('uFirst', 1);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tBloom2.fb);
+    gl.viewport(0, 0, tBloom2.w, tBloom2.h);
+    gl.bindTexture(gl.TEXTURE_2D, tBloom1.tex);
+    P.down.use().set('uTex', 0).set('uTexel', 1 / tBloom1.w, 1 / tBloom1.h).set('uFirst', 0);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+
+    // ========= PASS 3: LOW-SUN ACES FILMIC COMPOSITE =========
+    const sx = eye[0] + tm.sunDir[0] * 1000;
+    const sy = eye[1] + tm.sunDir[1] * 1000;
+    const sz = eye[2] + tm.sunDir[2] * 1000;
+    const clipX = vpM[0]*sx + vpM[4]*sy + vpM[8]*sz + vpM[12];
+    const clipY = vpM[1]*sx + vpM[5]*sy + vpM[9]*sz + vpM[13];
+    const clipW = vpM[3]*sx + vpM[7]*sy + vpM[11]*sz + vpM[15];
+    const camFx = tgt[0] - eye[0], camFy = tgt[1] - eye[1], camFz = tgt[2] - eye[2];
+    const camFl = Math.hypot(camFx, camFy, camFz) || 1;
+    const sunDot = (camFx * tm.sunDir[0] + camFy * tm.sunDir[1] + camFz * tm.sunDir[2]) / camFl;
+    const sunFacing = clipW > 0.1 ? Math.max(0, Math.min(1, (sunDot - 0.12) / 0.85)) : 0;
+    const sunU = clipW > 0.1 ? (clipX / clipW) * 0.5 + 0.5 : 0.5;
+    const sunV = clipW > 0.1 ? (clipY / clipW) * 0.5 + 0.5 : 0.5;
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.viewport(0, 0, curW, curH);
+    gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tScene.tex);
+    gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tBloom1.tex);
+    gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tBloom2.tex);
+
+    const speedBlur = Math.max(0, (Math.abs(phys.v) - 24) / 48) * 0.022 * blurMul;
+    P.post.use()
+      .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2)
+      .set('uExposure', tm.exposure * expMul)
+      .set('uBloomK', tm.bloomK)
+      .set('uSpeedBlur', speedBlur)
+      .set('uGrade', tm.grade[0], tm.grade[1], tm.grade[2])
+      .set('uSunScreen', sunU, sunV, sunFacing, tm.veil ?? 0.5)
+      .set('uSunVeilCol', tm.veilCol[0], tm.veilCol[1], tm.veilCol[2])
+      .set('uTime', tSecNow);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  function frame(now) {
+    requestAnimationFrame(frame);
+    const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
+    lastTs = now;
+    const tm = TIME_MODES[timeIdx];
+    const rainLevel = tm.rain || 0;
+    const isPaused = menuOpen || photoModalOpen || lightboxOpen;
+
+    if (isPaused) {
+      updateHUD(rawDt);
+      ensureTargets();
+      if (!sceneDirty) return;
+      sceneDirty = false;
+    } else {
+      sceneDirty = true;
+      tSec += rawDt;
+      accum += rawDt;
+      const input = readInput();
+      while (accum >= DT) {
+        phys.step(input, DT, rainLevel);
+        accum -= DT;
+      }
+      if (trafficOn) stepTraffic(rawDt);
+      updateSpeedCameras(rawDt);
+      audio.update(phys, rainLevel);
+      updateHUD(rawDt);
+      ensureTargets();
+    }
+    drawRain(isPaused ? 0.001 : rawDt, rainLevel);
+
+    const aspect = curW / curH;
+    const portrait = aspect < 0.95;
+    const sp = phys.spec;
+
+    // Distinct per-vehicle acceleration camera surge & FOV punch (explosive on Superbike/JDM boost, heavy on Trucks!)
+    const accelG = phys.accelG || 0;
+    const surgeScale = sp.id === 'superbike' ? 1.18 : (sp.id === 'jdm' ? 0.88 : (sp.id === 'scooter' ? 0.55 : (sp.halfL > 3.0 ? 0.22 : 0.48)));
+    const accelBack  = Math.max(-0.32, Math.min(1.15, accelG * surgeScale));
+    const accelFov   = Math.max(-1.8,  Math.min(7.5,  accelG * surgeScale * 5.8));
+
+    const shakeX = (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeY = (Math.random() - 0.5) * phys.camShake * 0.22;
+    let fovDeg;
+    let camUp = [0, 1, 0];
+    if (camMode === 0) {
+      // Responsive Chase Cam scaled cleanly to motorcycles, cars, SUVs, and 8m heavy 6x4 trucks!
+      const baseBack = portrait ? sp.camBackPort : sp.camBack;
+      const baseHigh = portrait ? sp.camHighPort : sp.camHigh;
+      const back = baseBack + Math.min(1.6, Math.abs(phys.v) * 0.026) + accelBack;
+      const sideLead = phys.steer * 1.25 - phys.slip * 0.95;
+      const desEye = [
+        phys.pos[0] - phys.fwd[0] * back + phys.right[0] * sideLead + shakeX,
+        phys.pos[1] + baseHigh - phys.fwd[1] * back * 0.35 + shakeY,
+        phys.pos[2] - phys.fwd[2] * back + phys.right[2] * sideLead,
+      ];
+      // Keep chase camera cleanly inside roadside walls & above uphill cut-slope terrain (both directions)!
+      const rfCam = world.sampleRoad(Math.max(0, Math.min(world.lengthM - 1, phys.s - (phys.dir || 1) * back)), {});
+      const dxC = desEye[0] - rfCam.x, dzC = desEye[2] - rfCam.z;
+      const camD = dxC * rfCam.rx + dzC * rfCam.rz;
+      if (Math.abs(camD) > 4.35) {
+        const pull = Math.sign(camD) * 4.35 - camD;
+        desEye[0] += rfCam.rx * pull;
+        desEye[2] += rfCam.rz * pull;
+      }
+      const groundH = world.sampleLocalHeight(desEye[0], desEye[2]);
+      if (groundH > 0 && desEye[1] < groundH + 1.15) desEye[1] = groundH + 1.15;
+      const tgtLift = sp.halfL > 3.0 ? 1.85 : (portrait ? 0.80 : 0.95);
+      const desTgt = [
+        phys.pos[0] + phys.fwd[0] * 14 + phys.right[0] * (phys.steer * 2.2),
+        phys.pos[1] + tgtLift + phys.fwd[1] * 8,
+        phys.pos[2] + phys.fwd[2] * 14 + phys.right[2] * (phys.steer * 2.2),
+      ];
+      fovDeg = (sp.halfL > 3.0 ? 58 : 54) + Math.min(6, Math.abs(phys.v) * 0.14) + accelFov;
+      const kE = 1 - Math.exp(-rawDt * 9.5);
+      const kT = 1 - Math.exp(-rawDt * 14.0);
+      for (let i = 0; i < 3; i++) {
+        camEye[i] += (desEye[i] - camEye[i]) * kE;
+        camTgt[i] += (desTgt[i] - camTgt[i]) * kT;
+      }
+    } else if (camMode === 1) {
+      // First-Person Cockpit (LHD Driver Seat for Cars/Trucks, Helmet POV with Horizon Bank for Motorcycles!)
+      const fwdOff = sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28);
+      const sideOff = sp.isMoto ? 0.0 : -0.28;
+      const eyeH = sp.eyeY || 1.32;
+      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.32;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.32;
+      camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.right[2] * sideOff + phys.up[2] * eyeH;
+      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * 3.0);
+      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - (sp.halfL > 3.0 ? 1.7 : 1.0);
+      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * 3.0);
+      if (sp.isMoto) {
+        // Bank POV horizon naturally ~44% of motorcycle cornering lean!
+        const b = phys.roll * 0.44;
+        const cb = Math.cos(b), sb = Math.sin(b);
+        camUp = [-phys.right[0] * sb, cb, -phys.right[2] * sb];
+      }
+      fovDeg = 68 + Math.min(6, Math.abs(phys.v) * 0.14) + accelFov * 0.85;
+    } else if (camMode === 2) {
+      // Exact per-vehicle clip-free Hood / Cab-Brow Cam (never clips inside SUV cabin or cab-over truck walls!)
+      const fwdOff = sp.hoodZ ?? (sp.halfL * 0.42);
+      const hoodH = sp.hoodY ?? (sp.eyeY || 1.18);
+      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.up[0] * hoodH + shakeX * 0.35;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.up[1] * hoodH + shakeY * 0.35;
+      camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.up[2] * hoodH;
+      camTgt[0] = camEye[0] + phys.fwd[0] * 26;
+      camTgt[1] = camEye[1] + phys.fwd[1] * 26 - (sp.halfL > 3.0 ? 1.35 : 0.85);
+      camTgt[2] = camEye[2] + phys.fwd[2] * 26;
+      fovDeg = 62 + Math.min(6, Math.abs(phys.v) * 0.14) + accelFov * 0.7;
+    } else {
+      // Unobstructed Front Bumper Cam strictly forward of front grille on every vehicle!
+      const noseOff = sp.halfL + 0.14;
+      const bumpH = sp.halfL > 3.0 ? 1.05 : 0.65;
+      camEye[0] = phys.pos[0] + phys.fwd[0] * noseOff + phys.up[0] * bumpH + shakeX * 0.25;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * noseOff + phys.up[1] * bumpH + shakeY * 0.25;
+      camEye[2] = phys.pos[2] + phys.fwd[2] * noseOff + phys.up[2] * bumpH;
+      camTgt[0] = camEye[0] + phys.fwd[0] * 26;
+      camTgt[1] = camEye[1] + phys.fwd[1] * 26 - 0.45;
+      camTgt[2] = camEye[2] + phys.fwd[2] * 26;
+      fovDeg = 64 + Math.min(7, Math.abs(phys.v) * 0.15) + accelFov * 0.7;
+    }
+
+    // Bespoke First-Person Cockpit Animation (Steering Wheel + Gripping Hands + Live Gauges + Wipers!)
+    if (elCockpit) {
+      const isFp = (camMode === 1);
+      if (isFp && builtCockpitId !== sp.id) rebuildCockpit(sp.id);
+      elCockpit.classList.toggle('show', isFp);
+      elCockpit.classList.toggle('moto-fp', !!sp.isMoto);
+      elCockpit.classList.toggle('rain-on', rainLevel > 0.1);
+      if (isFp) {
+        if (!sp.isMoto && elFpWheel) {
+          elFpWheel.style.transform = `translateX(-50%) rotate(${(phys.steer * 195).toFixed(1)}deg)`;
+        } else if (sp.isMoto && elFpMoto) {
+          const vibe = Math.sin(tSec * (sp.id === 'superbike' ? 22 : 14)) * Math.min(2.6, Math.abs(phys.v) * 0.07 + phys.throttle * 1.1);
+          const wheelieLift = Math.max(0, -phys.pitch * 45);
+          elFpMoto.style.transform = `translateX(-50%) rotate(${(phys.steer * 13).toFixed(1)}deg) translateY(${(vibe - wheelieLift).toFixed(1)}px)`;
+          if (elFpThrottleHand) {
+            elFpThrottleHand.style.transform = `translateY(${(phys.throttle * 3.5).toFixed(1)}px)`;
+          }
+        }
+        // Live Dashboard Cluster Gauges inside Cockpit!
+        if (elFpSpd) elFpSpd.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
+        if (elFpGear) elFpGear.textContent = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'CVT' : String(phys.gear));
+        if (elFpRpm) {
+          const maxW = sp.id === 'superbike' ? 102 : (sp.id === 'scooter' ? 88 : 128);
+          const pct = Math.min(1, Math.max(0.05, phys.rpm / (sp.redline || 8400)));
+          elFpRpm.setAttribute('width', (maxW * pct).toFixed(1));
+        }
+      }
+    }
+
+    // Natural perspective FOV on tall portrait phones (avoids fish-eye speed distortion)
+    let vFovRad = (fovDeg * Math.PI) / 180;
+    if (aspect < 1.0) {
+      const minHfov = (60 * Math.PI) / 180;
+      const neededVfov = 2 * Math.atan(Math.tan(minHfov * 0.5) / Math.max(0.45, aspect));
+      vFovRad = Math.min((92 * Math.PI) / 180, Math.max(vFovRad, neededVfov));
+    }
+
+    const paint = JDM_PAINTS[paintIdx];
+    const vMesh = fleet[vehicleIdx];
+
+    // ========= PASS 0: REAL-TIME 1024x1024 DIRECTIONAL SUN SHADOW MAP =========
+    shadowActive = !!(tShadow && tShadow.ok && tm.night < 0.85);
+    if (shadowActive) {
+      const shR = 52;
+      const cx = Math.round((phys.pos[0] + phys.fwd[0] * 18) * 4) * 0.25;
+      const cy = Math.round((phys.pos[1] + phys.fwd[1] * 18) * 4) * 0.25;
+      const cz = Math.round((phys.pos[2] + phys.fwd[2] * 18) * 4) * 0.25;
+      const sd = tm.sunDir;
+      lookAt(lightViewM, [cx + sd[0] * 85, cy + sd[1] * 85, cz + sd[2] * 85], [cx, cy, cz], [0, 1, 0]);
+      ortho(lightProjM, -shR, shR, -shR, shR, 5, 195);
+      mul4(lightVpM, lightProjM, lightViewM);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tShadow.fb);
+      gl.viewport(0, 0, tShadow.size, tShadow.size);
+      gl.enable(gl.DEPTH_TEST);
+      gl.depthFunc(gl.LEQUAL);
+      gl.depthMask(true);
+      gl.disable(gl.BLEND);
+      gl.disable(gl.CULL_FACE);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(1.8, 3.0);
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+
+      P.shStatic.use().set('uLightVP', lightVpM);
+      gl.bindVertexArray(gpu.road.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+      P.shInst.use().set('uLightVP', lightVpM);
+      for (const batch of gpu.props) {
+        if (!batch.instCount) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+      }
+
+      P.shCar.use()
+        .set('uLightVP', lightVpM)
+        .set('uPos', phys.pos[0], phys.pos[1], phys.pos[2])
+        .set('uRot', phys.rotMat3)
+        .set('uWheelPiv', 0, 0, 0, 0);
+      gl.bindVertexArray(vMesh.body.vao);
+      gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+      for (const w of vMesh.wheels) {
+        const wm = w.mesh || vMesh.wheel;
+        gl.bindVertexArray(wm.vao);
+        P.shCar.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
+        gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+      }
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
+
+    // ========= SPECIAL DEDICATED SPEED-CAMERA-POLE 3D CAPTURE PASS (NOT A SCREENSHOT OF PLAYER UI!) =========
+    // Renders the full 3D player vehicle directly from the roadside fixed speed camera pole lens!
+    if (pendingPhoto && pendingPhoto.poleEye && pendingPhoto.poleTgt) {
+      const poleFov = (36 * Math.PI) / 180; // authentic 36° telephoto fixed radar surveillance lens!
+      renderScenePass(pendingPhoto.poleEye, pendingPhoto.poleTgt, [0, 1, 0], poleFov, true, tm, tSec, paint, vMesh, sp, 1.18, 0.25);
+      captureSpeedPhoto(pendingPhoto);
+      pendingPhoto = null;
+    }
+
+    // ========= NORMAL PLAYER CAMERA RENDER PASS =========
+    const drawPlayer = (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0);
+  }
+
+  requestAnimationFrame(frame);
+}

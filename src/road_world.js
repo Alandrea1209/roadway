@@ -1,0 +1,1437 @@
+// Decodes real 1:1 OSM + DEM Beiyi Highway dataset and builds all pure WebGL 2 geometry:
+// 1) 13.2 km 3D banked road ribbon + concrete curbs + 16m retaining wall skirts + W-beam steel guardrails
+// 2) Carved 200x200 Nine Bends mountain terrain mesh + 160x160 Lanyang Plain & Guishan Island mesh
+// 3) Instanced Taiwan roadside props: mountain trees, yellow/black hairpin chevrons, convex mirrors,
+//    sodium streetlights, 台9線 KM marker posts, speed camera gantry, and Shipei County Line overlook!
+
+import { BEIYI_DATA } from './beiyi_data.js';
+
+function decodeB64(b64) {
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return u8.buffer;
+}
+
+function mulberry32(a) {
+  return function () {
+    a |= 0; a = a + 0x6D2B79F5 | 0;
+    let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+    return ((t ^ t >>> 14) >>> 0) / 4294967296;
+  };
+}
+
+export class BeiyiWorld {
+  constructor() {
+    this.meta = BEIYI_DATA.meta;
+    this.landmarks = BEIYI_DATA.landmarks;
+    this.hairpins = BEIYI_DATA.hairpins;
+    this.n = this.meta.nPoints;
+    this.ds = this.meta.ds;
+    this.lengthM = this.meta.lengthM;
+    // 8 Authentic Taiwan 台9線 Fixed Radar Speed Cameras along Shipei -> Nine Bends -> Toucheng
+    this.speedCameras = [
+      { s:   420, km: '56.9K', limit: 50 },
+      { s:  1650, km: '58.1K', limit: 40 },
+      { s:  2900, km: '59.4K', limit: 40 },
+      { s:  4400, km: '60.9K', limit: 40 },
+      { s:  5850, km: '62.3K', limit: 40 },
+      { s:  7300, km: '63.8K', limit: 40 },
+      { s:  9100, km: '65.6K', limit: 40 },
+      { s: 10850, km: '67.3K', limit: 50 },
+    ];
+
+    const roadF32 = new Float32Array(decodeB64(BEIYI_DATA.roadB64));
+    this.rx = new Float32Array(this.n);
+    this.ry = new Float32Array(this.n);
+    this.rz = new Float32Array(this.n);
+    this.bank = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) {
+      this.rx[i] = roadF32[i * 4];
+      this.ry[i] = roadF32[i * 4 + 1];
+      this.rz[i] = roadF32[i * 4 + 2];
+      this.bank[i] = roadF32[i * 4 + 3];
+    }
+
+    // Precompute smooth forward tangents, right vectors, surface normals, curvature, and grade
+    this.fx = new Float32Array(this.n);
+    this.fy = new Float32Array(this.n);
+    this.fz = new Float32Array(this.n);
+    this.rtx = new Float32Array(this.n);
+    this.rty = new Float32Array(this.n);
+    this.rtz = new Float32Array(this.n);
+    this.ux = new Float32Array(this.n);
+    this.uy = new Float32Array(this.n);
+    this.uz = new Float32Array(this.n);
+    this.curv = new Float32Array(this.n);
+    this.grade = new Float32Array(this.n);
+    this.sArr = new Float32Array(this.n);
+
+    for (let i = 1; i < this.n; i++) {
+      this.sArr[i] = this.sArr[i - 1] + Math.hypot(this.rx[i] - this.rx[i - 1], this.rz[i] - this.rz[i - 1]);
+    }
+    this.lengthM = this.sArr[this.n - 1];
+
+    for (let i = 0; i < this.n; i++) {
+      const i0 = Math.max(0, i - 1), i1 = Math.min(this.n - 1, i + 1);
+      let fx = this.rx[i1] - this.rx[i0];
+      let fy = this.ry[i1] - this.ry[i0];
+      let fz = this.rz[i1] - this.rz[i0];
+      const hlen = Math.hypot(fx, fz) || 1;
+      this.grade[i] = fy / hlen;
+      const fl = Math.hypot(fx, fy, fz) || 1;
+      fx /= fl; fy /= fl; fz /= fl;
+      this.fx[i] = fx; this.fy[i] = fy; this.fz[i] = fz;
+
+      // Horizontal right vector = forward × worldUp(0,1,0) = (-fz, 0, fx) normalized
+      let r0x = -fz / (Math.hypot(fx, fz) || 1);
+      let r0z =  fx / (Math.hypot(fx, fz) || 1);
+      // Up vector perpendicular to forward & horizontal right
+      let u0x = -fy * r0z;
+      let u0y =  fx * r0z - fz * r0x;
+      let u0z =  fy * r0x;
+      const ul = Math.hypot(u0x, u0y, u0z) || 1;
+      u0x /= ul; u0y /= ul; u0z /= ul;
+
+      // Apply subtle banking roll around forward axis
+      const cb = Math.cos(this.bank[i]), sb = Math.sin(this.bank[i]);
+      this.rtx[i] = r0x * cb + u0x * sb;
+      this.rty[i] = u0y * sb;
+      this.rtz[i] = r0z * cb + u0z * sb;
+      this.ux[i] = u0x * cb - r0x * sb;
+      this.uy[i] = u0y * cb;
+      this.uz[i] = u0z * cb - r0z * sb;
+
+      // Local curvature
+      const ia = Math.max(0, i - 3), ib = Math.min(this.n - 1, i + 3);
+      const ax = this.rx[i] - this.rx[ia], az = this.rz[i] - this.rz[ia];
+      const bx = this.rx[ib] - this.rx[i], bz = this.rz[ib] - this.rz[i];
+      const la = Math.hypot(ax, az), lb = Math.hypot(bx, bz);
+      if (la > 0.5 && lb > 0.5) {
+        const ang = Math.atan2((ax * bz - az * bx) / (la * lb), (ax * bx + az * bz) / (la * lb));
+        this.curv[i] = Math.max(-0.08, Math.min(0.08, ang / (0.5 * (la + lb))));
+      }
+    }
+
+    // Decode terrain heightmaps (Int16 decimeters -> Float32 meters)
+    const locI16 = new Int16Array(decodeB64(BEIYI_DATA.localB64));
+    this.localMeta = BEIYI_DATA.local;
+    this.localH = new Float32Array(locI16.length);
+    for (let i = 0; i < locI16.length; i++) this.localH[i] = locI16[i] * 0.1;
+
+    const wideI16 = new Int16Array(decodeB64(BEIYI_DATA.wideB64));
+    this.wideMeta = BEIYI_DATA.wide;
+    this.wideH = new Float32Array(wideI16.length);
+    for (let i = 0; i < wideI16.length; i++) this.wideH[i] = wideI16[i] * 0.1;
+  }
+
+  // Exact O(1) interpolated road frame at arc-length s (meters)
+  sampleRoad(s, out = {}) {
+    const cl = Math.max(0, Math.min(this.lengthM - 0.01, s));
+    // Fast estimate + small correction since spacing is nearly uniform ~4m
+    let i = Math.min(this.n - 2, Math.max(0, Math.floor(cl / this.ds)));
+    while (i < this.n - 2 && this.sArr[i + 1] < cl) i++;
+    while (i > 0 && this.sArr[i] > cl) i--;
+    const seg = Math.max(1e-4, this.sArr[i + 1] - this.sArr[i]);
+    const t = Math.max(0, Math.min(1, (cl - this.sArr[i]) / seg));
+    const lerp = (a, b) => a + (b - a) * t;
+
+    out.s = cl;
+    out.x = lerp(this.rx[i], this.rx[i + 1]);
+    out.y = lerp(this.ry[i], this.ry[i + 1]);
+    out.z = lerp(this.rz[i], this.rz[i + 1]);
+
+    let fx = lerp(this.fx[i], this.fx[i + 1]);
+    let fy = lerp(this.fy[i], this.fy[i + 1]);
+    let fz = lerp(this.fz[i], this.fz[i + 1]);
+    const fl = Math.hypot(fx, fy, fz) || 1;
+    out.fx = fx / fl; out.fy = fy / fl; out.fz = fz / fl;
+
+    let rx = lerp(this.rtx[i], this.rtx[i + 1]);
+    let ry = lerp(this.rty[i], this.rty[i + 1]);
+    let rz = lerp(this.rtz[i], this.rtz[i + 1]);
+    const rl = Math.hypot(rx, ry, rz) || 1;
+    out.rx = rx / rl; out.ry = ry / rl; out.rz = rz / rl;
+
+    let ux = lerp(this.ux[i], this.ux[i + 1]);
+    let uy = lerp(this.uy[i], this.uy[i + 1]);
+    let uz = lerp(this.uz[i], this.uz[i + 1]);
+    const ul = Math.hypot(ux, uy, uz) || 1;
+    out.ux = ux / ul; out.uy = uy / ul; out.uz = uz / ul;
+
+    out.k = lerp(this.curv[i], this.curv[i + 1]);
+    out.grade = lerp(this.grade[i], this.grade[i + 1]);
+    out.bank = lerp(this.bank[i], this.bank[i + 1]);
+    return out;
+  }
+
+  sampleLocalHeight(x, z) {
+    const m = this.localMeta;
+    const fx = ((x - m.x0) / (m.x1 - m.x0)) * (m.n - 1);
+    const fz = ((z - m.z0) / (m.z1 - m.z0)) * (m.n - 1);
+    if (fx < 0 || fx >= m.n - 1 || fz < 0 || fz >= m.n - 1) return 0;
+    const x0 = Math.floor(fx), z0 = Math.floor(fz);
+    const wx = fx - x0, wz = fz - z0;
+    const n = m.n, h = this.localH;
+    const h00 = h[z0 * n + x0], h10 = h[z0 * n + x0 + 1];
+    const h01 = h[(z0 + 1) * n + x0], h11 = h[(z0 + 1) * n + x0 + 1];
+    return (h00 * (1 - wx) + h10 * wx) * (1 - wz) + (h01 * (1 - wx) + h11 * wx) * wz;
+  }
+
+  buildGPU(gl) {
+    const road = this._buildRoadMesh(gl);
+    const leafTex = this._createFoliageAtlas(gl);
+    const foliage = this._buildBotanicalFoliage(gl);
+    return {
+      road,
+      localTerrain: this._buildHeightmapMesh(gl, this.localH, this.localMeta),
+      wideTerrain: this._buildHeightmapMesh(gl, this.wideH, this.wideMeta),
+      ocean: this._buildOceanQuad(gl),
+      props: this._buildInstancedProps(gl),
+      foliage,
+      leafTex,
+    };
+  }
+
+  _buildRoadMesh(gl) {
+    // Profile cross-section at every road station (right-handed, d from left to right):
+    // 0: left retaining wall bottom (-5.6m, -14m)
+    // 1: left curb outer (-5.2m, +0.20m)
+    // 2: left asphalt edge (-4.6m, 0.0m)
+    // 3: center crown (0.0m, +0.04m)
+    // 4: right asphalt edge (+4.6m, 0.0m)
+    // 5: right curb outer (+5.2m, +0.20m)
+    // 6: right retaining wall bottom (+5.6m, -14m)
+    // PLUS two continuous galvanized steel W-beam guardrails at d = ±4.95m (y = 0.42..0.76m)!
+    const n = this.n;
+    const pos = [], nrm = [], uv = [], idx = [];
+    let voff = 0;
+
+    const addStrip = (profileFn, closedSide = false) => {
+      const kPts = profileFn(0).length;
+      const base = voff;
+      for (let i = 0; i < n; i++) {
+        const s = this.sArr[i], c = this.curv[i];
+        const rx = this.rx[i], ry = this.ry[i], rz = this.rz[i];
+        const rtx = this.rtx[i], rty = this.rty[i], rtz = this.rtz[i];
+        const ux = this.ux[i], uy = this.uy[i], uz = this.uz[i];
+        const prof = profileFn(i);
+        for (let j = 0; j < kPts; j++) {
+          const [d, h, nxL, nyL, stype] = prof[j];
+          pos.push(rx + rtx * d + ux * h, ry + rty * d + uy * h, rz + rtz * d + uz * h);
+          nrm.push(rtx * nxL + ux * nyL, rty * nxL + uy * nyL, rtz * nxL + uz * nyL);
+          uv.push(d, s, c, stype);
+        }
+      }
+      for (let i = 0; i < n - 1; i++) {
+        for (let j = 0; j < kPts - 1; j++) {
+          const a = base + i * kPts + j;
+          const b = a + 1;
+          const c = base + (i + 1) * kPts + j + 1;
+          const d = base + (i + 1) * kPts + j;
+          idx.push(a, d, c, a, c, b);
+        }
+      }
+      voff += n * kPts;
+    };
+
+    // Main road asphalt surface (smooth crown, stype = 0)
+    addStrip(() => [
+      [-4.65, 0.00, 0, 1, 0],
+      [-2.30, 0.02, 0, 1, 0],
+      [ 0.00, 0.04, 0, 1, 0],
+      [ 2.30, 0.02, 0, 1, 0],
+      [ 4.65, 0.00, 0, 1, 0],
+    ]);
+
+    // Left & Right Concrete Curbs (stype = 1)
+    addStrip(() => [
+      [-5.25, 0.18, 0, 1, 1],
+      [-4.72, 0.18, 0, 1, 1],
+      [-4.65, 0.00, 1, 0.2, 1],
+    ]);
+    addStrip(() => [
+      [ 4.65, 0.00, -1, 0.2, 1],
+      [ 4.72, 0.18, 0, 1, 1],
+      [ 5.25, 0.18, 0, 1, 1],
+    ]);
+
+    // Deep Concrete Retaining Wall / Embankment Skirts on BOTH sides (stype = 2) -> zero floating edges on Nine Bends!
+    addStrip(() => [
+      [-7.8, -28.0, -0.95, 0.3, 2],
+      [-5.25, 0.18, -0.95, 0.3, 2],
+    ]);
+    addStrip(() => [
+      [ 5.25, 0.18,  0.95, 0.3, 2],
+      [ 7.8, -28.0,  0.95, 0.3, 2],
+    ]);
+
+    // Determine uphill (mountain cut-slope) vs downhill (valley cliff) side from real DEM 50m outside carved road corridor!
+    // Matches real Nine Bends footage (~92% asymmetric: uphill concrete toe-wall + downhill galvanized W-beam guardrail)
+    const rawML = new Uint8Array(n);
+    const rawMR = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      const hL = this.sampleLocalHeight(this.rx[i] - this.rtx[i] * 50.0, this.rz[i] - this.rtz[i] * 50.0);
+      const hR = this.sampleLocalHeight(this.rx[i] + this.rtx[i] * 50.0, this.rz[i] + this.rtz[i] * 50.0);
+      rawML[i] = (hL > hR + 3.0) ? 1 : 0;
+      rawMR[i] = (hR > hL + 3.0) ? 1 : 0;
+    }
+    // Majority smooth over ±4 stations (32m window) so guardrail / toe-wall transitions are clean and realistic
+    this.mtnLeft = new Uint8Array(n);
+    this.mtnRight = new Uint8Array(n);
+    for (let i = 0; i < n; i++) {
+      let sL = 0, sR = 0, cnt = 0;
+      for (let k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) {
+        sL += rawML[k]; sR += rawMR[k]; cnt++;
+      }
+      this.mtnLeft[i] = sL * 2 >= cnt ? 1 : 0;
+      this.mtnRight[i] = sR * 2 >= cnt ? 1 : 0;
+    }
+
+    // Segmented strip helper: only connects adjacent stations where mask[i] === targetVal
+    const addMaskedStrip = (mask, targetVal, profile) => {
+      const kPts = profile.length;
+      let i = 0;
+      while (i < n) {
+        if (mask[i] !== targetVal) { i++; continue; }
+        const start = i;
+        while (i < n && mask[i] === targetVal) i++;
+        const end = i - 1;
+        if (end <= start) continue;
+        const base = voff;
+        for (let k = start; k <= end; k++) {
+          const s = this.sArr[k], c = this.curv[k];
+          const rx = this.rx[k], ry = this.ry[k], rz = this.rz[k];
+          const rtx = this.rtx[k], rty = this.rty[k], rtz = this.rtz[k];
+          const ux = this.ux[k], uy = this.uy[k], uz = this.uz[k];
+          for (let j = 0; j < kPts; j++) {
+            const [d, h, nxL, nyL, stype] = profile[j];
+            pos.push(rx + rtx * d + ux * h, ry + rty * d + uy * h, rz + rtz * d + uz * h);
+            nrm.push(rtx * nxL + ux * nyL, rty * nxL + uy * nyL, rtz * nxL + uz * nyL);
+            uv.push(d, s, c, stype);
+          }
+        }
+        const segLen = end - start + 1;
+        for (let k = 0; k < segLen - 1; k++) {
+          for (let j = 0; j < kPts - 1; j++) {
+            const a = base + k * kPts + j;
+            const b = a + 1;
+            const c = base + (k + 1) * kPts + j + 1;
+            const d = base + (k + 1) * kPts + j;
+            idx.push(a, d, c, a, c, b);
+          }
+        }
+        voff += segLen * kPts;
+      }
+    };
+
+    // Valley/Cliff Side: Galvanized Steel W-Beam Guardrail (d = ±4.98m, height 0.44m..0.78m, stype = 3)
+    addMaskedStrip(this.mtnLeft, 0, [
+      [-5.06, 0.44, -1, 0, 3],
+      [-5.06, 0.78,  0, 1, 3],
+      [-4.90, 0.78,  1, 0, 3],
+      [-4.90, 0.44,  1, 0, 3],
+    ]);
+    addMaskedStrip(this.mtnRight, 0, [
+      [ 4.90, 0.44, -1, 0, 3],
+      [ 4.90, 0.78, -1, 0, 3],
+      [ 5.06, 0.78,  0, 1, 3],
+      [ 5.06, 0.44,  1, 0, 3],
+    ]);
+
+    // Mountain Cut-Slope Side: Low Weathered Concrete Toe-Wall (0.0m..0.92m, stype = 4, ZERO steel guardrail!)
+    addMaskedStrip(this.mtnLeft, 1, [
+      [-5.55, 0.92,  0.2, 0.98, 4],
+      [-5.02, 0.88,  0.92, 0.38, 4],
+      [-4.92, 0.16,  0.98, 0.18, 4],
+    ]);
+    addMaskedStrip(this.mtnRight, 1, [
+      [ 4.92, 0.16, -0.98, 0.18, 4],
+      [ 5.02, 0.88, -0.92, 0.38, 4],
+      [ 5.55, 0.92, -0.2, 0.98, 4],
+    ]);
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const bind = (loc, arr, size) => {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+    };
+    bind(0, pos, 3);
+    bind(1, nrm, 3);
+    bind(2, uv, 4);
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, count: idx.length };
+  }
+
+  _buildHeightmapMesh(gl, hArr, meta) {
+    const N = meta.n;
+    const dx = (meta.x1 - meta.x0) / (N - 1);
+    const dz = (meta.z1 - meta.z0) / (N - 1);
+    const pos = new Float32Array(N * N * 3);
+    const nrm = new Float32Array(N * N * 3);
+    const idx = new Uint32Array((N - 1) * (N - 1) * 6);
+
+    for (let z = 0; z < N; z++) {
+      const wz = meta.z0 + z * dz;
+      for (let x = 0; x < N; x++) {
+        const wx = meta.x0 + x * dx;
+        const k = z * N + x;
+        pos[k * 3] = wx;
+        pos[k * 3 + 1] = hArr[k];
+        pos[k * 3 + 2] = wz;
+
+        const hL = hArr[z * N + Math.max(0, x - 1)];
+        const hR = hArr[z * N + Math.min(N - 1, x + 1)];
+        const hU = hArr[Math.max(0, z - 1) * N + x];
+        const hD = hArr[Math.min(N - 1, z + 1) * N + x];
+        let nx = (hL - hR) / (2 * dx);
+        let ny = 1.0;
+        let nz = (hU - hD) / (2 * dz);
+        const l = Math.hypot(nx, ny, nz) || 1;
+        nrm[k * 3] = nx / l;
+        nrm[k * 3 + 1] = ny / l;
+        nrm[k * 3 + 2] = nz / l;
+      }
+    }
+
+    let p = 0;
+    for (let z = 0; z < N - 1; z++) {
+      for (let x = 0; x < N - 1; x++) {
+        const a = z * N + x;
+        const b = a + 1;
+        const c = a + N + 1;
+        const d = a + N;
+        idx[p++] = a; idx[p++] = d; idx[p++] = c;
+        idx[p++] = a; idx[p++] = c; idx[p++] = b;
+      }
+    }
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const bind = (loc, arr) => {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(loc);
+      gl.vertexAttribPointer(loc, 3, gl.FLOAT, false, 0, 0);
+    };
+    bind(0, pos);
+    bind(1, nrm);
+    const ib = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, count: idx.length };
+  }
+
+  _buildOceanQuad(gl) {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1]), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
+    gl.bindVertexArray(null);
+    return { vao, count: 6 };
+  }
+
+  _buildInstancedProps(gl) {
+    // Helper to build simple colored box-composite meshes for instancing
+    const makeMesh = () => {
+      const pos = [], nrm = [], col = [], idx = [];
+      let vc = 0;
+      const box = (cx, cy, cz, hx, hy, hz, r, g, b, e = 0) => {
+        const x0 = cx - hx, x1 = cx + hx, y0 = cy - hy, y1 = cy + hy, z0 = cz - hz, z1 = cz + hz;
+        const faces = [
+          [[x0,y1,z0],[x1,y1,z0],[x1,y1,z1],[x0,y1,z1],[0,1,0]],
+          [[x0,y0,z1],[x1,y0,z1],[x1,y0,z0],[x0,y0,z0],[0,-1,0]],
+          [[x0,y0,z1],[x0,y1,z1],[x1,y1,z1],[x1,y0,z1],[0,0,1]],
+          [[x1,y0,z0],[x1,y1,z0],[x0,y1,z0],[x0,y0,z0],[0,0,-1]],
+          [[x1,y0,z1],[x1,y1,z1],[x1,y1,z0],[x1,y0,z0],[1,0,0]],
+          [[x0,y0,z0],[x0,y1,z0],[x0,y1,z1],[x0,y0,z1],[-1,0,0]],
+        ];
+        for (const f of faces) {
+          const base = vc;
+          for (let k = 0; k < 4; k++) {
+            pos.push(...f[k]); nrm.push(...f[4]); col.push(r, g, b, e);
+          }
+          idx.push(base, base+1, base+2, base, base+2, base+3);
+          vc += 4;
+        }
+      };
+      const cone = (cx, y0, cz, r0, h, segs, r, g, b, e = 0) => {
+        const tip = [cx, y0 + h, cz];
+        for (let i = 0; i < segs; i++) {
+          const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+          const p0 = [cx + Math.cos(a0) * r0, y0, cz + Math.sin(a0) * r0];
+          const p1 = [cx + Math.cos(a1) * r0, y0, cz + Math.sin(a1) * r0];
+          const nx = Math.cos((a0 + a1) * 0.5), nz = Math.sin((a0 + a1) * 0.5);
+          const nl = Math.hypot(nx, 0.45, nz);
+          const base = vc;
+          for (const p of [p0, tip, p1]) {
+            pos.push(...p); nrm.push(nx/nl, 0.45/nl, nz/nl); col.push(r, g, b, e);
+          }
+          idx.push(base, base+1, base+2);
+          vc += 3;
+        }
+      };
+      // Helper for organic rounded broadleaf canopy cluster (replaces European pine cones!)
+      const dome = (cx, cy, cz, rx, ry, rz, r, g, b, e = 0) => {
+        const rings = 2, segs = 6;
+        for (let ir = 0; ir < rings; ir++) {
+          const t0 = -0.75 + (ir / rings) * 1.55;
+          const t1 = -0.75 + ((ir + 1) / rings) * 1.55;
+          const y0 = cy + Math.sin(t0) * ry, rad0 = Math.cos(t0);
+          const y1 = cy + Math.sin(t1) * ry, rad1 = Math.cos(t1);
+          for (let is = 0; is < segs; is++) {
+            const a0 = (is / segs) * Math.PI * 2, a1 = ((is + 1) / segs) * Math.PI * 2;
+            const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+            const p00 = [cx + c0 * rad0 * rx, y0, cz + s0 * rad0 * rz];
+            const p10 = [cx + c1 * rad0 * rx, y0, cz + s1 * rad0 * rz];
+            const p11 = [cx + c1 * rad1 * rx, y1, cz + s1 * rad1 * rz];
+            const p01 = [cx + c0 * rad1 * rx, y1, cz + s0 * rad1 * rz];
+            const nx = (c0 + c1) * 0.5, ny = (Math.sin(t0) + Math.sin(t1)) * 0.5 + 0.25, nz = (s0 + s1) * 0.5;
+            const nl = Math.hypot(nx, ny, nz) || 1;
+            const shade = 0.78 + 0.28 * (ny / nl);
+            const base = vc;
+            for (const p of [p00, p10, p11, p01]) {
+              pos.push(...p); nrm.push(nx/nl, ny/nl, nz/nl); col.push(r * shade, g * shade, b * shade, e);
+            }
+            idx.push(base, base+1, base+2, base, base+2, base+3);
+            vc += 4;
+          }
+        }
+      };
+      return { box, cone, dome, pos, nrm, col, idx };
+    };
+
+    const uploadInstanced = (mesh, instances) => {
+      const count = instances.length / 8;
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const bind = (loc, arr, size) => {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      };
+      bind(0, mesh.pos, 3);
+      bind(1, mesh.nrm, 3);
+      bind(2, mesh.col, 4);
+      const ib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.idx), gl.STATIC_DRAW);
+
+      const instBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instances), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribDivisor(3, 1);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16);
+      gl.vertexAttribDivisor(4, 1);
+      gl.bindVertexArray(null);
+      return { vao, idxCount: mesh.idx.length, instCount: count };
+    };
+
+    // (Foliage trees, overhanging canopies, tree ferns & elephant-ear undergrowth moved to _buildBotanicalFoliage with alpha-cutout leaf cards!)
+
+    // 3) Taiwan Hairpin Chevron Sign (黃黑反光彎道導標)
+    const chevM = makeMesh();
+    chevM.box(0, 0.9, 0, 0.04, 0.9, 0.04, 0.55, 0.55, 0.58, 0);
+    chevM.box(0, 1.65, 0.03, 0.44, 0.34, 0.03, 0.96, 0.72, 0.04, 0.48);
+    chevM.box(0, 1.65, 0.065, 0.14, 0.22, 0.01, 0.05, 0.05, 0.05, 0);
+
+    // 4) Taiwan Orange Flexible Delineator Bollard (台灣山道必備橘白反光防撞軟桿)
+    const bollardM = makeMesh();
+    bollardM.box(0, 0.38, 0, 0.045, 0.38, 0.045, 0.95, 0.30, 0.04, 0.30);
+    bollardM.box(0, 0.58, 0, 0.048, 0.07, 0.048, 0.96, 0.96, 0.98, 0.55); // reflective white band
+
+    // 5) Taiwan Mountain Street Light & Taipower Utility Pole (台電水泥電線桿 + 黃黑反光條 + 瓷絕緣子 + 路燈)
+    const lampM = makeMesh();
+    lampM.box(0, 4.2, 0, 0.13, 4.2, 0.13, 0.40, 0.41, 0.40, 0); // weathered concrete utility pole
+    lampM.box(0, 1.35, 0, 0.145, 0.22, 0.145, 0.94, 0.72, 0.04, 0.35); // Taiwan yellow warning band
+    lampM.box(0, 1.72, 0, 0.145, 0.16, 0.145, 0.08, 0.08, 0.08, 0);    // black warning stripe
+    lampM.box(0, 2.04, 0, 0.145, 0.20, 0.145, 0.94, 0.72, 0.04, 0.35); // Taiwan yellow warning band
+    lampM.box(0, 8.1, 0, 0.78, 0.08, 0.08, 0.30, 0.32, 0.34, 0); // transverse steel crossarm
+    for (const ox of [-0.62, 0.0, 0.62]) {
+      lampM.box(ox, 8.24, 0, 0.055, 0.10, 0.055, 0.78, 0.78, 0.76, 0); // ceramic insulators
+    }
+    lampM.box(0.85, 7.2, 0, 0.95, 0.055, 0.055, 0.40, 0.42, 0.44, 0); // streetlight arm
+    lampM.box(1.65, 7.05, 0, 0.24, 0.09, 0.14, 1.25, 0.78, 0.32, 0.95); // warm sodium lamp glow
+
+    // 6) Taiwan Convex Mirror (橘框彎道反光凸面鏡)
+    const mirM = makeMesh();
+    mirM.box(0, 1.35, 0, 0.05, 1.35, 0.05, 0.65, 0.65, 0.68, 0);
+    mirM.box(0, 2.65, 0, 0.44, 0.44, 0.07, 0.95, 0.32, 0.04, 0.35);
+    mirM.box(0, 2.65, 0.06, 0.34, 0.34, 0.03, 0.85, 0.90, 0.96, 0.30);
+
+    // 7) Authentic 3-Tier Taiwan Highway 9 KM Signpost (f_02.jpg: 藍盾牌台9線 + 綠底里程牌 + 藍底公路局附牌)
+    const kmM = makeMesh();
+    kmM.box(0, 1.35, 0, 0.05, 1.35, 0.05, 0.62, 0.63, 0.65, 0);
+    kmM.box(0, 2.75, 0.04, 0.24, 0.24, 0.025, 0.08, 0.36, 0.78, 0.32); // Blue 台9線 highway shield
+    kmM.box(0, 2.77, 0.068, 0.12, 0.12, 0.01, 0.96, 0.96, 0.96, 0.35);
+    kmM.box(0, 2.32, 0.04, 0.36, 0.16, 0.025, 0.04, 0.56, 0.26, 0.35); // Bright green KM plate (57..68)
+    kmM.box(0, 2.32, 0.068, 0.20, 0.09, 0.01, 0.96, 0.96, 0.96, 0.38);
+    kmM.box(0, 1.96, 0.04, 0.36, 0.16, 0.025, 0.10, 0.42, 0.80, 0.28); // Blue lower maintenance sub-plate
+
+    // 7b) Iconic Round Orange Guardrail-Top Reflector Disc (f_02/f_09/f_11: 鍍鋅護欄上方圓形橘黃反光片!)
+    const reflM = makeMesh();
+    reflM.box(0, 0.92, 0, 0.032, 0.16, 0.032, 0.76, 0.76, 0.78, 0); // short white mount post on guardrail
+    reflM.box(0, 1.12, 0, 0.13, 0.13, 0.035, 0.98, 0.52, 0.04, 0.78); // bright orange circular reflector!
+
+    // 7c) Red-Border White Triangle Curve Warning Sign (f_11.jpg: 紅邊白底三角急彎警示牌)
+    const warnSignM = makeMesh();
+    warnSignM.box(0, 1.15, 0, 0.045, 1.15, 0.045, 0.62, 0.63, 0.65, 0);
+    warnSignM.cone(0, 2.05, 0.03, 0.48, 0.76, 3, 0.84, 0.10, 0.10, 0.35); // bold red triangle border
+    warnSignM.cone(0, 2.13, 0.055, 0.34, 0.54, 3, 0.96, 0.96, 0.95, 0.40); // white inner triangle
+    warnSignM.box(0, 2.32, 0.075, 0.08, 0.15, 0.01, 0.08, 0.08, 0.08, 0); // black curve arrow
+    warnSignM.box(0, 1.82, 0.04, 0.16, 0.20, 0.02, 0.94, 0.94, 0.94, 0.25); // white sub-plate
+
+    // 7d) 56.5K Shipei County Line Iconic Cantilever Gate + Fan Palms (shipei_525.jpg / f_01.jpg: 頭城鎮綠牌 + 禁行大貨車 + 警廣藍牌 + 蒲葵樹!)
+    const shipeiGateM = makeMesh();
+    shipeiGateM.box(0, 3.0, 0, 0.14, 3.0, 0.14, 0.60, 0.62, 0.64, 0); // steel vertical mast on right edge
+    shipeiGateM.box(-2.1, 5.4, 0, 2.2, 0.10, 0.10, 0.60, 0.62, 0.64, 0); // cantilever arm over right lane
+    shipeiGateM.box(-2.85, 5.35, 0.08, 1.15, 0.48, 0.04, 0.04, 0.48, 0.24, 0.42); // Green "頭城鎮 Toucheng Township" plate!
+    shipeiGateM.box(-2.85, 5.42, 0.125, 0.88, 0.12, 0.01, 0.96, 0.96, 0.96, 0.45);
+    shipeiGateM.box(-1.25, 5.42, 0.08, 0.34, 0.34, 0.04, 0.86, 0.10, 0.10, 0.40); // Red circular No-Large-Trucks sign
+    shipeiGateM.box(-1.25, 5.42, 0.125, 0.22, 0.22, 0.01, 0.96, 0.96, 0.96, 0.40);
+    shipeiGateM.box(-0.15, 3.85, 0.08, 0.28, 0.56, 0.04, 0.08, 0.36, 0.82, 0.36); // Blue Police Radio FM 101.3 sign
+
+    // 8) Beiyi Average Speed Camera Gantry (北宜區間測速龍門架)
+    const gantryM = makeMesh();
+    gantryM.box(-5.3, 3.0, 0, 0.18, 3.0, 0.18, 0.52, 0.54, 0.56, 0);
+    gantryM.box( 5.3, 3.0, 0, 0.18, 3.0, 0.18, 0.52, 0.54, 0.56, 0);
+    gantryM.box( 0.0, 5.8, 0, 5.6,  0.22, 0.22, 0.52, 0.54, 0.56, 0);
+    gantryM.box(-2.0, 5.5, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
+    gantryM.box( 2.0, 5.5, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
+    gantryM.box( 0.0, 6.25, 0.18, 1.85, 0.38, 0.06, 0.04, 0.44, 0.22, 0.35);
+    gantryM.box(-2.0, 5.5, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
+    gantryM.box( 2.0, 5.5, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
+
+    // 9) Taiwan Real OSM Buildings (透天厝白牆 + 台灣藍綠鐵皮屋頂)
+    const bldHouseM = makeMesh();
+    bldHouseM.box(0, 0.5, 0, 0.5, 0.5, 0.5, 0.72, 0.70, 0.66, 0); // concrete walls
+    bldHouseM.box(0, 1.03, 0, 0.53, 0.06, 0.53, 0.18, 0.34, 0.26, 0); // Taiwan green tin roof!
+    bldHouseM.box(0, 0.55, 0.505, 0.34, 0.16, 0.01, 0.85, 0.75, 0.45, 0.45); // warm lit windows at night!
+
+    const bldShedM = makeMesh();
+    bldShedM.box(0, 0.5, 0, 0.5, 0.5, 0.5, 0.42, 0.46, 0.48, 0); // corrugated metal walls
+    bldShedM.box(0, 1.04, 0, 0.54, 0.07, 0.54, 0.12, 0.28, 0.46, 0); // classic Taiwan blue tin roof!
+
+    // 10) Taipower High-Voltage Steel Lattice Tower (台電高壓輸電鐵塔)
+    const towerM = makeMesh();
+    towerM.box(-1.8, 10, -1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
+    towerM.box( 1.8, 10, -1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
+    towerM.box(-1.8, 10,  1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
+    towerM.box( 1.8, 10,  1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
+    towerM.box(0, 25, 0, 1.1, 6.0, 1.1, 0.46, 0.48, 0.50, 0);
+    towerM.box(0, 22, 0, 6.2, 0.35, 0.5, 0.46, 0.48, 0.50, 0); // lower cable arm
+    towerM.box(0, 27, 0, 4.8, 0.35, 0.5, 0.46, 0.48, 0.50, 0); // upper cable arm
+    towerM.box(0, 31.2, 0, 0.22, 0.22, 0.22, 1.6, 0.12, 0.08, 0.95); // aviation red beacon!
+
+    // 11) Shipei County Line Park Landmark Complex (石牌縣界公園：金面棧台木造涼亭 + 茶葉蛋攤棚 + 停車場平台 + 繡球花叢 + 紀念碑)
+    const shipeiM = makeMesh();
+    // Wide roadside asphalt rest-area apron
+    shipeiM.box(0, -0.04, 0, 14.0, 0.12, 22.0, 0.14, 0.14, 0.15, 0);
+    // Wooden Jinmian Overlook Pavilion (金面棧台涼亭)
+    shipeiM.box(5.0, 0.4, 6.0, 4.8, 0.4, 4.8, 0.42, 0.28, 0.16, 0); // timber deck
+    for (const [px, pz] of [[1.4,2.4],[8.6,2.4],[1.4,9.6],[8.6,9.6]]) {
+      shipeiM.box(px, 2.3, pz, 0.18, 1.9, 0.18, 0.36, 0.22, 0.12, 0);
+    }
+    shipeiM.cone(5.0, 4.1, 6.0, 5.8, 1.9, 4, 0.24, 0.14, 0.10, 0); // dark tiled pavilion roof
+    // Iconic Shipei vendor stall canopies (茶葉蛋／香腸攤紅藍遮雨棚)
+    for (let k = 0; k < 3; k++) {
+      const zs = -12.0 + k * 5.2;
+      shipeiM.box(-4.2, 1.4, zs, 2.2, 1.4, 1.9, 0.80, 0.80, 0.78, 0);
+      shipeiM.box(-4.2, 2.95, zs, 2.5, 0.14, 2.2, k % 2 ? 0.12 : 0.72, k % 2 ? 0.34 : 0.14, k % 2 ? 0.72 : 0.14, 0);
+      shipeiM.box(-2.0, 2.45, zs, 0.08, 0.25, 1.6, 1.0, 0.88, 0.55, 0.65); // warm stall light!
+    }
+    // White Beiyi Memorial Monument (北宜殉職先靈紀念碑)
+    shipeiM.box(5.5, 0.6, -9.0, 1.8, 0.6, 1.8, 0.72, 0.72, 0.70, 0);
+    shipeiM.box(5.5, 3.2, -9.0, 0.52, 2.4, 0.52, 0.86, 0.86, 0.84, 0);
+    // Shipei Hydrangea flower beds (紫藍繡球花海!)
+    for (let k = 0; k < 5; k++) {
+      shipeiM.dome(9.5, 0.8, -14.0 + k * 3.8, 1.5, 0.85, 1.5, 0.34, 0.42, 0.85, 0);
+      shipeiM.dome(8.8, 0.7, -12.2 + k * 3.8, 1.2, 0.75, 1.2, 0.55, 0.38, 0.82, 0);
+    }
+
+    // Spatial road clearance hash (guarantee zero trees/bushes ever clip onto ANY hairpin leg!)
+    const CELL = 24;
+    const roadGrid = new Map();
+    for (let i = 0; i < this.n; i++) {
+      const key = `${Math.floor(this.rx[i] / CELL)},${Math.floor(this.rz[i] / CELL)}`;
+      let arr = roadGrid.get(key);
+      if (!arr) { arr = []; roadGrid.set(key, arr); }
+      arr.push(i);
+    }
+    const isClearOfRoad = (wx, wy, wz, minDist) => {
+      const bx = Math.floor(wx / CELL), bz = Math.floor(wz / CELL);
+      const md2 = minDist * minDist;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const arr = roadGrid.get(`${bx + dx},${bz + dz}`);
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const ri = arr[k];
+            const ddx = wx - this.rx[ri], ddz = wz - this.rz[ri];
+            // Asymmetric vertical check: prevents lower-hairpin treetops poking through an upper road deck!
+            if (ddx * ddx + ddz * ddz < md2 && wy > this.ry[ri] - 18.0 && wy < this.ry[ri] + 7.0) return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const rng = mulberry32(202609);
+    const chevs = [], bollards = [], lamps = [], mirrors = [], kms = [], gantries = [];
+    const houses = [], sheds = [], towers = [], shipeis = [], refls = [], warns = [], gates = [];
+    const rf = {};
+
+    // Place Shipei County Line Park Landmark right beside the starting overlook (s = 32m, left rest area)
+    this.sampleRoad(32, rf);
+    const shYaw = Math.atan2(rf.fx, rf.fz);
+    shipeis.push(rf.x - rf.rx * 17.5, rf.y + 0.1, rf.z - rf.rz * 17.5, shYaw, 1, 1, 1, 0.5);
+
+    // Place Iconic 56.5K "頭城鎮 Toucheng Township" Overhead Cantilever Gate + Fan Palms at s = 54m (right side!)
+    this.sampleRoad(54, rf);
+    const gateYaw = Math.atan2(-rf.fx, -rf.fz);
+    gates.push(rf.x + rf.rx * 5.2, rf.y, rf.z + rf.rz * 5.2, gateYaw, 1, 1, 1, 0.5);
+
+    // Yellow/Black Chevron Signs on outer curves + Authentic Centerline Orange Flexible Bollards (shipei_510.jpg!)
+    for (let s = 40; s < this.lengthM - 40; s += 10) {
+      this.sampleRoad(s, rf);
+      if (Math.abs(rf.k) > 0.012) {
+        const side = rf.k > 0 ? -1 : 1;
+        const wx = rf.x + rf.rx * side * 5.25;
+        const wy = rf.y + rf.ry * side * 5.25;
+        const wz = rf.z + rf.rz * side * 5.25;
+        const yaw = Math.atan2(-rf.fx, -rf.fz);
+        chevs.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+      }
+      // Centerline orange flexible bollards RIGHT ON THE DOUBLE-YELLOW LINE (d = 0) on tight blind curves!
+      if (Math.abs(rf.k) > 0.020) {
+        bollards.push(rf.x, rf.y + 0.04, rf.z, 0, 1, 1, 1, 0.5);
+      }
+    }
+
+    // Round Orange Guardrail-Top Reflectors along Valley-Side Steel Guardrails (f_02 / f_09 / f_11!)
+    for (let s = 28; s < this.lengthM - 28; s += 10) {
+      this.sampleRoad(s, rf);
+      const stIdx = Math.min(this.n - 1, Math.round(s / this.ds));
+      const dense = Math.abs(rf.k) > 0.010 || (Math.round(s) % 20 === 0);
+      if (!dense) continue;
+      const yaw = Math.atan2(-rf.fx, -rf.fz);
+      if (this.mtnLeft[stIdx] === 0) {
+        refls.push(rf.x - rf.rx * 4.98, rf.y - rf.ry * 4.98, rf.z - rf.rz * 4.98, yaw, 1, 1, 1, 0.5);
+      }
+      if (this.mtnRight[stIdx] === 0) {
+        refls.push(rf.x + rf.rx * 4.98, rf.y + rf.ry * 4.98, rf.z + rf.rz * 4.98, yaw, 1, 1, 1, 0.5);
+      }
+    }
+
+    // Convex Mirrors + Red-Border White Triangle Curve Warning Signs at all 41 major hairpins!
+    for (const [, ps, pk] of this.hairpins) {
+      this.sampleRoad(ps, rf);
+      const side = pk > 0 ? -1 : 1;
+      const wx = rf.x + rf.rx * side * 5.35;
+      const wy = rf.y + rf.ry * side * 5.35;
+      const wz = rf.z + rf.rz * side * 5.35;
+      const yaw = Math.atan2(-rf.fx, -rf.fz);
+      mirrors.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+
+      // Red-border white triangle curve warning sign 36m BEFORE hairpin entry (f_11.jpg!)
+      if (ps > 80) {
+        this.sampleRoad(ps - 36, rf);
+        const wSide = 1; // right shoulder approaching the hairpin
+        const wyaw = Math.atan2(-rf.fx, -rf.fz);
+        warns.push(rf.x + rf.rx * wSide * 5.15, rf.y + rf.ry * wSide * 5.15, rf.z + rf.rz * wSide * 5.15, wyaw, 1, 1, 1, 0.5);
+      }
+    }
+
+    // Concrete Utility Poles + Sodium Streetlights every 48m + Sweeping 4-Wire Catenary Power Lines!
+    const wireM = makeMesh();
+    const addCable = (ax, ay, az, bx, by, bz, sag, thick) => {
+      const segs = 7;
+      let px = ax, py = ay, pz = az;
+      for (let i = 1; i <= segs; i++) {
+        const t = i / segs;
+        const nx = ax + (bx - ax) * t;
+        const ny = ay + (by - ay) * t - sag * 4 * t * (1 - t);
+        const nz = az + (bz - az) * t;
+        const dx = nx - px, dy = ny - py, dz = nz - pz;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        // Horizontal ribbon perpendicular to cable direction (clearly legible against sky!)
+        let sx = -dz / len, sz = dx / len;
+        const sl = Math.hypot(sx, sz) || 1;
+        sx = (sx / sl) * thick; sz = (sz / sl) * thick;
+        const base = wireM.pos.length / 3;
+        wireM.pos.push(
+          px - sx, py - thick, pz - sz,
+          px + sx, py + thick, pz + sz,
+          nx + sx, ny + thick, nz + sz,
+          nx - sx, ny - thick, nz - sz
+        );
+        for (let k = 0; k < 4; k++) {
+          wireM.nrm.push(0, 1, 0);
+          wireM.col.push(0.04, 0.042, 0.046, 0);
+        }
+        wireM.idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+        px = nx; py = ny; pz = nz;
+      }
+    };
+    let prevPole = null;
+    for (let s = 18; s < this.lengthM - 20; s += 48) {
+      this.sampleRoad(s, rf);
+      const side = -1;
+      const wx = rf.x + rf.rx * side * 5.4;
+      const wy = rf.y + rf.ry * side * 5.4;
+      const wz = rf.z + rf.rz * side * 5.4;
+      const yaw = Math.atan2(-rf.rz, rf.rx);
+      lamps.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+      const curPole = { wx, wy, wz, rx: rf.rx, rz: rf.rz };
+      if (prevPole) {
+        // 3 upper high-voltage lines on crossarm insulators + 1 lower telecom bundle!
+        for (const ox of [-0.62, 0.0, 0.62]) {
+          addCable(
+            prevPole.wx + prevPole.rx * ox, prevPole.wy + 8.30, prevPole.wz + prevPole.rz * ox,
+            curPole.wx + curPole.rx * ox, curPole.wy + 8.30, curPole.wz + curPole.rz * ox,
+            1.15, 0.032
+          );
+        }
+        addCable(
+          prevPole.wx + prevPole.rx * 0.16, prevPole.wy + 6.35, prevPole.wz + prevPole.rz * 0.16,
+          curPole.wx + curPole.rx * 0.16, curPole.wy + 6.35, curPole.wz + curPole.rz * 0.16,
+          1.45, 0.042
+        );
+      }
+      prevPole = curPole;
+    }
+
+    // Authentic 3-Tier 台9線 Highway KM Posts every 500m (台9線 57K..68.5K)
+    for (let s = 500; s < this.lengthM - 100; s += 500) {
+      this.sampleRoad(s, rf);
+      const wx = rf.x + rf.rx * 5.25;
+      const wy = rf.y + rf.ry * 5.25;
+      const wz = rf.z + rf.rz * 5.25;
+      const yaw = Math.atan2(-rf.fx, -rf.fz);
+      kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+    }
+
+    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 68.5K Finish
+    for (const gs of [160, 4000, 8500, this.lengthM - 30]) {
+      this.sampleRoad(gs, rf);
+      const yaw = Math.atan2(rf.fx, rf.fz);
+      gantries.push(rf.x, rf.y, rf.z, yaw, 1, 1, 1, 0.5);
+    }
+
+    // 98 Real OSM Buildings along Nine Bends & Toucheng foothills!
+    for (const b of (BEIYI_DATA.buildings || [])) {
+      const [bx, by, bz, bw, bh, bd, byaw, style] = b;
+      const th = this.sampleLocalHeight(bx, bz) || by;
+      const arr = style === 1 ? sheds : houses;
+      arr.push(bx, th - 0.6, bz, byaw, bw, bh, bd, rng());
+    }
+
+    // 19 Real Taipower High-Voltage Steel Towers!
+    for (const t of (BEIYI_DATA.towers || [])) {
+      const [tx, ty, tz] = t;
+      const th = this.sampleLocalHeight(tx, tz) || ty;
+      towers.push(tx, th - 1.0, tz, 0.4, 1, 1, 1, 0.5);
+    }
+
+    // Authentic Taiwan Fixed Radar Speed Cameras (固定式測速照相桿) + Upstream 警52 Warning Signs!
+    const speedCamM = makeMesh();
+    speedCamM.box(0, 1.65, 0, 0.08, 1.65, 0.08, 0.62, 0.64, 0.66, 0);        // galvanized steel pole
+    speedCamM.box(0, 0.95, 0, 0.095, 0.14, 0.095, 0.96, 0.78, 0.06, 0.35);   // yellow reflective band 1
+    speedCamM.box(0, 1.25, 0, 0.095, 0.14, 0.095, 0.05, 0.05, 0.06, 0);      // black band
+    speedCamM.box(0, 1.55, 0, 0.095, 0.14, 0.095, 0.96, 0.78, 0.06, 0.35);   // yellow reflective band 2
+    speedCamM.box(0, 3.05, 0, 0.28, 0.44, 0.22, 0.56, 0.58, 0.60, 0);        // classic gray Taiwan radar housing
+    speedCamM.box(0, 3.52, 0, 0.31, 0.05, 0.26, 0.36, 0.38, 0.40, 0);        // rain hood visor
+    speedCamM.box(0, 3.24, 0.23, 0.14, 0.10, 0.02, 0.04, 0.05, 0.07, 0);     // upper radar lens
+    speedCamM.box(0, 2.94, 0.23, 0.16, 0.11, 0.02, 0.92, 0.95, 1.00, 0.45);  // strobe flash window!
+    speedCamM.box(0, 3.58, 0.20, 0.06, 0.05, 0.05, 0.98, 0.20, 0.12, 0.85);  // red active radar LED!
+
+    const camWarnM = makeMesh();
+    camWarnM.box(0, 1.15, 0, 0.045, 1.15, 0.045, 0.58, 0.60, 0.62, 0);       // sign pole
+    camWarnM.box(0, 2.25, 0, 0.42, 0.42, 0.03, 0.98, 0.78, 0.06, 0.38);      // yellow reflective 警52 warning plate
+    camWarnM.box(0, 2.25, 0.035, 0.22, 0.14, 0.015, 0.05, 0.05, 0.06, 0);    // black camera icon body
+    camWarnM.box(0.02, 2.25, 0.045, 0.07, 0.07, 0.015, 0.95, 0.95, 0.95, 0.3); // camera lens dot
+    camWarnM.box(0, 1.66, 0, 0.36, 0.15, 0.03, 0.96, 0.96, 0.96, 0.32);      // white lower speed-limit sub-plate
+
+    const speedCamInst = [];
+    const camWarnInst = [];
+    for (const sc of this.speedCameras) {
+      this.sampleRoad(sc.s, rf);
+      const yaw = Math.atan2(-rf.fx, -rf.fz);
+      speedCamInst.push(rf.x + rf.rx * 5.25, rf.y + rf.ry * 5.25, rf.z + rf.rz * 5.25, yaw, 1, 1, 1, 0.5);
+      if (sc.s > 160) {
+        this.sampleRoad(sc.s - 140, rf);
+        const wy = Math.atan2(-rf.fx, -rf.fz);
+        camWarnInst.push(rf.x + rf.rx * 5.15, rf.y + rf.ry * 5.15, rf.z + rf.rz * 5.15, wy, 1, 1, 1, 0.5);
+      }
+    }
+
+    return [
+      uploadInstanced(chevM, chevs),
+      uploadInstanced(bollardM, bollards),
+      uploadInstanced(lampM, lamps),
+      uploadInstanced(wireM, [0, 0, 0, 0, 1, 1, 1, 0.5]),
+      uploadInstanced(mirM, mirrors),
+      uploadInstanced(kmM, kms),
+      uploadInstanced(gantryM, gantries),
+      uploadInstanced(bldHouseM, houses),
+      uploadInstanced(bldShedM, sheds),
+      uploadInstanced(towerM, towers),
+      uploadInstanced(shipeiM, shipeis),
+      uploadInstanced(reflM, refls),
+      uploadInstanced(warnSignM, warns),
+      uploadInstanced(shipeiGateM, gates),
+      uploadInstanced(speedCamM, speedCamInst),
+      uploadInstanced(camWarnM, camWarnInst),
+    ];
+  }
+
+  // ===== PROCEDURAL 512x512 RGBA 2x2 BOTANICAL FOLIAGE ATLAS (NO EXTERNAL ASSETS!) =====
+  // Q00: Taiwan Broadleaf Branch Cluster (相思樹／楠木鏤空枝葉簇)
+  // Q10: Taiwan Tree Fern Frond (台灣筆筒樹羽狀複葉)
+  // Q01: Giant Elephant Ear + Roadside Ferns + Silvergrass (姑婆芋＋腎蕨＋芒草)
+  // Q11: Weathered Mossy Subtropical Bark (暗灰褐青苔樹皮)
+  _createFoliageAtlas(gl) {
+    if (typeof document === 'undefined' || !gl.createTexture) return null;
+    const S = 512, H = 256;
+    const cvs = document.createElement('canvas');
+    cvs.width = S; cvs.height = S;
+    const ctx = cvs.getContext('2d');
+    ctx.clearRect(0, 0, S, S);
+    const rng = mulberry32(90918);
+
+    const drawLeaf = (x, y, ang, len, wid, col, veinCol) => {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.rotate(ang);
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(len * 0.48, -wid, len, 0);
+      ctx.quadraticCurveTo(len * 0.48,  wid, 0, 0);
+      ctx.fill();
+      if (veinCol) {
+        ctx.strokeStyle = veinCol;
+        ctx.lineWidth = Math.max(0.8, wid * 0.14);
+        ctx.beginPath();
+        ctx.moveTo(len * 0.08, 0);
+        ctx.lineTo(len * 0.86, 0);
+        ctx.stroke();
+      }
+      ctx.restore();
+    };
+
+    // --- Q00 [0..256, 0..256]: Subtropical Broadleaf Twig & Leaf Cluster (相思樹 / 樟樹葉簇) ---
+    ctx.save();
+    ctx.beginPath(); ctx.rect(2, 2, H - 4, H - 4); ctx.clip();
+    // Dark radiating twigs from bottom center
+    ctx.strokeStyle = '#2d231a';
+    ctx.lineCap = 'round';
+    const twigs = [
+      [128, 240, 128, 125, 68, 62],
+      [128, 240, 128, 130, 192, 68],
+      [128, 200, 96, 138, 42, 118],
+      [128, 200, 162, 135, 216, 114],
+      [128, 160, 124, 96, 132, 34],
+    ];
+    for (const [x0,y0,x1,y1,x2,y2] of twigs) {
+      ctx.lineWidth = 4.2;
+      ctx.beginPath(); ctx.moveTo(x0,y0); ctx.quadraticCurveTo(x1,y1,x2,y2); ctx.stroke();
+    }
+    // 185 layered pointed leaves (dense core -> ragged airy outer silhouette with real sky gaps!)
+    const leafPalettes = [
+      ['#152b12', '#1c3816', '#21421a'], // deep shadow interior leaves
+      ['#264d1d', '#2f5c22', '#386a27'], // mid subtropical foliage
+      ['#43782c', '#508931', '#629b39'], // sunlit upper leaf shoots
+    ];
+    for (let layer = 0; layer < 3; layer++) {
+      const count = layer === 0 ? 70 : (layer === 1 ? 75 : 50);
+      const pal = leafPalettes[layer];
+      for (let i = 0; i < count; i++) {
+        const ang = rng() * Math.PI * 2;
+        const rad = Math.pow(rng(), 0.62) * (layer === 2 ? 96 : 108);
+        const lx = 128 + Math.cos(ang) * rad * 0.96;
+        const ly = 126 + Math.sin(ang) * rad * 0.90 - layer * 7;
+        const dir = Math.atan2(ly - 165, lx - 128) + (rng() - 0.5) * 1.35;
+        const len = 18 + rng() * 20;
+        const wid = 6 + rng() * 6.5;
+        const col = pal[Math.floor(rng() * pal.length)];
+        drawLeaf(lx, ly, dir, len, wid, col, layer === 2 ? 'rgba(135,185,78,0.35)' : null);
+      }
+    }
+    ctx.restore();
+
+    // --- Q10 [256..512, 0..256]: Taiwan Tree Fern Pinnate Frond (台灣筆筒樹羽狀複葉) ---
+    ctx.save();
+    ctx.beginPath(); ctx.rect(H + 2, 2, H - 4, H - 4); ctx.clip();
+    const fx0 = H + 128;
+    // Central fern rachis stem
+    ctx.strokeStyle = '#3a4a24';
+    ctx.lineWidth = 4.5;
+    ctx.beginPath(); ctx.moveTo(fx0, 248); ctx.quadraticCurveTo(fx0 + 4, 130, fx0, 14); ctx.stroke();
+    // 22 pairs of serrated feathery pinnae tapering gracefully from base to tip
+    for (let i = 0; i < 22; i++) {
+      const t = i / 21; // 0 = base, 1 = tip
+      const py = 236 - t * 214;
+      const env = Math.sin(Math.pow(t, 0.72) * Math.PI * 0.94);
+      const pLen = 22 + env * 84;
+      const pWid = 4.2 + env * 4.0;
+      const shade = Math.round(72 + t * 52);
+      const col = `rgb(${Math.round(38 + t * 34)}, ${shade + 22}, ${Math.round(24 + t * 14)})`;
+      for (const sgn of [-1, 1]) {
+        const ang = sgn < 0 ? (Math.PI + 0.24 + t * 0.35) : (-0.24 - t * 0.35);
+        // Sub-leaflets along each pinna for true lacy fern silhouette
+        const subs = 5 + Math.round(env * 5);
+        for (let k = 0; k < subs; k++) {
+          const st = k / subs;
+          const sx = fx0 + Math.cos(ang) * (pLen * st);
+          const sy = py + Math.sin(ang) * (pLen * st);
+          drawLeaf(sx, sy, ang + (k % 2 ? 0.35 : -0.35), pLen / subs * 1.55, pWid * (1 - st * 0.45), col, null);
+        }
+      }
+    }
+    ctx.restore();
+
+    // --- Q01 [0..256, 256..512]: Giant Elephant Ear (姑婆芋) + Roadside Ferns + Subtle Miscanthus ---
+    ctx.save();
+    ctx.beginPath(); ctx.rect(2, H + 2, H - 4, H - 4); ctx.clip();
+    // Subtle slender Miscanthus grass blades rising behind
+    for (let i = 0; i < 16; i++) {
+      const gx = 45 + rng() * 166;
+      const gh = 110 + rng() * 95;
+      ctx.strokeStyle = i % 3 === 0 ? '#787250' : '#325224';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(gx, S - 10);
+      ctx.quadraticCurveTo(gx + (rng() - 0.5) * 40, S - gh * 0.55, gx + (rng() - 0.5) * 65, S - gh);
+      ctx.stroke();
+    }
+    // Lush base fern leaves
+    for (let i = 0; i < 36; i++) {
+      const bx = 36 + rng() * 184;
+      const by = H + 118 + rng() * 124;
+      const dir = -Math.PI * 0.5 + (rng() - 0.5) * 1.9;
+      drawLeaf(bx, by, dir, 28 + rng() * 34, 8 + rng() * 8, i % 2 ? '#1f4219' : '#2c5922', 'rgba(110,165,68,0.35)');
+    }
+    // 6 Iconic Giant Heart-Shaped Elephant Ear Leaves (姑婆芋大片闊葉 + 明顯葉脈!)
+    const ears = [
+      [128, H + 148, -1.55, 76, 36, '#2a5a20'],
+      [76,  H + 178, -2.05, 68, 33, '#224b1b'],
+      [182, H + 174, -1.08, 70, 34, '#326825'],
+      [52,  H + 216, -2.35, 58, 28, '#1b3e16'],
+      [204, H + 218, -0.78, 60, 29, '#28551f'],
+      [126, H + 206, -1.42, 64, 32, '#3d762b'],
+    ];
+    for (const [ex, ey, ea, el, ew, ec] of ears) {
+      drawLeaf(ex, ey, ea, el, ew, ec, 'rgba(148,196,92,0.55)');
+    }
+    ctx.restore();
+
+    // --- Q11 [256..512, 256..512]: Weathered Dark Grey-Brown Mossy Subtropical Bark (青苔斑駁樹皮) ---
+    ctx.save();
+    ctx.fillStyle = '#383028';
+    ctx.fillRect(H, H, H, H);
+    // Vertical fibrous bark streaks & deep crevices
+    for (let i = 0; i < 240; i++) {
+      const bx = H + rng() * H;
+      const by = H + rng() * H;
+      const bw = 2 + rng() * 7;
+      const bh = 25 + rng() * 85;
+      const v = rng();
+      ctx.fillStyle = v < 0.42 ? 'rgba(26,21,17,0.55)' : (v < 0.78 ? 'rgba(84,74,64,0.38)' : 'rgba(48,74,36,0.42)');
+      ctx.fillRect(bx, by, bw, bh);
+    }
+    // Subtle pale forest lichen flecks
+    for (let i = 0; i < 65; i++) {
+      ctx.fillStyle = 'rgba(135,146,120,0.22)';
+      ctx.beginPath();
+      ctx.arc(H + rng() * H, H + rng() * H, 2 + rng() * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Anti-halo mipmap dilation: fill alpha=0 pixels with deep foliage green RGB so mipmaps never create dark fringes!
+    const img = ctx.getImageData(0, 0, S, S);
+    const d = img.data;
+    for (let i = 0; i < d.length; i += 4) {
+      if (d[i + 3] < 16) {
+        d[i] = 36; d[i + 1] = 68; d[i + 2] = 28; d[i + 3] = 0;
+      }
+    }
+    ctx.putImageData(img, 0, 0);
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cvs);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+    if (aniso) gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, 4);
+    gl.bindTexture(gl.TEXTURE_2D, null);
+    return tex;
+  }
+
+  // ===== 4-SPECIES ALPHA-CUTOUT BOTANICAL FOREST BUILDER (彎曲分岔樹幹 + 球形平滑法線葉片卡 + 台灣筆筒樹 + 姑婆芋) =====
+  _buildBotanicalFoliage(gl) {
+    const makeLeafMesh = () => {
+      const pos = [], nrm = [], uvao = [], idx = [];
+      let vc = 0;
+
+      // Tapered curved cylindrical trunk/branch tube mapped to mossy bark (Q11, wind=0)
+      const branchTube = (pts, rStart, rEnd, segs = 5) => {
+        const rings = pts.length;
+        const base = vc;
+        for (let ir = 0; ir < rings; ir++) {
+          const t = ir / (rings - 1);
+          const r = rStart + (rEnd - rStart) * t;
+          const p = pts[ir];
+          const pPrev = pts[Math.max(0, ir - 1)];
+          const pNext = pts[Math.min(rings - 1, ir + 1)];
+          let tx = pNext[0] - pPrev[0], ty = pNext[1] - pPrev[1], tz = pNext[2] - pPrev[2];
+          const tl = Math.hypot(tx, ty, tz) || 1;
+          tx /= tl; ty /= tl; tz /= tl;
+          // Build perpendicular basis
+          const refX = Math.abs(ty) < 0.9 ? 0 : 1, refY = Math.abs(ty) < 0.9 ? 1 : 0, refZ = 0;
+          let bx = ty * refZ - tz * refY, by = tz * refX - tx * refZ, bz = tx * refY - ty * refX;
+          const bl = Math.hypot(bx, by, bz) || 1;
+          bx /= bl; by /= bl; bz /= bl;
+          const nx2 = ty * bz - tz * by, ny2 = tz * bx - tx * bz, nz2 = tx * by - ty * bx;
+          const ao = 0.52 + 0.38 * t;
+          for (let is = 0; is <= segs; is++) {
+            const a = (is / segs) * Math.PI * 2;
+            const ca = Math.cos(a), sa = Math.sin(a);
+            const nx = bx * ca + nx2 * sa, ny = by * ca + ny2 * sa, nz = bz * ca + nz2 * sa;
+            pos.push(p[0] + nx * r, p[1] + ny * r, p[2] + nz * r);
+            nrm.push(nx, ny, nz);
+            uvao.push(0.53 + (is / segs) * 0.44, 0.53 + t * 0.44, ao, 0.0);
+            vc++;
+          }
+        }
+        const stride = segs + 1;
+        for (let ir = 0; ir < rings - 1; ir++) {
+          for (let is = 0; is < segs; is++) {
+            const a = base + ir * stride + is;
+            const b = a + 1;
+            const c = a + stride + 1;
+            const d = a + stride;
+            idx.push(a, d, c, a, c, b);
+          }
+        }
+      };
+
+      // Cupped alpha-cutout leaf card with SPHERICAL BENT SMOOTH NORMALS & interior-to-tip AO!
+      // quad: 0 = Q00 Broadleaf, 1 = Q10 Fern Frond, 2 = Q01 Elephant Ear & Ferns
+      const QUADS = [
+        [0.01, 0.01, 0.49, 0.49],
+        [0.51, 0.01, 0.99, 0.49],
+        [0.01, 0.51, 0.49, 0.99],
+      ];
+      const leafCard = (cx, cy, cz, w, h, yaw, pitch, roll, quadIdx, sphC, windAmt, anchorBottom = false) => {
+        const [u0, v0, u1, v1] = QUADS[quadIdx];
+        const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+        const cp = Math.cos(pitch), sp = Math.sin(pitch);
+        const cr = Math.cos(roll), sr = Math.sin(roll);
+        // Lean mobile-friendly cards: 2x3 (4 tris) for arched fern fronds, 2x2 (2 tris) for crossed leaf clusters (4x faster GPU!)
+        const nxG = 2, nyG = (quadIdx === 1) ? 3 : 2;
+        const base = vc;
+        for (let iy = 0; iy < nyG; iy++) {
+          const ty = iy / (nyG - 1); // 0 = bottom, 1 = top
+          for (let ix = 0; ix < nxG; ix++) {
+            const tx = ix / (nxG - 1); // 0 = left, 1 = right
+            const lx = (tx - 0.5) * w;
+            const ly = (anchorBottom ? ty : (ty - 0.5)) * h;
+            const lz = (anchorBottom ? -ty * ty * 0.28 : 0) * h;
+            // Roll -> Pitch -> Yaw
+            const x1 = lx * cr - ly * sr, y1 = lx * sr + ly * cr, z1 = lz;
+            const y2 = y1 * cp - z1 * sp, z2 = y1 * sp + z1 * cp, x2 = x1;
+            const wx = cx + x2 * cyw + z2 * syw;
+            const wy = cy + y2;
+            const wz = cz - x2 * syw + z2 * cyw;
+            // Spherical bent normal pointing radially outward from canopy center (+ upward sky bias)
+            let snx = wx - sphC[0], sny = (wy - sphC[1]) + 1.15, snz = wz - sphC[2];
+            const sl = Math.hypot(snx, sny, snz) || 1;
+            snx /= sl; sny /= sl; snz /= sl;
+            // Interior AO: darker near canopy core & bottom, bright at sunlit outer crown
+            const distFromCore = Math.hypot(wx - sphC[0], (wy - sphC[1]) * 0.85, wz - sphC[2]);
+            const ao = Math.max(0.28, Math.min(1.0, 0.34 + distFromCore * 0.16 + (wy - sphC[1]) * 0.08 + ty * 0.14));
+            const wgt = windAmt * (anchorBottom ? (0.15 + 0.85 * ty) : (0.55 + 0.45 * ty));
+            pos.push(wx, wy, wz);
+            nrm.push(snx, sny, snz);
+            uvao.push(u0 + tx * (u1 - u0), v1 + ty * (v0 - v1), ao, wgt);
+            vc++;
+          }
+        }
+        for (let iy = 0; iy < nyG - 1; iy++) {
+          for (let ix = 0; ix < nxG - 1; ix++) {
+            const a = base + iy * nxG + ix;
+            const b = a + 1;
+            const c = a + nxG + 1;
+            const d = a + nxG;
+            idx.push(a, d, c, a, c, b);
+          }
+        }
+      };
+
+      return { branchTube, leafCard, pos, nrm, uvao, idx };
+    };
+
+    const uploadLeafBatch = (mesh, instances) => {
+      const count = instances.length / 8;
+      const vao = gl.createVertexArray();
+      gl.bindVertexArray(vao);
+      const bind = (loc, arr, size) => {
+        const buf = gl.createBuffer();
+        gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+        gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(arr), gl.STATIC_DRAW);
+        gl.enableVertexAttribArray(loc);
+        gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+      };
+      bind(0, mesh.pos, 3);
+      bind(1, mesh.nrm, 3);
+      bind(2, mesh.uvao, 4);
+      const ib = gl.createBuffer();
+      gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+      gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(mesh.idx), gl.STATIC_DRAW);
+      const instBuf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, instBuf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(instances), gl.STATIC_DRAW);
+      gl.enableVertexAttribArray(3);
+      gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 0);
+      gl.vertexAttribDivisor(3, 1);
+      gl.enableVertexAttribArray(4);
+      gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16);
+      gl.vertexAttribDivisor(4, 1);
+      gl.bindVertexArray(null);
+      return { vao, idxCount: mesh.idx.length, instCount: count };
+    };
+
+    const mrng = mulberry32(7731);
+
+    // 1) SPECIES A: Curved Branching Taiwan Acacia / Camphor Tree (彎曲分岔相思樹／樟樹，樹冠飽滿包覆枝幹)
+    const acaciaM = makeLeafMesh();
+    acaciaM.branchTube([[0,0,0], [0.12,1.3,0.06], [0.22,2.7,-0.08], [0.10,4.2,-0.12]], 0.30, 0.12, 5);
+    acaciaM.branchTube([[0.18,2.9,-0.06], [1.05,4.1,0.55], [1.90,5.2,1.00]], 0.12, 0.04, 4);
+    acaciaM.branchTube([[0.16,3.1,-0.08], [-0.90,4.3,-0.65], [-1.75,5.4,-1.05]], 0.11, 0.04, 4);
+    acaciaM.branchTube([[0.10,3.8,-0.10], [-0.15,5.0,0.75], [-0.30,6.1,1.35]], 0.10, 0.04, 4);
+    const acSph = [0.0, 5.6, 0.0];
+    const acCenters = [
+      [0.0, 5.5, 0.0, 4.8], [1.7, 4.9, 0.9, 4.2], [-1.6, 5.0, -0.9, 4.3],
+      [-0.3, 5.8, 1.4, 3.9], [1.2, 6.4, -1.0, 3.9], [-1.3, 6.3, 0.9, 3.9],
+      [0.2, 7.5, -0.1, 4.0], [2.1, 5.6, -0.4, 3.6], [-2.0, 5.5, 0.3, 3.6],
+      [0.4, 4.3, 0.5, 3.6], [-0.7, 4.4, -0.4, 3.5],
+    ];
+    for (const [cx, cy, cz, sz] of acCenters) {
+      const y0 = mrng() * Math.PI * 2;
+      acaciaM.leafCard(cx, cy, cz, sz, sz * 0.92, y0, (mrng() - 0.5) * 0.55, (mrng() - 0.5) * 0.35, 0, acSph, 0.72);
+      acaciaM.leafCard(cx, cy, cz, sz, sz * 0.92, y0 + Math.PI * 0.52, (mrng() - 0.5) * 0.55, (mrng() - 0.5) * 0.35, 0, acSph, 0.72);
+    }
+
+    // 2) SPECIES B: Overhanging Roadside Canopy Tree (傾伸車道上方的高大闊葉樹 — 濃密枝葉自然包覆樹岔!)
+    const canopyM = makeLeafMesh();
+    canopyM.branchTube([[0,0,0], [-0.08,1.5,0.14], [-0.04,3.2,0.34], [0.05,4.9,0.68]], 0.32, 0.13, 5);
+    canopyM.branchTube([[0.02,4.1,0.50], [0.18,5.4,1.55], [0.32,6.6,2.65]], 0.14, 0.04, 4);
+    canopyM.branchTube([[-0.04,4.0,0.45], [-1.25,5.3,0.95], [-2.05,6.4,1.45]], 0.11, 0.04, 4);
+    canopyM.branchTube([[0.04,4.3,0.48], [1.30,5.5,0.18], [2.05,6.5,-0.45]], 0.11, 0.04, 4);
+    const caSph = [0.0, 6.8, 1.0];
+    const caCenters = [
+      [0.0, 6.4, 0.5, 4.8], [0.3, 7.2, 2.4, 4.5], [-1.8, 6.1, 1.2, 4.2],
+      [1.8, 6.2, 0.1, 4.2], [-0.4, 8.1, 1.6, 4.2], [1.1, 7.7, 2.1, 3.9],
+      [-1.2, 7.6, 2.2, 3.8], [0.1, 8.8, 0.3, 3.9], [1.6, 6.8, 1.6, 3.7],
+      [-1.5, 7.0, -0.4, 3.8], [0.0, 5.2, 0.9, 3.9], [-1.0, 5.0, 0.2, 3.6], [1.0, 5.1, -0.2, 3.6],
+    ];
+    for (const [cx, cy, cz, sz] of caCenters) {
+      const y0 = mrng() * Math.PI * 2;
+      canopyM.leafCard(cx, cy, cz, sz, sz * 0.90, y0, (mrng() - 0.5) * 0.50, (mrng() - 0.5) * 0.35, 0, caSph, 0.88);
+      canopyM.leafCard(cx, cy, cz, sz, sz * 0.90, y0 + Math.PI * 0.48, (mrng() - 0.5) * 0.50, (mrng() - 0.5) * 0.35, 0, caSph, 0.88);
+    }
+
+    // 3) SPECIES C: Iconic Taiwan Tree Fern (台灣筆筒樹／蛇木 — 細長黑褐樹幹 + 放射狀羽狀複葉傘冠!)
+    const fernTreeM = makeLeafMesh();
+    fernTreeM.branchTube([[0,0,0], [0.06,1.5,0.04], [0.12,3.1,-0.05], [0.08,4.6,-0.02]], 0.16, 0.10, 5);
+    const fnSph = [0.08, 4.4, -0.02];
+    const nFronds = 10;
+    for (let i = 0; i < nFronds; i++) {
+      const fyaw = (i / nFronds) * Math.PI * 2 + (mrng() - 0.5) * 0.25;
+      const droop = 0.72 + (i % 2) * 0.34 + mrng() * 0.18; // graceful arching umbrella fronds
+      const flen = 2.4 + mrng() * 0.65;
+      const fwid = 1.15 + mrng() * 0.25;
+      fernTreeM.leafCard(0.08, 4.55, -0.02, fwid, flen, fyaw, droop, 0, 1, fnSph, 1.0, true);
+    }
+
+    // 4) SPECIES D: Roadside Giant Elephant Ear + Ferns + Silvergrass (compact radius so leaves NEVER clip onto asphalt!)
+    const undergrowthM = makeLeafMesh();
+    const ugSph = [0.0, 0.78, 0.0];
+    for (let i = 0; i < 6; i++) {
+      const uyaw = (i / 6) * Math.PI * 2 + mrng() * 0.4;
+      const ox = Math.cos(uyaw) * 0.22, oz = Math.sin(uyaw) * 0.22;
+      undergrowthM.leafCard(ox, 0.0, oz, 1.55 + mrng() * 0.42, 1.45 + mrng() * 0.38, uyaw, 0.12 + mrng() * 0.20, (mrng() - 0.5) * 0.18, 2, ugSph, 0.55, true);
+    }
+
+    // Spatial road clearance hash (strictly keeps all trunks off asphalt and lower treetops below upper decks!)
+    const CELL = 24;
+    const roadGrid = new Map();
+    for (let i = 0; i < this.n; i++) {
+      const key = `${Math.floor(this.rx[i] / CELL)},${Math.floor(this.rz[i] / CELL)}`;
+      let arr = roadGrid.get(key);
+      if (!arr) { arr = []; roadGrid.set(key, arr); }
+      arr.push(i);
+    }
+    const isClearOfRoad = (wx, wy, wz, minDist) => {
+      const bx = Math.floor(wx / CELL), bz = Math.floor(wz / CELL);
+      const md2 = minDist * minDist;
+      for (let dx = -1; dx <= 1; dx++) {
+        for (let dz = -1; dz <= 1; dz++) {
+          const arr = roadGrid.get(`${bx + dx},${bz + dz}`);
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const ri = arr[k];
+            const ddx = wx - this.rx[ri], ddz = wz - this.rz[ri];
+            if (ddx * ddx + ddz * ddz < md2 && wy > this.ry[ri] - 18.0 && wy < this.ry[ri] + 7.0) return false;
+          }
+        }
+      }
+      return true;
+    };
+
+    const rng = mulberry32(202609);
+    const acacias = [], canopies = [], fernTrees = [], undergrowths = [];
+    const rf = {};
+
+    // ===== DENSE 3-ROW MULTI-SPECIES BEIYI SUBTROPICAL FOREST (環繞車道但嚴格保持在擋土牆與護欄外側!) =====
+    for (let s = 48; s < this.lengthM - 16; s += 6.2) {
+      this.sampleRoad(s, rf);
+      const stIdx = Math.min(this.n - 1, Math.round(s / this.ds));
+      for (const side of [-1, 1]) {
+        const isMtn = (side < 0 ? this.mtnLeft[stIdx] : this.mtnRight[stIdx]) === 1;
+        const dirX = rf.rx * side;
+        // Selective scenic lookout windows (~20% of east valley cliffside, incl. 62K 跑馬全景) for Lanyang & Guishan vistas
+        const isScenicWindow = !isMtn && dirX > 0.35 && (
+          (s > 5350 && s < 5720) || (s > 180 && s < 320) || Math.sin(s * 0.0115) > 0.58
+        );
+
+        // --- ROW 1: Grounded Roadside Elephant-Ear/Fern Undergrowth + Organic Multi-Species Tree Line ---
+        if (isMtn) {
+          // Strict wall-outside clearance: minDist 6.85m - max bush radius ~1.50m = 5.35m (strictly outside ±4.9m wall!)
+          const bDist = 6.95 + rng() * 2.1;
+          const bx = rf.x + rf.rx * side * bDist;
+          const bz = rf.z + rf.rz * side * bDist;
+          const bth = this.sampleLocalHeight(bx, bz);
+          const by = Math.max(rf.y + 0.55, bth - 0.35);
+          if (bth > 10 && isClearOfRoad(bx, by, bz, 6.85)) {
+            const bsc = 0.85 + rng() * 0.38;
+            undergrowths.push(bx, by, bz, rng() * Math.PI * 2, bsc, bsc * (0.85 + rng() * 0.35), bsc, rng());
+          }
+          // Iconic Taiwan Tree Ferns (筆筒樹) nestled along damp mountain slopes (~32% chance!)
+          if (rng() < 0.32) {
+            const fDist = 7.9 + rng() * 3.6;
+            const fx = rf.x + rf.rx * side * fDist;
+            const fz = rf.z + rf.rz * side * fDist;
+            const fth = this.sampleLocalHeight(fx, fz);
+            const fy = Math.max(rf.y + 0.0, fth - 0.5);
+            if (fth > 10 && isClearOfRoad(fx, fy, fz, 7.6)) {
+              const fsc = 0.85 + rng() * 0.55;
+              fernTrees.push(fx, fy, fz, rng() * Math.PI * 2, fsc, fsc * (0.88 + rng() * 0.35), fsc, rng());
+            }
+          }
+          // Mix Acacia (random 360° yaw) + Overhanging Canopy (varied yaw & height) so silhouettes NEVER repeat!
+          if (rng() < 0.88) {
+            const cDist = 8.4 + rng() * 3.4;
+            const cx = rf.x + rf.rx * side * cDist;
+            const cz = rf.z + rf.rz * side * cDist;
+            const cth = this.sampleLocalHeight(cx, cz);
+            const cy = Math.max(rf.y - 0.6, cth - 0.9);
+            if (cth > 10 && isClearOfRoad(cx, cy, cz, 8.0)) {
+              const sc = 0.82 + rng() * 0.65;
+              if (rng() < 0.52) {
+                const inwardYaw = Math.atan2(-rf.rx * side, -rf.rz * side) + (rng() - 0.5) * 1.15;
+                canopies.push(cx, cy, cz, inwardYaw, sc, sc * (0.86 + rng() * 0.38), sc, rng());
+              } else {
+                acacias.push(cx, cy, cz, rng() * Math.PI * 2, sc * 1.05, sc * (0.90 + rng() * 0.40), sc * 1.05, rng());
+              }
+            }
+          }
+        } else if (!isScenicWindow) {
+          // Grounded lush undergrowth tucked strictly BEHIND valley steel guardrail (zero leaves poking through!)
+          const ubDist = 7.45 + rng() * 2.1;
+          const ubx = rf.x + rf.rx * side * ubDist;
+          const ubz = rf.z + rf.rz * side * ubDist;
+          const ubth = this.sampleLocalHeight(ubx, ubz);
+          if (ubth > 8 && Math.abs(rf.y - ubth) < 2.6 && isClearOfRoad(ubx, ubth, ubz, 7.15)) {
+            const bsc = 0.78 + rng() * 0.36;
+            undergrowths.push(ubx, ubth - 0.25, ubz, rng() * Math.PI * 2, bsc, bsc * 0.92, bsc, rng());
+          }
+          // Valley/cliff side: grounded varied trees & tree ferns rising UP from lower slope strictly outside guardrail!
+          const vDist = 8.9 + rng() * 4.4;
+          const vx = rf.x + rf.rx * side * vDist;
+          const vz = rf.z + rf.rz * side * vDist;
+          const vth = this.sampleLocalHeight(vx, vz);
+          const drop = rf.y - vth;
+          if (vth > 8 && drop < 12.0 && isClearOfRoad(vx, vth, vz, 8.3)) {
+            const hMul = Math.min(2.15, 0.92 + Math.max(0, drop) * 0.11 + rng() * 0.34);
+            const wMul = 0.85 + rng() * 0.58;
+            const pick = rng();
+            if (pick < 0.18 && drop < 3.5) {
+              fernTrees.push(vx, vth - 0.5, vz, rng() * Math.PI * 2, wMul, hMul * 0.95, wMul, rng());
+            } else if (pick < 0.62) {
+              const inwardYaw = Math.atan2(-rf.rx * side, -rf.rz * side) + (rng() - 0.5) * 1.35;
+              canopies.push(vx, vth - 0.9, vz, inwardYaw, wMul, hMul, wMul, rng());
+            } else {
+              acacias.push(vx, vth - 1.0, vz, rng() * Math.PI * 2, wMul * 1.08, hMul * 1.05, wMul * 1.08, rng());
+            }
+          }
+        }
+
+        // --- ROW 2: Mid-Slope Continuous Broadleaf Jungle Wall ---
+        if (!isScenicWindow && rng() < 0.90) {
+          const d2 = 13.0 + rng() * 14.5;
+          const wx = rf.x + rf.rx * side * d2;
+          const wz = rf.z + rf.rz * side * d2;
+          const th = this.sampleLocalHeight(wx, wz);
+          if (th > 12 && isClearOfRoad(wx, th, wz, 9.2)) {
+            const sc = 1.08 + rng() * 0.82;
+            acacias.push(wx, th - 1.1, wz, rng() * Math.PI * 2, sc, sc * (0.90 + rng() * 0.38), sc, rng());
+          }
+        }
+
+        // --- ROW 3: Deep Mountain Ridge Forest Carpet ---
+        if ((isMtn || !isScenicWindow) && rng() < 0.58) {
+          const d3 = 27.5 + rng() * 36.0;
+          const wx = rf.x + rf.rx * side * d3;
+          const wz = rf.z + rf.rz * side * d3;
+          const th = this.sampleLocalHeight(wx, wz);
+          if (th > 22 && isClearOfRoad(wx, th, wz, 11.5)) {
+            const sc = 1.55 + rng() * 1.15;
+            acacias.push(wx, th - 1.6, wz, rng() * Math.PI * 2, sc, sc * (0.88 + rng() * 0.34), sc, rng());
+          }
+        }
+      }
+    }
+
+    return [
+      uploadLeafBatch(acaciaM, acacias),
+      uploadLeafBatch(canopyM, canopies),
+      uploadLeafBatch(fernTreeM, fernTrees),
+      uploadLeafBatch(undergrowthM, undergrowths),
+    ];
+  }
+}

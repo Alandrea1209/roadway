@@ -1,0 +1,1041 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>台9線 北宜公路 · 石牌縣界 → 九彎十八拐 (1:1 Pure WebGL 2)</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><rect width='64' height='64' rx='14' fill='%230a6c3c'/><text x='32' y='44' font-size='32' font-weight='900' text-anchor='middle' fill='white' font-family='sans-serif'>9</text></svg>">
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; touch-action: none; }
+  html, body {
+    position: fixed; inset: 0; width: 100%; height: 100%; overflow: hidden; overscroll-behavior: none; touch-action: none;
+    background: #070a12; font-family: system-ui, -apple-system, "PingFang TC", "Microsoft JhengHei", sans-serif; color: #f8fafc;
+  }
+  button { touch-action: manipulation; }
+  #app-stage {
+    position: fixed; top: 0; left: 0; width: 100%; height: 100%; overflow: hidden; touch-action: none;
+  }
+  #gl-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; }
+
+  /* ===== CARX / REAL RACING STYLE MINIMALIST TOP BAR ===== */
+  #topbar {
+    position: absolute; top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+    display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    pointer-events: none; z-index: 25;
+  }
+  .route-pill {
+    background: rgba(8, 12, 20, 0.58); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 12px;
+    padding: 4px 10px 4px 5px; display: flex; align-items: center; gap: 7px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.28); max-width: calc(100% - 190px); min-width: 0; overflow: hidden;
+  }
+  .tw-shield {
+    background: linear-gradient(180deg, #0d8249, #085c33); border: 1.5px solid rgba(255,255,255,0.9); border-radius: 7px;
+    padding: 2px 6px; font-weight: 900; font-size: 11px; letter-spacing: 0.02em; color: #fff; white-space: nowrap; flex-shrink: 0;
+  }
+  .route-text { display: flex; flex-direction: column; min-width: 0; overflow: hidden; }
+  #hud-zone { font-size: 11px; font-weight: 700; color: #f8fafc; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #hud-sub { font-size: 10px; color: rgba(226,232,240,0.72); font-variant-numeric: tabular-nums; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* Unified Sleek Frosted Top-Right Action Capsule */
+  .icon-bar {
+    pointer-events: auto; display: flex; align-items: center; gap: 2px; flex-shrink: 0;
+    background: rgba(8, 12, 20, 0.62); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.16); border-radius: 999px; padding: 3px;
+    box-shadow: 0 4px 18px rgba(0,0,0,0.32);
+  }
+  .icon-btn {
+    width: 34px; height: 34px; border-radius: 50%; touch-action: manipulation;
+    background: transparent; border: none; color: rgba(248,250,252,0.88);
+    display: flex; align-items: center; justify-content: center;
+    cursor: pointer; transition: transform 0.12s, background 0.15s, color 0.15s;
+  }
+  .icon-btn svg { pointer-events: none; display: block; }
+  .icon-btn:active { transform: scale(0.90); }
+  .icon-btn.active { color: #facc15; background: rgba(250, 204, 21, 0.18); }
+
+  /* Frameless Transparent Floating GPS Track Outline (No Ugly Grey Box!) */
+  #minimap-wrap {
+    position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 48px); left: max(12px, env(safe-area-inset-left));
+    pointer-events: none; z-index: 9; transition: opacity 0.2s;
+    filter: drop-shadow(0 2px 6px rgba(0,0,0,0.75));
+  }
+  #minimap-wrap.hidden { opacity: 0; }
+  #minimap { display: block; width: 118px; height: 118px; background: transparent; }
+
+  /* Subtle Compact AI-Cruise Chip */
+  #auto-pill {
+    position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 48px); right: max(12px, env(safe-area-inset-right));
+    background: rgba(8, 12, 20, 0.72); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1px solid rgba(250, 204, 21, 0.65); color: #fde68a;
+    padding: 4px 10px; border-radius: 999px; font-size: 10px; font-weight: 700; letter-spacing: 0.03em;
+    pointer-events: auto; cursor: pointer; z-index: 15; transition: opacity 0.22s;
+  }
+  #auto-pill.hidden { opacity: 0; pointer-events: none; }
+
+  /* Floating Curve & Drift Callouts */
+  #callouts {
+    position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 78px); left: 50%; transform: translateX(-50%);
+    display: flex; flex-direction: column; align-items: center; gap: 5px;
+    pointer-events: none; z-index: 11; max-width: 72%;
+  }
+  #hud-warn {
+    background: linear-gradient(135deg, rgba(250, 204, 21, 0.94), rgba(234, 88, 12, 0.94));
+    color: #090d16; font-style: italic; font-weight: 900; font-size: clamp(11px, 2.8vw, 14px);
+    padding: 3px 13px; border-radius: 999px; border: 1.5px solid #fef9c3;
+    box-shadow: 0 4px 16px rgba(234, 88, 12, 0.42); white-space: nowrap;
+    opacity: 0; transform: translateY(-6px); transition: opacity 0.16s, transform 0.16s;
+  }
+  #hud-warn.show { opacity: 1; transform: translateY(0); }
+  #hud-drift {
+    background: rgba(8, 12, 20, 0.78); color: #38bdf8; font-style: italic; font-weight: 900;
+    font-size: clamp(11px, 2.6vw, 13px); padding: 3px 12px; border-radius: 999px;
+    border: 1px solid rgba(56, 189, 248, 0.6); font-variant-numeric: tabular-nums; white-space: nowrap;
+    opacity: 0; transition: opacity 0.2s;
+  }
+  #hud-drift.show { opacity: 1; }
+
+  /* ===== JDM DIGITAL SPORTS TACHOMETER & SPEEDOMETER CLUSTER ===== */
+  #telemetry {
+    position: absolute; right: max(16px, env(safe-area-inset-right)); bottom: max(16px, env(safe-area-inset-bottom));
+    pointer-events: none; z-index: 10; font-variant-numeric: tabular-nums;
+    filter: drop-shadow(0 6px 18px rgba(0,0,0,0.48));
+  }
+  .speed-card {
+    position: relative; background: linear-gradient(180deg, rgba(12, 18, 30, 0.72), rgba(7, 10, 18, 0.84));
+    backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    border: 1px solid rgba(255,255,255,0.14); border-radius: 14px;
+    padding: 7px 14px 11px 14px; display: flex; align-items: center; gap: 10px; overflow: hidden;
+  }
+  .speed-num {
+    font-style: italic; font-weight: 900; font-size: clamp(28px, 4vw, 42px); line-height: 0.95;
+    letter-spacing: -0.04em; color: #fff; min-width: 1.8em; text-align: right;
+  }
+  .speed-meta { display: flex; flex-direction: column; align-items: flex-start; gap: 1px; }
+  .speed-unit { font-size: 9px; font-weight: 800; letter-spacing: 0.10em; color: rgba(226,232,240,0.62); }
+  #hud-boost { font-size: 9px; font-weight: 800; color: #38bdf8; letter-spacing: 0.04em; }
+  #hud-gear {
+    background: linear-gradient(180deg, #fde047, #eab308); color: #090d16; font-style: italic; font-weight: 900;
+    font-size: clamp(16px, 2.3vw, 22px); min-width: 28px; height: 30px;
+    display: flex; align-items: center; justify-content: center; border-radius: 7px;
+  }
+  .rpm-bar-bg { position: absolute; left: 0; right: 0; bottom: 0; height: 4px; background: rgba(255,255,255,0.12); }
+  #hud-rpm-bar { height: 100%; width: 15%; background: linear-gradient(90deg, #38bdf8, #facc15); transition: width 0.04s linear; }
+
+  /* Desktop bottom-left subtle key legend */
+  #desk-hint {
+    position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(14px, env(safe-area-inset-bottom));
+    background: rgba(8, 12, 20, 0.56); backdrop-filter: blur(8px); border: 1px solid rgba(255,255,255,0.1);
+    padding: 5px 11px; border-radius: 10px; font-size: 11px; color: rgba(241,245,249,0.75);
+    pointer-events: none; z-index: 9;
+  }
+  #desk-hint b { color: #fde68a; }
+
+  /* ===== AAA MOBILE RACING TOUCH CONTROLS (3 MODES + METALLIC DRILLED PEDALS) ===== */
+  #touch-ui { display: none; position: absolute; inset: 0; pointer-events: none; touch-action: none; z-index: 12; }
+
+  /* Left Steering Deck (switches cleanly between Joystick / Split Arrows / JDM Wheel) */
+  #left-ctrl {
+    position: absolute; left: max(14px, env(safe-area-inset-left)); bottom: max(18px, env(safe-area-inset-bottom));
+    pointer-events: auto; touch-action: none;
+    display: flex; flex-direction: column; align-items: center; gap: 6px;
+  }
+  .ctrl-mode { display: none; touch-action: none; }
+  #left-ctrl[data-mode="joy"] .mode-joy { display: flex; }
+  #left-ctrl[data-mode="arrows"] .mode-arrows { display: flex; }
+  #left-ctrl[data-mode="wheel"] .mode-wheel { display: flex; }
+
+  /* Mode 1: Dual-Axis Virtual Racing Thumbstick (Push UP+L/R for 1-finger Gas+Steer OR pure L/R with right pedal!) */
+  #joy-pad {
+    position: relative; width: 132px; height: 132px; border-radius: 50%; touch-action: none;
+    background: radial-gradient(circle at 50% 50%, rgba(15, 23, 42, 0.25), rgba(8, 12, 22, 0.58));
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1.5px solid rgba(255,255,255,0.22);
+    box-shadow: inset 0 0 24px rgba(56, 189, 248, 0.08), 0 8px 24px rgba(0,0,0,0.38);
+    align-items: center; justify-content: center;
+  }
+  #joy-pad.active { border-color: rgba(56, 189, 248, 0.72); box-shadow: inset 0 0 28px rgba(56, 189, 248, 0.20), 0 8px 24px rgba(0,0,0,0.45); }
+  .joy-ring {
+    position: absolute; inset: 14px; border-radius: 50%; border: 1px dashed rgba(255,255,255,0.16); pointer-events: none;
+  }
+  .joy-hint {
+    position: absolute; font-size: 9px; font-weight: 800; letter-spacing: 0.06em; color: rgba(255,255,255,0.38); pointer-events: none;
+  }
+  .joy-hint.up { top: 8px; left: 50%; transform: translateX(-50%); color: rgba(52, 211, 153, 0.65); }
+  .joy-hint.dn { bottom: 8px; left: 50%; transform: translateX(-50%); color: rgba(248, 113, 113, 0.55); }
+  .joy-hint.lt { left: 9px; top: 50%; transform: translateY(-50%); }
+  .joy-hint.rt { right: 9px; top: 50%; transform: translateY(-50%); }
+  #joy-knob {
+    width: 52px; height: 52px; border-radius: 50%; pointer-events: none;
+    background: radial-gradient(circle at 35% 30%, rgba(255,255,255,0.92), rgba(148, 163, 184, 0.55) 55%, rgba(30, 41, 59, 0.85));
+    border: 2px solid rgba(255,255,255,0.65);
+    box-shadow: 0 4px 14px rgba(0,0,0,0.55), 0 0 12px rgba(56, 189, 248, 0.25);
+    transform: translate(0px, 0px); transition: box-shadow 0.1s;
+  }
+  #joy-pad.active #joy-knob {
+    border-color: #38bdf8;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.55), 0 0 18px rgba(56, 189, 248, 0.65);
+  }
+
+  /* Mode 2: Sleek Split Frosted-Glass Directional Arrows (Zero slider ambiguity!) */
+  .mode-arrows { gap: 14px; align-items: center; }
+  .arrow-pad {
+    width: 72px; height: 70px; border-radius: 18px; touch-action: none;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.44), rgba(8, 12, 22, 0.66));
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(255,255,255,0.24); color: rgba(255,255,255,0.92);
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 8px 22px rgba(0,0,0,0.34); transition: transform 0.08s, border-color 0.08s, background 0.08s;
+  }
+  .arrow-pad svg { pointer-events: none; }
+  .arrow-pad.pressed {
+    background: rgba(56, 189, 248, 0.30); border-color: #38bdf8; color: #fff; transform: scale(0.94);
+    box-shadow: 0 0 20px rgba(56, 189, 248, 0.45);
+  }
+
+  /* Mode 3: Rotatable 3-Spoke JDM Racing Steering Wheel */
+  #wheel-pad {
+    width: 138px; height: 138px; border-radius: 50%; touch-action: none;
+    align-items: center; justify-content: center;
+    filter: drop-shadow(0 6px 18px rgba(0,0,0,0.55));
+  }
+  #wheel-svg { width: 132px; height: 132px; pointer-events: none; will-change: transform; }
+
+  /* Right Sculpted Drilled-Aluminum Racing Pedals (CarX / Real Racing Style) */
+  #right-ctrl {
+    position: absolute; right: max(14px, env(safe-area-inset-right)); bottom: max(18px, env(safe-area-inset-bottom));
+    pointer-events: auto; touch-action: none;
+    display: flex; align-items: flex-end; gap: 12px;
+  }
+  .pedal-stack { display: flex; flex-direction: column; align-items: center; gap: 9px; touch-action: none; }
+
+  /* Compact 1-tap Smart Auto-Gas chip cleanly above Accelerator */
+  #btn-smartgas {
+    pointer-events: auto; touch-action: manipulation; cursor: pointer;
+    background: rgba(8, 12, 20, 0.62); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    border: 1px solid rgba(255,255,255,0.22); border-radius: 999px;
+    padding: 4px 10px; font-size: 10px; font-weight: 800; letter-spacing: 0.05em; color: rgba(226,232,240,0.8);
+    transition: background 0.14s, border-color 0.14s, color 0.14s;
+  }
+  #btn-smartgas.active {
+    background: rgba(16, 185, 129, 0.32); border-color: #34d399; color: #a7f3d0;
+    box-shadow: 0 0 14px rgba(16, 185, 129, 0.35);
+  }
+
+  /* Drilled Aluminum Automotive Pedals */
+  .metal-pedal {
+    position: relative; border-radius: 14px; touch-action: none;
+    background: linear-gradient(180deg, rgba(255,255,255,0.14), rgba(15, 23, 42, 0.56) 45%, rgba(8, 12, 20, 0.72));
+    backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(255,255,255,0.28);
+    box-shadow: inset 0 1px 0 rgba(255,255,255,0.22), 0 8px 24px rgba(0,0,0,0.42);
+    display: flex; flex-direction: column; align-items: center; justify-content: space-between;
+    padding: 9px 6px; color: rgba(248,250,252,0.92);
+    transition: transform 0.08s, border-color 0.08s, box-shadow 0.08s, background 0.08s;
+  }
+  .metal-pedal svg { pointer-events: none; opacity: 0.78; }
+  .metal-pedal span { font-size: 10px; font-weight: 900; letter-spacing: 0.08em; pointer-events: none; }
+
+  #t-gas { width: 68px; height: 118px; }
+  #t-gas.pressed, #t-gas.auto-on {
+    border-color: #34d399;
+    background: linear-gradient(180deg, rgba(52, 211, 153, 0.32), rgba(16, 185, 129, 0.45));
+    box-shadow: inset 0 1px 0 rgba(167,243,208,0.45), 0 0 22px rgba(16, 185, 129, 0.45);
+  }
+  #t-gas.pressed { transform: scale(0.95) translateY(2px); }
+
+  #t-brake { width: 68px; height: 72px; }
+  #t-brake.pressed {
+    border-color: #f87171;
+    background: linear-gradient(180deg, rgba(248, 113, 113, 0.34), rgba(220, 38, 38, 0.52));
+    box-shadow: inset 0 1px 0 rgba(254,202,202,0.45), 0 0 22px rgba(239, 68, 68, 0.48);
+    transform: scale(0.95) translateY(2px);
+  }
+
+  #t-drift {
+    width: 68px; height: 38px; border-radius: 999px; touch-action: none;
+    background: rgba(15, 23, 42, 0.56); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    border: 1.5px solid rgba(251, 191, 36, 0.52); color: #fde68a;
+    font-size: 11px; font-weight: 900; letter-spacing: 0.08em;
+    display: flex; align-items: center; justify-content: center; gap: 4px;
+    box-shadow: 0 6px 18px rgba(0,0,0,0.36); transition: transform 0.08s, background 0.08s;
+  }
+  #t-drift.pressed {
+    background: rgba(245, 158, 11, 0.85); border-color: #fef08a; color: #090d16; transform: scale(0.94);
+    box-shadow: 0 0 18px rgba(245, 158, 11, 0.65);
+  }
+
+  /* ===== RAIN OVERLAY, SPEED CAMERA STROBE FLASH & FIRST-PERSON COCKPIT ===== */
+  #rain-canvas { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 6; display: none; }
+  #flash-fx {
+    position: absolute; inset: 0; pointer-events: none; z-index: 50;
+    background: #fff; opacity: 0; transition: opacity 0.05s linear;
+  }
+  #cockpit-ui {
+    display: none; position: absolute; inset: 0; pointer-events: none; z-index: 7; overflow: hidden;
+  }
+  #cockpit-ui.show { display: block; }
+  /* Hide redundant floating speed pill in First-Person Cockpit — every cockpit has its own live working cluster! */
+  body.fp-cockpit-on #telemetry { display: none !important; }
+  /* Shift top curve/radar banner cleanly below the windshield rearview mirror on cars/SUV/trucks */
+  body.fp-car-mirror #callouts,
+  body.fp-car-mirror #app-stage.landscape-ui #callouts { top: 42px; }
+  .fp-sunvisor {
+    position: absolute; top: 0; left: 0; right: 0; height: 9%;
+    background: linear-gradient(180deg, rgba(6,9,16,0.92), rgba(15,23,42,0.58) 78%, rgba(15,23,42,0));
+    border-bottom: 1px solid rgba(255,255,255,0.08);
+  }
+  .fp-mirror-top {
+    position: absolute; top: 2px; left: 50%; transform: translateX(-50%); height: 34px;
+    display: flex; flex-direction: column; align-items: center; opacity: 0.96; z-index: 8;
+  }
+  .fp-mirror-stalk { width: 8px; height: 6px; background: #0f172a; }
+  .fp-mirror-glass {
+    width: 100%; height: 26px; border-radius: 7px; overflow: hidden;
+    border: 2.5px solid #334155; box-shadow: 0 5px 14px rgba(0,0,0,0.7);
+    display: flex; flex-direction: column;
+  }
+  .fp-mirror-sky { flex: 1; background: linear-gradient(180deg, #1e3a5f, #64748b); }
+  .fp-mirror-road { flex: 1; background: linear-gradient(180deg, #334155, #0f172a); border-top: 1px solid rgba(250,204,21,0.45); }
+  /* Heavy 6x4 Truck Giant Vertical West-Coast Side Mirrors */
+  .fp-truck-mirror-l, .fp-truck-mirror-r {
+    position: absolute; top: 24%; width: 24px; height: 96px; border-radius: 6px;
+    background: #0f172a; border: 2px solid #64748b; padding: 3px; box-shadow: 0 6px 16px rgba(0,0,0,0.7);
+  }
+  .fp-truck-mirror-l { left: 4px; }
+  .fp-truck-mirror-r { right: 4px; }
+  .fp-tm-glass { width: 100%; height: 100%; border-radius: 3px; background: linear-gradient(180deg, #334155 0%, #64748b 45%, #1e293b 48%, #0f172a 100%); }
+  /* Motorcycle & Scooter Twin Side Mirrors (positioned cleanly at eye level above mobile controls!) */
+  .fp-bike-mirror-l, .fp-bike-mirror-r, .fp-scoot-mirror-l, .fp-scoot-mirror-r {
+    position: absolute; width: 62px; height: 28px; border-radius: 12px 12px 8px 8px;
+    background: #0f172a; border: 2px solid #64748b; padding: 3px; box-shadow: 0 5px 14px rgba(0,0,0,0.68);
+  }
+  .fp-bike-mirror-l { left: 14%; top: 32%; transform: rotate(-9deg); }
+  .fp-bike-mirror-r { right: 14%; top: 32%; transform: rotate(9deg); }
+  .fp-scoot-mirror-l { left: 16%; top: 30%; width: 48px; height: 32px; border-radius: 50%; }
+  .fp-scoot-mirror-r { right: 16%; top: 30%; width: 48px; height: 32px; border-radius: 50%; }
+  .fp-scoot-mirror-l::after, .fp-scoot-mirror-r::after {
+    content: ''; position: absolute; top: 100%; left: 50%; width: 3px; height: 54px;
+    background: linear-gradient(180deg, #94a3b8, #334155); transform-origin: top center;
+  }
+  .fp-scoot-mirror-l::after { transform: translateX(-50%) rotate(-18deg); }
+  .fp-scoot-mirror-r::after { transform: translateX(-50%) rotate(18deg); }
+  .fp-bm-glass { width: 100%; height: 100%; border-radius: inherit; background: linear-gradient(180deg, #475569 0%, #94a3b8 46%, #1e293b 50%, #0f172a 100%); }
+
+  .fp-car-dash {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 22%;
+    box-shadow: 0 -8px 26px rgba(0,0,0,0.62);
+  }
+  .fp-cluster-hood {
+    position: absolute; bottom: 60%; transform: translateX(-50%); width: min(176px, 34vw); height: 54px;
+  }
+  .fp-cluster-hood svg { width: 100%; height: 100%; display: block; }
+  .fp-console-mid {
+    position: absolute; left: 65%; bottom: 4px; transform: translateX(-50%); width: min(198px, 36vw); height: 74px;
+  }
+  .fp-console-mid svg { width: 100%; height: 100%; display: block; }
+  .fp-pillar-l, .fp-pillar-r {
+    position: absolute; top: 0; bottom: 16%; max-width: 34px;
+    background: linear-gradient(90deg, rgba(6,9,16,0.92), rgba(15,23,42,0.52));
+  }
+  .fp-pillar-l { left: -6px; }
+  .fp-pillar-r { right: -6px; background: linear-gradient(-90deg, rgba(6,9,16,0.92), rgba(15,23,42,0.52)); }
+  #fp-wheel-wrap {
+    position: absolute; left: 36%; bottom: -34px; width: min(188px, 36vw); height: min(188px, 36vw);
+    transform: translateX(-50%); will-change: transform; opacity: 0.97;
+  }
+  #fp-wheel-wrap svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 8px 18px rgba(0,0,0,0.78)); }
+  #fp-moto-wrap {
+    position: absolute; left: 50%; bottom: 0; width: min(440px, 84vw); height: 166px;
+    transform: translateX(-50%); will-change: transform;
+  }
+  #fp-moto-wrap svg { width: 100%; height: 100%; filter: drop-shadow(0 6px 16px rgba(0,0,0,0.72)); }
+  #fp-wiper, #fp-wiper-2 {
+    display: none; position: absolute; bottom: 17%; width: 4px; height: 42%;
+    background: linear-gradient(180deg, #0f172a, #475569); border-radius: 4px;
+    transform-origin: bottom center; opacity: 0.7;
+  }
+  #fp-wiper { left: 36%; }
+  #fp-wiper-2 { left: 68%; height: 38%; }
+  #cockpit-ui.rain-on:not(.moto-fp) #fp-wiper,
+  #cockpit-ui.rain-on:not(.moto-fp) #fp-wiper-2 { display: block; animation: wipe 1.3s ease-in-out infinite alternate; }
+  @keyframes wipe { from { transform: rotate(-56deg); } to { transform: rotate(52deg); } }
+
+  /* Speed Camera Radar & Ticket Callout */
+  #hud-radar {
+    background: rgba(15, 23, 42, 0.88); color: #fde68a; font-weight: 800; font-size: clamp(11px, 2.7vw, 13px);
+    padding: 4px 13px; border-radius: 999px; border: 1.5px solid rgba(250, 204, 21, 0.75);
+    box-shadow: 0 4px 16px rgba(0,0,0,0.45); white-space: nowrap;
+    opacity: 0; transform: translateY(-4px); transition: opacity 0.16s, transform 0.16s;
+  }
+  #hud-radar.show { opacity: 1; transform: translateY(0); }
+  #hud-radar.ticket { background: rgba(185, 28, 28, 0.94); border-color: #fecaca; color: #fff; }
+  #hud-radar.ok { background: rgba(6, 95, 70, 0.92); border-color: #6ee7b7; color: #ecfdf5; }
+
+  /* ===== SPEED CAMERA SHUTTER VIEWFINDER, POLAROID FLY-IN & TICKET PHOTO ALBUM ===== */
+  #shutter-frame {
+    position: absolute; inset: 14px; pointer-events: none; z-index: 49; opacity: 0;
+    border: 2px solid rgba(255,255,255,0.85); border-radius: 10px;
+    box-shadow: inset 0 0 0 9999px rgba(0,0,0,0.22);
+    transform: scale(1.12); transition: opacity 0.14s ease-out, transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  #shutter-frame.snap { opacity: 1; transform: scale(1.0); }
+  #shutter-frame::before {
+    content: '● REC · RADAR LOCK'; position: absolute; top: 8px; left: 12px;
+    font: 900 10px/1 monospace; letter-spacing: 0.1em; color: #ef4444;
+    background: rgba(0,0,0,0.65); padding: 3px 7px; border-radius: 4px;
+  }
+
+  #btn-photos { display: none; position: relative; }
+  #btn-photos.has-photos { display: flex; color: #fca5a5; }
+  #photo-badge {
+    position: absolute; top: 1px; right: 1px; min-width: 15px; height: 15px; padding: 0 3px;
+    border-radius: 999px; background: #dc2626; color: #fff; font-size: 9px; font-weight: 900;
+    display: flex; align-items: center; justify-content: center; border: 1.5px solid #090d16;
+    pointer-events: none;
+  }
+
+  /* Polaroid Capture Preview Toast (animates in on snap, clickable to view!) */
+  #photo-toast {
+    display: none; position: absolute; top: calc(max(10px, env(safe-area-inset-top)) + 52px); right: max(12px, env(safe-area-inset-right));
+    z-index: 45; width: 168px; padding: 6px 6px 8px; border-radius: 10px; cursor: pointer;
+    background: #f8fafc; color: #0f172a; border: 2px solid #fff;
+    box-shadow: 0 14px 36px rgba(0,0,0,0.68), 0 0 0 1px rgba(220,38,38,0.45);
+    pointer-events: auto; transform-origin: top right;
+  }
+  #photo-toast.show { display: block; animation: polaroidSnap 0.42s cubic-bezier(0.22, 1.28, 0.36, 1) forwards; }
+  #photo-toast.exit { animation: polaroidFly 0.36s ease-in forwards; }
+  @keyframes polaroidSnap {
+    0%   { opacity: 0; transform: translate(-24px, 18px) scale(1.32) rotate(-7deg); }
+    65%  { opacity: 1; transform: translate(0, 0) scale(0.97) rotate(2.2deg); }
+    100% { opacity: 1; transform: translate(0, 0) scale(1.0) rotate(1.6deg); }
+  }
+  @keyframes polaroidFly {
+    0%   { opacity: 1; transform: translate(0, 0) scale(1.0) rotate(1.6deg); }
+    100% { opacity: 0; transform: translate(18px, -26px) scale(0.24) rotate(0deg); }
+  }
+  #photo-toast img { width: 100%; height: 92px; object-fit: cover; border-radius: 5px; display: block; background: #0f172a; }
+  .pt-stamp {
+    position: absolute; top: 10px; right: 10px; background: rgba(220,38,38,0.92); color: #fff;
+    font-size: 9px; font-weight: 900; padding: 2px 5px; border-radius: 4px; border: 1px solid #fecaca;
+    transform: rotate(6deg); letter-spacing: 0.05em;
+  }
+  .pt-meta { display: flex; justify-content: space-between; align-items: center; margin-top: 5px; font-size: 10px; font-weight: 800; }
+  .pt-spd { color: #dc2626; font-variant-numeric: tabular-nums; }
+  .pt-cta { color: #2563eb; font-size: 9.5px; }
+
+  /* Full Speeding Evidence Photo Gallery Modal with Interactive Zoom & Mobile Save */
+  #photo-modal {
+    display: none; position: absolute; inset: 0; z-index: 68;
+    background: rgba(4, 7, 14, 0.86); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    align-items: center; justify-content: center; padding: 10px; touch-action: pan-y;
+  }
+  #photo-modal.open { display: flex; }
+  #photo-modal, #photo-modal * { touch-action: pan-y; }
+  .pm-card {
+    width: min(560px, 96%); max-height: 94%; background: rgba(11, 16, 27, 0.98);
+    border: 1px solid rgba(255,255,255,0.2); border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.85); display: flex; flex-direction: column; overflow: hidden;
+  }
+  .pm-head {
+    display: flex; justify-content: space-between; align-items: center; padding: 10px 14px;
+    border-bottom: 1px solid rgba(255,255,255,0.1); background: rgba(185, 28, 28, 0.18); flex-shrink: 0;
+  }
+  .pm-head h3 { font-size: 14px; font-weight: 900; color: #fecaca; letter-spacing: 0.03em; }
+  .pm-sub { font-size: 10.5px; color: rgba(248,250,252,0.75); margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .pm-body { flex: 1 1 auto; overflow-y: auto; padding: 10px 14px; display: flex; flex-direction: column; gap: 9px; }
+  .pm-frame {
+    position: relative; background: #020617; border-radius: 10px; overflow: hidden;
+    border: 1.5px solid rgba(255,255,255,0.16); cursor: zoom-in; touch-action: none;
+  }
+  .pm-frame.zoomed { cursor: grab; border-color: #facc15; }
+  #pm-img {
+    width: 100%; max-height: 44vh; object-fit: contain; display: block; background: #020617;
+    transform-origin: center center; transition: transform 0.16s ease-out; will-change: transform;
+    -webkit-touch-callout: default; user-select: none;
+  }
+  .pm-frame.dragging #pm-img { transition: none; }
+  .pm-zoom-pill {
+    position: absolute; right: 7px; bottom: 7px; z-index: 4;
+    background: rgba(8,12,20,0.82); color: #fef08a; border: 1px solid rgba(250,204,21,0.55);
+    border-radius: 999px; padding: 3px 9px; font-size: 10px; font-weight: 800; cursor: pointer;
+  }
+  .pm-save-hint {
+    display: none; font-size: 10.5px; color: #86efac; text-align: center;
+    background: rgba(6,95,70,0.35); border: 1px solid rgba(110,231,183,0.4); border-radius: 8px; padding: 4px 8px;
+  }
+  .pm-save-hint.show { display: block; }
+  /* Full-Screen Interactive Photo Lightbox Zoom Overlay (Pinch / Wheel / Tap / Pan!) */
+  #photo-lightbox {
+    display: none; position: absolute; inset: 0; z-index: 85;
+    background: rgba(2, 5, 11, 0.96); backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    flex-direction: column; overflow: hidden; touch-action: none;
+  }
+  #photo-lightbox.open { display: flex; }
+  #lb-stage {
+    flex: 1 1 auto; position: relative; display: flex; align-items: center; justify-content: center;
+    overflow: hidden; touch-action: none; cursor: grab;
+  }
+  #lb-stage.dragging { cursor: grabbing; }
+  #lb-img {
+    max-width: 98%; max-height: 96%; object-fit: contain; display: block;
+    transform-origin: center center; transition: transform 0.14s ease-out; will-change: transform;
+    -webkit-touch-callout: default; user-select: none; border-radius: 6px;
+    box-shadow: 0 12px 42px rgba(0,0,0,0.85);
+  }
+  #lb-stage.dragging #lb-img { transition: none; }
+  .lb-bar {
+    display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap;
+    padding: 8px 12px max(10px, env(safe-area-inset-bottom));
+    background: rgba(8, 12, 22, 0.92); border-top: 1px solid rgba(255,255,255,0.14); flex-shrink: 0;
+  }
+  .lb-btn {
+    height: 34px; padding: 0 11px; border-radius: 9px; border: 1px solid rgba(255,255,255,0.22);
+    background: rgba(255,255,255,0.10); color: #f8fafc; font-size: 12px; font-weight: 800; cursor: pointer;
+    display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  }
+  .lb-btn.hi { border-color: rgba(250,204,21,0.65); color: #fef08a; background: rgba(250,204,21,0.18); }
+  .lb-btn.dl { border-color: rgba(56,189,248,0.60); color: #bae6fd; background: rgba(56,189,248,0.20); }
+  .lb-btn.close { border-color: rgba(248,113,113,0.55); color: #fecaca; background: rgba(220,38,38,0.25); }
+  .lb-caption {
+    position: absolute; top: max(8px, env(safe-area-inset-top)); left: 50%; transform: translateX(-50%);
+    background: rgba(5,9,18,0.82); color: #fde68a; border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 999px; padding: 4px 12px; font-size: 11px; font-weight: 800; pointer-events: none; z-index: 4;
+    white-space: nowrap;
+  }
+  .pm-info {
+    display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
+    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
+    border-radius: 10px; padding: 8px 10px; font-size: 11px; color: #e2e8f0;
+  }
+  .pm-info b { color: #fde68a; }
+  .pm-info .red { color: #f87171; font-weight: 900; }
+  .pm-thumbs { display: flex; gap: 6px; overflow-x: auto; padding-bottom: 2px; }
+  .pm-thumb {
+    flex: 0 0 74px; height: 46px; border-radius: 6px; overflow: hidden; cursor: pointer;
+    border: 2px solid transparent; opacity: 0.6; transition: opacity 0.12s, border-color 0.12s;
+    position: relative; background: #0f172a; padding: 0;
+  }
+  .pm-thumb.active { border-color: #facc15; opacity: 1; }
+  .pm-thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .pm-thumb span {
+    position: absolute; bottom: 1px; right: 2px; background: rgba(0,0,0,0.78); color: #fef08a;
+    font-size: 8.5px; font-weight: 800; padding: 0 3px; border-radius: 3px;
+  }
+  .pm-empty { text-align: center; padding: 28px 14px; color: rgba(148,163,184,0.9); font-size: 12.5px; line-height: 1.6; }
+  .pm-foot {
+    padding: 9px 14px 11px; border-top: 1px solid rgba(255,255,255,0.09);
+    display: flex; gap: 6px; align-items: center; flex-shrink: 0; background: rgba(8,12,20,0.72);
+  }
+  .pm-nav {
+    height: 36px; padding: 0 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.18);
+    background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .pm-nav:disabled { opacity: 0.35; cursor: default; }
+  .pm-dl {
+    height: 36px; padding: 0 11px; border-radius: 10px; border: 1px solid rgba(56,189,248,0.5);
+    background: rgba(56,189,248,0.18); color: #bae6fd; font-size: 11.5px; font-weight: 800;
+    cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+  }
+
+  /* ===== ERGONOMIC 3-TAB SETTINGS MODAL (AAA Mobile Racing UX) ===== */
+  #drawer-backdrop {
+    display: none; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y;
+    background: rgba(4, 7, 14, 0.76); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    z-index: 60; align-items: center; justify-content: center; padding: 10px;
+  }
+  #drawer-backdrop.open { display: flex; }
+  .drawer, .drawer * { touch-action: pan-y; }
+  .drawer {
+    width: min(460px, 96%); max-height: 92%;
+    background: rgba(11, 16, 27, 0.97); border: 1px solid rgba(255,255,255,0.18);
+    border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.78);
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  .drawer-head {
+    display: flex; justify-content: space-between; align-items: center;
+    padding: 12px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0;
+  }
+  .drawer-head h2 { font-size: 15px; font-weight: 800; color: #fde68a; letter-spacing: 0.03em; }
+  .close-btn {
+    width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center;
+  }
+  /* 3-Tab Segmented Navigation Bar */
+  .tab-bar {
+    display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
+    padding: 8px 12px; background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0;
+  }
+  .tab-btn {
+    border: none; border-radius: 11px; padding: 9px 6px; font-size: 12px; font-weight: 800;
+    background: transparent; color: rgba(226,232,240,0.68); cursor: pointer; transition: background 0.14s, color 0.14s;
+  }
+  .tab-btn.active { background: rgba(250, 204, 21, 0.20); color: #fef08a; box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.55); }
+  .drawer-body {
+    flex: 1 1 auto; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 13px;
+  }
+  .tab-pane { display: none; flex-direction: column; gap: 13px; }
+  .tab-pane.active { display: flex; }
+  .drawer-foot {
+    padding: 10px 14px 12px; border-top: 1px solid rgba(255,255,255,0.08);
+    display: flex; gap: 8px; flex-shrink: 0; background: rgba(8,12,20,0.7);
+  }
+  .btn-resume {
+    flex: 1; height: 42px; border: none; border-radius: 12px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em;
+    background: linear-gradient(135deg, #facc15, #f59e0b); color: #090d16; cursor: pointer;
+    box-shadow: 0 6px 18px rgba(245,158,11,0.35);
+  }
+  .btn-reset-sm {
+    height: 42px; padding: 0 14px; border-radius: 12px; font-size: 12px; font-weight: 800;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; cursor: pointer;
+  }
+
+  .sec-label { font-size: 11px; font-weight: 800; color: rgba(148,163,184,0.9); letter-spacing: 0.05em; margin-bottom: 6px; }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+  .opt-btn {
+    background: rgba(255,255,255,0.06); border: 1.5px solid rgba(255,255,255,0.12);
+    border-radius: 12px; padding: 10px 6px; color: #f1f5f9; font-size: 12px; font-weight: 700;
+    cursor: pointer; text-align: center; transition: background 0.12s, border-color 0.12s, transform 0.08s;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 42px;
+  }
+  .opt-btn:active { transform: scale(0.97); }
+  .opt-btn.sel { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #fef08a; }
+  .veh-sub { font-size: 9px; font-weight: 700; color: rgba(203,213,225,0.65); }
+  .opt-btn.sel .veh-sub { color: rgba(254,240,138,0.85); }
+
+  /* Real Ergonomic Toggle Switch Rows */
+  .toggle-list { display: flex; flex-direction: column; gap: 6px; }
+  .toggle-row {
+    width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10);
+    background: rgba(255,255,255,0.045); color: #f1f5f9; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left;
+  }
+  .toggle-row small { display: block; font-size: 10px; font-weight: 500; color: rgba(148,163,184,0.85); margin-top: 1px; }
+  .switch-pill {
+    width: 42px; height: 24px; border-radius: 999px; background: rgba(148,163,184,0.32);
+    position: relative; flex-shrink: 0; transition: background 0.16s;
+  }
+  .switch-pill::after {
+    content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    border-radius: 50%; background: #fff; transition: transform 0.16s; box-shadow: 0 2px 5px rgba(0,0,0,0.35);
+  }
+  .toggle-row.sel .switch-pill { background: #10b981; }
+  .toggle-row.sel .switch-pill::after { transform: translateX(18px); }
+
+  .swatch-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+  .swatch {
+    padding: 8px 4px; border-radius: 11px; border: 1.5px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.05); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+  }
+  .swatch .dot { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); }
+  .swatch.sel { border-color: #facc15; background: rgba(250, 204, 21, 0.20); color: #fef08a; }
+
+  /* ===== MOBILE / PORTRAIT RESPONSIVE LAYOUT ===== */
+  @media (pointer: coarse), (max-width: 820px), (max-height: 540px) {
+    #desk-hint { display: none; }
+    #touch-ui { display: block; }
+    #minimap { width: 88px; height: 88px; }
+    /* Portrait: sleek centered speedometer cleanly above lower thumb controls */
+    #telemetry { left: 50%; right: auto; transform: translateX(-50%); bottom: calc(max(18px, env(safe-area-inset-bottom)) + 154px); }
+    .speed-card { padding: 5px 12px 9px 12px; gap: 7px; }
+    .speed-num { font-size: 25px; }
+    #hud-gear { min-width: 24px; height: 24px; font-size: 14px; }
+  }
+  @media (max-width: 400px) {
+    #joy-pad { width: 124px; height: 124px; }
+    #joy-knob { width: 48px; height: 48px; }
+    .arrow-pad { width: 66px; height: 64px; }
+    #wheel-pad, #wheel-svg { width: 126px; height: 126px; }
+    #t-gas { width: 62px; height: 110px; }
+    #t-brake { width: 62px; height: 68px; }
+    #t-drift { width: 62px; height: 35px; }
+  }
+
+  /* ===== MOBILE LANDSCAPE RACING HUD (Native Phone Rotation OR One-Tap Forced Landscape!) ===== */
+  #app-stage.landscape-ui #desk-hint { display: none; }
+  #app-stage.landscape-ui #touch-ui { display: block; }
+  #app-stage.landscape-ui #topbar { top: 8px; left: max(16px, env(safe-area-inset-left)); right: max(16px, env(safe-area-inset-right)); }
+  #app-stage.landscape-ui .route-pill { max-width: 270px; }
+  #app-stage.landscape-ui #minimap-wrap { top: 52px; left: max(16px, env(safe-area-inset-left)); }
+  #app-stage.landscape-ui #minimap { width: 78px; height: 78px; }
+  #app-stage.landscape-ui #auto-pill { top: 50px; right: max(16px, env(safe-area-inset-right)); }
+  #app-stage.landscape-ui #callouts { top: 10px; max-width: 40%; }
+  #app-stage.landscape-ui #hud-warn { font-size: 12px; padding: 3px 11px; }
+  /* Landscape: speedometer cleanly centered at the bottom between left steering and right pedals! */
+  #app-stage.landscape-ui #telemetry { left: 50%; right: auto; bottom: 12px; transform: translateX(-50%); }
+  #app-stage.landscape-ui #left-ctrl { left: max(22px, env(safe-area-inset-left)); bottom: 14px; }
+  #app-stage.landscape-ui #joy-pad { width: 122px; height: 122px; }
+  #app-stage.landscape-ui #joy-knob { width: 46px; height: 46px; }
+  #app-stage.landscape-ui .arrow-pad { width: 68px; height: 62px; }
+  #app-stage.landscape-ui #wheel-pad, #app-stage.landscape-ui #wheel-svg { width: 124px; height: 124px; }
+  #app-stage.landscape-ui #right-ctrl { right: max(22px, env(safe-area-inset-right)); bottom: 14px; gap: 10px; }
+  #app-stage.landscape-ui #t-gas { width: 66px; height: 102px; }
+  #app-stage.landscape-ui #t-brake { width: 66px; height: 62px; }
+  #app-stage.landscape-ui #t-drift { width: 66px; height: 34px; }
+  #app-stage.landscape-ui .drawer { width: min(600px, 94%); max-height: 95%; }
+  #app-stage.landscape-ui .drawer-head { padding: 7px 14px; }
+  #app-stage.landscape-ui .tab-bar { padding: 5px 10px; }
+  #app-stage.landscape-ui .tab-btn { padding: 6px 6px; }
+  #app-stage.landscape-ui .drawer-body { padding: 8px 14px; gap: 8px; }
+  #app-stage.landscape-ui .drawer-foot { padding: 7px 12px; }
+  #app-stage.landscape-ui #drawer-vehicles { grid-template-columns: repeat(4, 1fr); }
+  #app-stage.landscape-ui #drawer-sectors { grid-template-columns: repeat(4, 1fr); }
+  #app-stage.landscape-ui #drawer-times { grid-template-columns: repeat(3, 1fr); }
+  #app-stage.landscape-ui .toggle-list { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  #app-stage.landscape-ui .opt-btn { padding: 6px 6px; font-size: 11px; min-height: 34px; }
+  #app-stage.landscape-ui .btn-resume, #app-stage.landscape-ui .btn-reset-sm { height: 34px; }
+  #app-stage.landscape-ui .pm-card { width: min(600px, 95%); max-height: 95%; }
+  #app-stage.landscape-ui .pm-head { padding: 6px 12px; }
+  #app-stage.landscape-ui .pm-body { padding: 8px 12px; }
+  #app-stage.landscape-ui #pm-content { flex-direction: row !important; align-items: stretch; gap: 10px; }
+  #app-stage.landscape-ui .pm-frame { flex: 1 1 56%; display: flex; align-items: center; }
+  #app-stage.landscape-ui #pm-img { max-height: 54vh; }
+  #app-stage.landscape-ui .pm-side { flex: 1 1 44%; display: flex; flex-direction: column; justify-content: space-between; gap: 6px; min-width: 0; }
+  #app-stage.landscape-ui .pm-info { grid-template-columns: 1fr; padding: 6px 8px; gap: 3px; font-size: 10.5px; }
+  #app-stage.landscape-ui .pm-foot { padding: 6px 12px; }
+
+  #err-banner {
+    display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+    background: #7f1d1d; color: #fff; padding: 18px 24px; border-radius: 12px; z-index: 99;
+  }
+</style>
+</head>
+<body>
+<div id="app-stage">
+<canvas id="gl-canvas"></canvas>
+<canvas id="rain-canvas"></canvas>
+<div id="cockpit-ui"></div>
+<div id="shutter-frame"></div>
+<div id="flash-fx"></div>
+<div id="err-banner"></div>
+
+<!-- Minimalist Top Bar -->
+<div id="topbar">
+  <div class="route-pill">
+    <div class="tw-shield" id="hud-km">台9線 56.5K</div>
+    <div class="route-text">
+      <div id="hud-zone">石牌縣界公園 · 金面大觀</div>
+      <div id="hud-sub">538m · -4.2% · 00:00.0</div>
+    </div>
+  </div>
+  <div class="icon-bar">
+    <button class="icon-btn" id="btn-photos" title="查看超速舉發照片相簿" aria-label="超速照片">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+      <span id="photo-badge">0</span>
+    </button>
+    <button class="icon-btn" id="btn-veh" title="切換車輛／機車／重機／卡車 [G]" aria-label="切換車輛" style="font-size:15px;">🏎</button>
+    <button class="icon-btn" id="btn-dir" title="切換正向（石牌下坡）／反向出發（頭城上坡）[B]" aria-label="切換行駛方向" style="font-size:14px;font-weight:900;">⇅</button>
+    <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-map" title="小地圖開關" aria-label="小地圖">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" y1="3" x2="9" y2="18"/><line x1="15" y1="6" x2="15" y2="21"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-cam" title="切換視角 [C]" aria-label="切換視角">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
+    </button>
+    <button class="icon-btn" id="btn-menu" title="選單與設定" aria-label="設定">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    </button>
+  </div>
+</div>
+
+<!-- Polaroid Capture Preview Toast (animates in on overspeed flash!) -->
+<div id="photo-toast" title="點擊放大檢視超速舉發照">
+  <img id="photo-toast-img" alt="超速採證預覽"/>
+  <span class="pt-stamp">超速舉發</span>
+  <div class="pt-meta">
+    <span class="pt-spd" id="photo-toast-spd">88 KM/H</span>
+    <span class="pt-cta">查看照片 ›</span>
+  </div>
+</div>
+
+<!-- Frameless Transparent GPS Track Map -->
+<div id="minimap-wrap">
+  <canvas id="minimap" width="160" height="160"></canvas>
+</div>
+
+<!-- Subtle AI-Cruise Takeover Chip -->
+<button id="auto-pill">AI 巡航中 · 操控接手</button>
+
+<!-- Curve, Radar & Drift Callouts -->
+<div id="callouts">
+  <div id="hud-warn">右髮夾彎 R45m ➔</div>
+  <div id="hud-radar">📸 前方 150m 測速照相 · 限速 50</div>
+  <div id="hud-drift">DRIFT +0</div>
+</div>
+
+<!-- JDM Digital Sports Telemetry Cluster -->
+<div id="telemetry">
+  <div class="speed-card">
+    <div class="speed-num" id="hud-speed">0</div>
+    <div class="speed-meta">
+      <span class="speed-unit">KM/H</span>
+      <span id="hud-boost">+0.0 BAR</span>
+    </div>
+    <div id="hud-gear">1</div>
+    <div class="rpm-bar-bg"><div id="hud-rpm-bar"></div></div>
+  </div>
+</div>
+
+<!-- Desktop Key Hint -->
+<div id="desk-hint">
+  <b>WASD / 方向鍵</b> 駕駛 · <b>Space</b> 甩尾 · <b>G</b> 換車 · <b>C</b> 第一人稱/視角 · <b>T</b> 天氣/雨天 · <b>1-4</b> 跳段 · <b>⚙</b> 設定
+</div>
+
+<!-- Pro Mobile Touch Controls (3 Selectable Steering Modes + Sculpted Drilled Aluminum Pedals) -->
+<div id="touch-ui">
+  <div id="left-ctrl" data-mode="joy">
+    <!-- Mode 1: Dual-Axis Virtual Racing Thumbstick -->
+    <div class="ctrl-mode mode-joy" id="joy-pad">
+      <div class="joy-ring"></div>
+      <span class="joy-hint up">GAS</span>
+      <span class="joy-hint dn">BRK</span>
+      <span class="joy-hint lt">◀</span>
+      <span class="joy-hint rt">▶</span>
+      <div id="joy-knob"></div>
+    </div>
+
+    <!-- Mode 2: Crisp Split Frosted-Glass Arrows -->
+    <div class="ctrl-mode mode-arrows" id="arrows-pad">
+      <div class="arrow-pad" id="t-left">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+      </div>
+      <div class="arrow-pad" id="t-right">
+        <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+      </div>
+    </div>
+
+    <!-- Mode 3: Rotatable 3-Spoke JDM Racing Wheel -->
+    <div class="ctrl-mode mode-wheel" id="wheel-pad">
+      <svg id="wheel-svg" viewBox="0 0 120 120">
+        <circle cx="60" cy="60" r="50" fill="rgba(8,12,22,0.35)" stroke="rgba(255,255,255,0.22)" stroke-width="14"/>
+        <circle cx="60" cy="60" r="50" fill="none" stroke="#1e293b" stroke-width="10"/>
+        <path d="M55 10 A50 50 0 0 1 65 10" fill="none" stroke="#facc15" stroke-width="10"/>
+        <line x1="20" y1="60" x2="100" y2="60" stroke="rgba(203,213,225,0.82)" stroke-width="9" stroke-linecap="round"/>
+        <line x1="60" y1="60" x2="60" y2="104" stroke="rgba(203,213,225,0.82)" stroke-width="9" stroke-linecap="round"/>
+        <circle cx="60" cy="60" r="14" fill="#0f172a" stroke="#94a3b8" stroke-width="2.5"/>
+        <circle cx="60" cy="60" r="5" fill="#facc15"/>
+      </svg>
+    </div>
+  </div>
+
+  <!-- Right Sculpted Drilled Aluminum Racing Pedals -->
+  <div id="right-ctrl">
+    <div class="pedal-stack">
+      <div id="t-drift">甩尾</div>
+      <div class="metal-pedal" id="t-brake">
+        <svg width="36" height="32" viewBox="0 0 40 36" fill="none">
+          <rect x="3" y="3" width="34" height="30" rx="5" stroke="currentColor" stroke-width="2"/>
+          <line x1="11" y1="10" x2="29" y2="10" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="11" y1="18" x2="29" y2="18" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+          <line x1="11" y1="26" x2="29" y2="26" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>
+        </svg>
+        <span>煞車</span>
+      </div>
+    </div>
+    <div class="pedal-stack">
+      <button id="btn-smartgas" title="智慧自動油門（單指順暢開）">⚡ 自動油門</button>
+      <div class="metal-pedal" id="t-gas">
+        <svg width="28" height="68" viewBox="0 0 32 76" fill="none">
+          <rect x="3" y="3" width="26" height="70" rx="6" stroke="currentColor" stroke-width="2"/>
+          <circle cx="16" cy="17" r="3.5" fill="currentColor" opacity="0.65"/>
+          <circle cx="16" cy="31" r="3.5" fill="currentColor" opacity="0.65"/>
+          <circle cx="16" cy="45" r="3.5" fill="currentColor" opacity="0.65"/>
+          <circle cx="16" cy="59" r="3.5" fill="currentColor" opacity="0.65"/>
+        </svg>
+        <span>油門</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- Ergonomic 3-Tab Settings Modal -->
+<div id="drawer-backdrop">
+  <div class="drawer">
+    <div class="drawer-head">
+      <h2>台9線 北宜公路 · 駕駛設定 v19</h2>
+      <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
+    </div>
+
+    <div class="tab-bar" id="drawer-tabs">
+      <button class="tab-btn active" data-tab="garage">🚗 車庫</button>
+      <button class="tab-btn" data-tab="ctrl">🎮 操控與視角</button>
+      <button class="tab-btn" data-tab="world">🌧 路段與天氣</button>
+    </div>
+
+    <div class="drawer-body">
+      <!-- TAB 1: GARAGE (Vehicles + Paint) -->
+      <div class="tab-pane active" data-pane="garage">
+        <div>
+          <div class="sec-label">選擇載具（快捷鍵 G · 點擊即切換）</div>
+          <div class="grid-2" id="drawer-vehicles">
+            <button class="opt-btn sel" data-veh="0"><span>🏎 JDM 雙門跑車</span><span class="veh-sub">6MT 渦輪 · 甩尾</span></button>
+            <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
+            <button class="opt-btn" data-veh="2"><span>🛵 150 速克達</span><span class="veh-sub">CVT · ±36°靈活壓車</span></button>
+            <button class="opt-btn" data-veh="3"><span>🚙 4x4 越野休旅</span><span class="veh-sub">高底盤 · 越野胎</span></button>
+            <button class="opt-btn" data-veh="4"><span>🚚 台灣藍小貨車</span><span class="veh-sub">山產發財車 · 5MT</span></button>
+            <button class="opt-btn" data-veh="5"><span>🚛 6x4 重型砂石車</span><span class="veh-sub">3軸6輪 · 柴油重扭</span></button>
+            <button class="opt-btn" data-veh="6" style="grid-column: span 2;"><span>📦 6x4 重型物流大卡車</span><span class="veh-sub">8.3m 高箱貨車 · 卡車高視角</span></button>
+          </div>
+        </div>
+        <div>
+          <div class="sec-label">車身塗裝（快捷鍵 P）</div>
+          <div class="swatch-row" id="drawer-paints">
+            <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
+            <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
+            <button class="swatch" data-paint="2"><span class="dot" style="background:#eab308"></span>日落黃</button>
+            <button class="swatch" data-paint="3"><span class="dot" style="background:#e5e7eb"></span>冠軍白</button>
+            <button class="swatch" data-paint="4"><span class="dot" style="background:#b91c1c"></span>赤紅</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- TAB 2: CONTROLS & CAMERA -->
+      <div class="tab-pane" data-pane="ctrl">
+        <div>
+          <div class="sec-label">攝影機視角（快捷鍵 C）</div>
+          <div class="grid-4" id="drawer-cams">
+            <button class="opt-btn sel" data-cam="0">🎥 跟車</button>
+            <button class="opt-btn" data-cam="1">👁 第一人稱</button>
+            <button class="opt-btn" data-cam="2">🚘 引擎蓋</button>
+            <button class="opt-btn" data-cam="3">⚡ 保桿</button>
+          </div>
+        </div>
+        <div>
+          <div class="sec-label">方向操控方式</div>
+          <div class="grid-3" id="drawer-ctrls">
+            <button class="opt-btn sel" data-ctrl="joy">🕹 雙軸搖桿</button>
+            <button class="opt-btn" data-ctrl="arrows">◀▶ 左右鍵</button>
+            <button class="opt-btn" data-ctrl="wheel">🎡 方向盤</button>
+          </div>
+        </div>
+        <div>
+          <div class="sec-label">轉向靈敏度</div>
+          <div class="grid-3" id="drawer-sens">
+            <button class="opt-btn" data-sens="0">🟢 柔和</button>
+            <button class="opt-btn sel" data-sens="1">🟡 標準</button>
+            <button class="opt-btn" data-sens="2">🔴 銳利</button>
+          </div>
+        </div>
+        <div class="toggle-list">
+          <button class="toggle-row" id="opt-landscape"><span>📱 強制橫屏<small>手機直拿自動橫向滿版</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row sel" id="opt-autogas"><span>⚡ 智慧自動油門<small>單指專心過彎，進髮夾自動收油</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row sel" id="opt-autodrive"><span>🤖 AI 自動巡航<small>放手賞景，碰操控立即接手</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row sel" id="opt-mute"><span>🔊 引擎與雨聲<small>依車款合成引擎、渦輪與雨聲</small></span><span class="switch-pill"></span></button>
+        </div>
+      </div>
+
+      <!-- TAB 3: ROUTE, WEATHER & WORLD -->
+      <div class="tab-pane" data-pane="world">
+        <div>
+          <div class="sec-label">出發方向（快捷鍵 B · 雙向皆靠右車道行駛）</div>
+          <div class="grid-2" id="drawer-dir">
+            <button class="opt-btn sel" data-dir="1"><span>⬇ 正向下坡</span><span class="veh-sub">石牌 56.5K → 頭城</span></button>
+            <button class="opt-btn" data-dir="-1"><span>⬆ 反向出發（上坡）</span><span class="veh-sub">頭城 68.5K → 石牌</span></button>
+          </div>
+        </div>
+        <div>
+          <div class="sec-label">時段與天氣（快捷鍵 T · 含雨天濕滑物理）</div>
+          <div class="grid-3" id="drawer-times">
+            <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
+            <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
+            <button class="opt-btn" data-time="2">🌃 蘭陽夜景</button>
+            <button class="opt-btn" data-time="3">🌫 山嵐濃霧</button>
+            <button class="opt-btn" data-time="4">⛅ 實景日間</button>
+            <button class="opt-btn" data-time="5">🌧 北宜雨天</button>
+          </div>
+        </div>
+        <div>
+          <div class="sec-label">快速傳送路段（1:1 台9線真實里程）</div>
+          <div class="grid-2" id="drawer-sectors">
+            <button class="opt-btn sel" data-sec="0">56.5K 石牌縣界</button>
+            <button class="opt-btn" data-sec="1">59.0K 九彎上段</button>
+            <button class="opt-btn" data-sec="2">62.0K 跑馬全景</button>
+            <button class="opt-btn" data-sec="3">65.0K 九彎髮夾</button>
+            <button class="opt-btn" data-sec="4" style="grid-column: span 2;">68.5K 頭城入口（反向起點）</button>
+          </div>
+        </div>
+        <div class="toggle-list">
+          <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機/機車可同車道超車</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>8 支固定桿，超速雙閃光拍照舉發</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row" id="opt-open-photos"><span>🖼 查看超速舉發相簿<small id="opt-photos-sub">目前尚無違規紀錄（0 張）</small></span><span style="font-size:15px;color:#fde68a;">›</span></button>
+          <button class="toggle-row" id="opt-touchdbg"><span>🔍 觸控除錯條<small>顯示原生觸控事件（除錯用）</small></span><span class="switch-pill"></span></button>
+        </div>
+      </div>
+    </div>
+
+    <div class="drawer-foot">
+      <button class="btn-reset-sm" id="opt-reset">↺ 重置回車道</button>
+      <button class="btn-resume" id="btn-resume">▶ 繼續駕駛</button>
+    </div>
+  </div>
+</div>
+
+<!-- Speeding Evidence Photo Gallery Modal -->
+<div id="photo-modal">
+  <div class="pm-card">
+    <div class="pm-head">
+      <div>
+        <h3>📸 宜蘭縣警局 · 北宜固定測速採證相簿</h3>
+        <div class="pm-sub" id="pm-summary">累計舉發 0 張 · 總罰鍰 NT$0</div>
+      </div>
+      <button class="close-btn" id="pm-x" aria-label="關閉">✕</button>
+    </div>
+    <div class="pm-body">
+      <div class="pm-empty" id="pm-empty">目前尚無超速違規照片 🎉<br>超速通過台9線 8 支固定測速桿時，系統會即時從測速桿鏡頭拍下違規照並收錄於此！</div>
+      <div id="pm-content" style="display:none;flex-direction:column;gap:8px;">
+        <div class="pm-frame" id="pm-frame">
+          <img id="pm-img" alt="超速採證照片"/>
+          <button class="pm-zoom-pill" id="pm-zoom-btn" type="button">🔍 全螢幕放大</button>
+        </div>
+        <div class="pm-side" style="display:flex;flex-direction:column;gap:8px;">
+          <div class="pm-info" id="pm-info"></div>
+          <div class="pm-save-hint" id="pm-save-hint">已下載至手機！若預覽器攔截下載，請長按照片即可儲存。</div>
+          <div class="pm-thumbs" id="pm-thumbs"></div>
+        </div>
+      </div>
+    </div>
+    <div class="pm-foot">
+      <button class="pm-nav" id="pm-prev">◀ 上張</button>
+      <button class="pm-nav" id="pm-next">下張 ▶</button>
+      <button class="pm-dl" id="pm-dl" type="button">⬇ 存到手機</button>
+      <button class="btn-resume" id="pm-close" style="height:36px;">▶ 繼續駕駛</button>
+    </div>
+  </div>
+</div>
+
+<!-- Full-Screen Interactive Lightbox Zoom Viewer -->
+<div id="photo-lightbox">
+  <div class="lb-caption" id="lb-caption">台9線 56.9K · 實測 92 KM/H · 雙指或點按鈕縮放、拖曳平移</div>
+  <div id="lb-stage">
+    <img id="lb-img" alt="全螢幕超速採證照片"/>
+  </div>
+  <div class="lb-bar">
+    <button class="lb-btn" id="lb-out" type="button">－ 縮小</button>
+    <button class="lb-btn hi" id="lb-lvl" type="button">🔍 1.0x</button>
+    <button class="lb-btn" id="lb-in" type="button">＋ 放大</button>
+    <button class="lb-btn" id="lb-reset" type="button">↺ 還原</button>
+    <button class="lb-btn dl" id="lb-dl" type="button">⬇ 存到手機</button>
+    <button class="lb-btn close" id="lb-close" type="button">✕ 關閉</button>
+  </div>
+</div>
+
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v19 等待觸控...</div>
+<div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
+  ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
+</div>
+</div>
+
+<script type="module">
+  import { bootBeiyiGame } from './src/main.js?v=20261229v19';
+  bootBeiyiGame();
+</script>
+</body>
+</html>
