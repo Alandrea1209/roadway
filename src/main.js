@@ -1295,14 +1295,180 @@ export function bootBeiyiGame() {
     syncUI();
   }
   let routeDir = 1; // +1 = 石牌→頭城(下坡), -1 = 頭城→石牌(反向出發上坡)
-  const jumpTo = (s, idx = sectorIdx, dir = routeDir) => {
+
+  // ===== RACING START LIGHTS COUNTDOWN (RED -> GREEN) & FINISH LINE CELEBRATION =====
+  const elStartLights = document.getElementById('start-lights');
+  const elSlBulbs = [0, 1, 2, 3, 4].map(i => document.getElementById(`sl-b${i}`));
+  const elSlText  = document.getElementById('sl-text');
+  const elFinishBanner = document.getElementById('finish-banner');
+  const elFbSub   = document.getElementById('fb-sub');
+  const elFinishModal  = document.getElementById('finish-modal');
+  const elFmTitle = document.getElementById('fm-title');
+  const elFmRoute = document.getElementById('fm-route');
+  const elFmRank  = document.getElementById('fm-rank');
+  const elFmTime  = document.getElementById('fm-time');
+  const elFmBest  = document.getElementById('fm-best');
+  const elFmGrid  = document.getElementById('fm-grid');
+  const elFmRetry = document.getElementById('fm-retry');
+  const elFmRev   = document.getElementById('fm-reverse');
+  const elFmPhotos = document.getElementById('fm-photos');
+
+  let startTimer = -1; // -1 = inactive; 0..2.75 = red hold; 2.75..3.75 = GREEN GO!
+  let startStage = -1;
+  let finishTriggered = false;
+  let finishTimer = 0;
+  let finishModalOpen = false;
+  let finishOrbitAngle = 0;
+
+  function clearStartLights() {
+    startTimer = -1;
+    startStage = -1;
+    if (elStartLights) elStartLights.classList.remove('show', 'go');
+    for (const b of elSlBulbs) b?.classList.remove('red', 'green');
+  }
+
+  function startRaceCountdown() {
+    clearFinishState();
+    startTimer = 0;
+    startStage = 0;
+    if (elStartLights) {
+      elStartLights.classList.remove('go');
+      elStartLights.classList.add('show');
+    }
+    for (const b of elSlBulbs) b?.classList.remove('red', 'green');
+    if (elSlText) elSlText.textContent = routeDir === -1 ? '⬆ 頭城上坡起跑準備 · 可先拉轉！' : '⬇ 石牌下坡起跑準備 · 可先拉轉！';
+  }
+
+  function stepStartLights(dt) {
+    if (startTimer < 0) return;
+    startTimer += dt;
+    let nextStage = 0;
+    if (startTimer >= 3.75) {
+      clearStartLights();
+      return;
+    } else if (startTimer >= 2.75) {
+      nextStage = 4; // GREEN GO!
+    } else if (startTimer >= 1.95) {
+      nextStage = 3; // 5 RED (1)
+    } else if (startTimer >= 1.25) {
+      nextStage = 2; // 3 RED (2)
+    } else if (startTimer >= 0.55) {
+      nextStage = 1; // 1 RED (3)
+    }
+    if (nextStage !== startStage) {
+      startStage = nextStage;
+      if (nextStage === 1) {
+        elSlBulbs[0]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '3 · 準備起步';
+        audio.playStartBeep(false);
+      } else if (nextStage === 2) {
+        for (let i = 0; i < 3; i++) elSlBulbs[i]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '2 · 引擎待命';
+        audio.playStartBeep(false);
+      } else if (nextStage === 3) {
+        for (let i = 0; i < 5; i++) elSlBulbs[i]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '1 · 蓄勢待發！';
+        audio.playStartBeep(false);
+      } else if (nextStage === 4) {
+        for (let i = 0; i < 5; i++) {
+          elSlBulbs[i]?.classList.remove('red');
+          elSlBulbs[i]?.classList.add('green');
+        }
+        elStartLights?.classList.add('go');
+        if (elSlText) elSlText.textContent = '🟢 GO!! 全力出發！';
+        audio.playStartBeep(true);
+        // Launch-control takeoff surge if driver revved during red lights!
+        if (phys.throttle > 0.35 && phys.v < 1.5) {
+          phys.v = phys.spec.id === 'superbike' ? 3.2 : (phys.spec.halfL > 3.0 ? 1.0 : 2.2);
+          phys.backfire = Math.max(phys.backfire, 0.75);
+        }
+      }
+    }
+  }
+
+  function clearFinishState() {
+    finishTriggered = false;
+    finishTimer = 0;
+    finishModalOpen = false;
+    finishOrbitAngle = 0;
+    elFinishBanner?.classList.remove('show');
+    elFinishModal?.classList.remove('open');
+  }
+
+  function formatRaceTime(sec) {
+    const mm = Math.floor(sec / 60);
+    const ss = (sec % 60).toFixed(1).padStart(4, '0');
+    return `${String(mm).padStart(2, '0')}:${ss}`;
+  }
+
+  function openFinishModal() {
+    if (!elFinishModal) return;
+    finishModalOpen = true;
+    elFinishBanner?.classList.remove('show');
+    clearAllTouchState();
+    const pDir = phys.dir || 1;
+    const tStr = formatRaceTime(phys.runTime);
+    const bestKey = pDir === -1 ? 'beiyi_best_up' : 'beiyi_best_down';
+    let isNewBest = false;
+    let bestStr = tStr;
+    try {
+      const prev = parseFloat(localStorage.getItem(bestKey) || '0');
+      if (phys.runTime > 5 && (!prev || phys.runTime < prev)) {
+        localStorage.setItem(bestKey, String(phys.runTime));
+        isNewBest = true;
+      } else if (prev > 0) {
+        bestStr = formatRaceTime(prev);
+      }
+    } catch {}
+    const rank = phys.runTime < 340 ? 'S+' : (phys.runTime < 460 ? 'S' : (phys.runTime < 620 ? 'A' : 'B'));
+    if (elFmTitle) elFmTitle.textContent = pDir === -1 ? '🏁 攻頂石牌縣界公園！' : '🏁 抵達頭城二城終點！';
+    if (elFmRoute) elFmRoute.textContent = pDir === -1 ? '⬆ 反向挑戰 · 頭城 69.6K → 石牌 56.5K' : '⬇ 正向下坡 · 石牌 56.5K → 頭城 69.6K';
+    if (elFmRank)  elFmRank.textContent  = rank;
+    if (elFmTime)  elFmTime.textContent  = tStr;
+    if (elFmBest)  elFmBest.textContent  = isNewBest ? '🏆 刷新最佳紀錄！' : `最佳紀錄 ${bestStr}`;
+    if (elFmGrid) {
+      elFmGrid.innerHTML =
+        `<div class="fm-stat">使用載具<b>${phys.spec.icon} ${phys.spec.name}</b></div>` +
+        `<div class="fm-stat">最高時速<b>${Math.round(phys.topSpeed)} KM/H</b></div>` +
+        `<div class="fm-stat">甩尾總分<b>${Math.round(phys.totalDriftScore).toLocaleString()} PTS</b></div>` +
+        `<div class="fm-stat">測速舉發<b class="${ticketCount > 0 ? 'red' : ''}">${ticketCount > 0 ? `${ticketCount} 張 · NT$${totalFines.toLocaleString()}` : '0 張 · 完美守法 🎉'}</b></div>`;
+    }
+    if (elFmRev) elFmRev.textContent = pDir === -1 ? '⬇ 正向挑戰（石牌下坡）' : '⬆ 反向挑戰（頭城上坡）';
+    if (elFmPhotos) elFmPhotos.style.display = ticketPhotos.length > 0 ? 'inline-flex' : 'none';
+    elFinishModal.classList.add('open');
+  }
+
+  function stepFinishSequence(dt) {
+    if (!phys.finished) return;
+    if (!finishTriggered) {
+      finishTriggered = true;
+      finishTimer = 0;
+      finishOrbitAngle = 0;
+      clearStartLights();
+      audio.playFinishFanfare();
+      if (elFbSub) elFbSub.textContent = (phys.dir === -1)
+        ? `攻頂石牌縣界公園！成績 ${formatRaceTime(phys.runTime)}`
+        : `抵達頭城二城終點！成績 ${formatRaceTime(phys.runTime)}`;
+      elFinishBanner?.classList.add('show');
+    }
+    finishTimer += dt;
+    finishOrbitAngle += dt * 0.65;
+    if (!finishModalOpen && finishTimer >= 1.85) {
+      openFinishModal();
+    }
+  }
+
+  const jumpTo = (s, idx = sectorIdx, dir = routeDir, withCountdown = false) => {
     routeDir = dir < 0 ? -1 : 1;
     sectorIdx = idx;
+    clearFinishState();
     const clampedS = Math.max(24, Math.min(world.lengthM - 80, s));
     phys.reset(clampedS, routeDir);
     prevPlayerS = phys.s;
     camFired.fill(0);
     snapCamera();
+    if (withCountdown) startRaceCountdown();
+    else clearStartLights();
     sceneDirty = true;
     syncUI();
   };
@@ -1310,12 +1476,26 @@ export function bootBeiyiGame() {
     const nextDir = dir < 0 ? -1 : 1;
     routeDir = nextDir;
     if (jumpStart) {
-      if (nextDir === -1) jumpTo(world.lengthM - 85, 4, -1);
-      else jumpTo(SECTORS[0].s, 0, 1);
+      if (nextDir === -1) jumpTo(world.lengthM - 85, 4, -1, true);
+      else jumpTo(SECTORS[0].s, 0, 1, true);
     } else {
-      jumpTo(phys.s, sectorIdx, nextDir);
+      jumpTo(phys.s, sectorIdx, nextDir, false);
     }
   }
+  elFmRetry?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDirection(routeDir, true);
+  });
+  elFmRev?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDirection(-routeDir, true);
+  });
+  elFmPhotos?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    elFinishModal?.classList.remove('open');
+    finishModalOpen = false;
+    openPhotoModal();
+  });
   function selectVehicle(idx) {
     vehicleIdx = ((idx % VEHICLE_SPECS.length) + VEHICLE_SPECS.length) % VEHICLE_SPECS.length;
     phys.setVehicle(VEHICLE_SPECS[vehicleIdx]);
@@ -1329,6 +1509,9 @@ export function bootBeiyiGame() {
     if (autoDrive) { autoDrive = false; syncUI(); }
     audio.start();
   };
+
+  // Start the very first run at 56.5K Shipei County Line with authentic Red -> Green Racing Start Lights!
+  startRaceCountdown();
 
   // DOM References
   const elDrawerBackdrop = document.getElementById('drawer-backdrop');
@@ -1482,7 +1665,7 @@ export function bootBeiyiGame() {
       const i = +btn.dataset.sec;
       const targetS = i === 4 ? (world.lengthM - 85) : SECTORS[i].s;
       const nextDir = i === 4 ? -1 : (i === 0 ? 1 : routeDir);
-      jumpTo(targetS, i, nextDir);
+      jumpTo(targetS, i, nextDir, i === 0 || i === 4);
       menuOpen = false; syncUI();
     };
   });
@@ -2039,7 +2222,8 @@ export function bootBeiyiGame() {
   }
 
   function readInput() {
-    if (menuOpen || photoModalOpen || lightboxOpen) return { gas: 0, brake: 1, handbrake: false, autoGas: false, left: false, right: false, steerAnalog: 0 };
+    if (menuOpen || photoModalOpen || lightboxOpen) return { gas: 0, brake: 1, handbrake: false, autoGas: false, left: false, right: false, steerAnalog: 0, launchHold: false };
+    const launchHold = (startTimer >= 0 && startTimer < 2.75);
     // Check ALL connected physical Bluetooth/USB gamepads first (auto-takes over from AI cruise!)
     let gpSteer = 0, gpGas = 0, gpBrake = 0, gpHb = false;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -2054,7 +2238,13 @@ export function bootBeiyiGame() {
       }
       break;
     }
-    if (autoDrive) return computeAutoInput();
+    if (autoDrive) {
+      const ai = computeAutoInput();
+      ai.launchHold = launchHold;
+      // Playful AI engine revving right before green light!
+      if (launchHold) ai.gas = startStage >= 2 ? 0.55 : 0.15;
+      return ai;
+    }
     let touchSteer = touchInput.steerAnalog;
     if (Math.abs(touchSteer) < 0.01 && cancelGraceUntil > 0) {
       const rem = cancelGraceUntil - performance.now();
@@ -2073,6 +2263,7 @@ export function bootBeiyiGame() {
       right: !!(keys.ArrowRight || keys.KeyD),
       steerAnalog,
       steerSens: SENS_LEVELS[sensIdx],
+      launchHold,
     };
   }
 
@@ -2222,6 +2413,11 @@ export function bootBeiyiGame() {
     stepTraffic(dt) { stepTraffic(dt); },
     getMotoOvertakes() { return motoOvertakeCount; },
     getMotoPlayerOvertakes() { return motoPlayerOvertakeCount; },
+    startCountdown() { startRaceCountdown(); },
+    stepStart(dt) { stepStartLights(dt); },
+    stepFinish(dt) { stepFinishSequence(dt); },
+    getStartState() { return { timer: +startTimer.toFixed(2), stage: startStage, holding: startTimer >= 0 && startTimer < 2.75 }; },
+    getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
   };
@@ -2460,12 +2656,14 @@ export function bootBeiyiGame() {
     } else {
       sceneDirty = true;
       tSec += rawDt;
+      stepStartLights(rawDt);
       accum += rawDt;
       const input = readInput();
       while (accum >= DT) {
         phys.step(input, DT, rainLevel);
         accum -= DT;
       }
+      stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
       audio.update(phys, rainLevel);
@@ -2488,7 +2686,28 @@ export function bootBeiyiGame() {
     const shakeY = (Math.random() - 0.5) * phys.camShake * 0.22;
     let fovDeg;
     let camUp = [0, 1, 0];
-    if (camMode === 0) {
+    if (phys.finished) {
+      // Cinematic Victory Orbit Camera gliding around the vehicle past the checkered finish gantry!
+      const orbitR = sp.halfL > 3.0 ? 11.5 : (sp.isMoto ? 5.2 : 6.8);
+      const orbitH = sp.halfL > 3.0 ? 3.6 : 2.15;
+      const ang = finishOrbitAngle + 0.55;
+      const ox = -Math.cos(ang) * phys.fwd[0] + Math.sin(ang) * phys.right[0];
+      const oz = -Math.cos(ang) * phys.fwd[2] + Math.sin(ang) * phys.right[2];
+      const desEye = [
+        phys.pos[0] + ox * orbitR,
+        phys.pos[1] + orbitH,
+        phys.pos[2] + oz * orbitR,
+      ];
+      const groundH = world.sampleLocalHeight(desEye[0], desEye[2]);
+      if (groundH > 0 && desEye[1] < groundH + 1.1) desEye[1] = groundH + 1.1;
+      const desTgt = [phys.pos[0], phys.pos[1] + (sp.halfL > 3.0 ? 1.5 : 0.78), phys.pos[2]];
+      fovDeg = 50;
+      const kE = 1 - Math.exp(-rawDt * 3.8);
+      for (let i = 0; i < 3; i++) {
+        camEye[i] += (desEye[i] - camEye[i]) * kE;
+        camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
+      }
+    } else if (camMode === 0) {
       // Responsive Chase Cam scaled cleanly to motorcycles, cars, SUVs, and 8m heavy 6x4 trucks!
       const baseBack = portrait ? sp.camBackPort : sp.camBack;
       const baseHigh = portrait ? sp.camHighPort : sp.camHigh;
@@ -2567,7 +2786,7 @@ export function bootBeiyiGame() {
 
     // Bespoke First-Person Cockpit Animation (Steering Wheel + Gripping Hands + Live Gauges + Wipers!)
     if (elCockpit) {
-      const isFp = (camMode === 1);
+      const isFp = (camMode === 1 && !phys.finished);
       if (isFp && builtCockpitId !== sp.id) rebuildCockpit(sp.id);
       elCockpit.classList.toggle('show', isFp);
       elCockpit.classList.toggle('moto-fp', !!sp.isMoto);
@@ -2665,7 +2884,7 @@ export function bootBeiyiGame() {
     }
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
-    const drawPlayer = (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0);
   }
 

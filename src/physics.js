@@ -82,9 +82,64 @@ export class JdmPhysics {
     const rf = w.sampleRoad(this.s, this.rf);
     const wetGrip = 1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13;
 
-    if (this.v > 0.5 && !this.finished) this.runTime += dt;
+    if (this.v > 0.5 && !this.finished && !input.launchHold) this.runTime += dt;
     this.driftBannerTimer = Math.max(0, this.driftBannerTimer - dt);
     this.shiftCut = Math.max(0, this.shiftCut - dt);
+
+    // ===== STARTING GRID LAUNCH HOLD (Red Lights Countdown: hold vehicle planted, allow revving RPM & boost!) =====
+    if (input.launchHold && !this.finished) {
+      const rawGas = typeof input.gas === 'number' ? Math.max(0, Math.min(1, input.gas)) : (input.gas ? 1 : 0);
+      this.throttle += (rawGas - this.throttle) * Math.min(1, dt * 16);
+      this.brake = 1.0;
+      this.v = 0;
+      this.steer *= Math.max(0, 1 - dt * 10);
+      this.slip = 0;
+      const revTarget = sp.idleRpm + this.throttle * (sp.redline - sp.idleRpm) * 0.78;
+      this.rpm += (revTarget - this.rpm) * Math.min(1, dt * 11);
+      if (sp.hasTurbo) {
+        const tgtB = this.throttle > 0.25 ? (this.throttle * 0.85) : -0.35;
+        this.boost += (tgtB - this.boost) * Math.min(1, dt * 5);
+      } else {
+        this.boost = 0;
+      }
+      if (!sp.isCvt && sp.audioType !== 'diesel' && this.prevThrottle > 0.55 && rawGas < 0.2 && this.rpm > sp.redline * 0.55) {
+        this.backfire = 1.0;
+      }
+      this.prevThrottle = rawGas;
+      this.backfire = Math.max(0, this.backfire - dt * 6.5);
+      this.pitch += (-this.throttle * 0.018 - this.pitch) * Math.min(1, dt * 10);
+      this.roll *= Math.max(0, 1 - dt * 10);
+      this.accelG = 0;
+      this._syncPose();
+      this._stepParticles(dt);
+      return;
+    }
+
+    // ===== POST-FINISH CELEBRATORY COAST-DOWN (Smoothly glides past checkered gantry to a clean stop, zero sparks!) =====
+    if (this.finished) {
+      this.throttle = 0;
+      this.brake = this.v > 0.6 ? 0.55 : 1.0;
+      this.handbrake = 0;
+      this.driftActive = false;
+      this.slip *= Math.max(0, 1 - dt * 10);
+      this.steer *= Math.max(0, 1 - dt * 10);
+      this.yawRel *= Math.max(0, 1 - dt * 6);
+      this.v = Math.max(0, this.v - 11.5 * dt);
+      this.s += dir * this.v * dt;
+      // Gently align into right-hand lane while gliding past finish gantry
+      this.d += (dir * 2.05 - this.d) * Math.min(1, dt * 2.5);
+      this.s = Math.max(14, Math.min(w.lengthM - 14, this.s));
+      this.rpm += (sp.idleRpm - this.rpm) * Math.min(1, dt * 5);
+      this.boost += (-0.4 - this.boost) * Math.min(1, dt * 6);
+      this.pitch *= Math.max(0, 1 - dt * 8);
+      this.roll  *= Math.max(0, 1 - dt * 8);
+      this.accelG *= Math.max(0, 1 - dt * 8);
+      this.wheelSpin += (this.v / sp.wheelR) * dt;
+      this.camShake = 0;
+      this._syncPose();
+      this._stepParticles(dt);
+      return;
+    }
 
     // Smooth driver inputs (supports analog gas/brake from 2D joystick or gamepad + optional Smart Auto-Gas!)
     const tgtBrk = typeof input.brake === 'number' ? Math.max(0, Math.min(1, input.brake)) : (input.brake ? 1 : 0);
@@ -300,16 +355,15 @@ export class JdmPhysics {
       }
     }
 
+    // Exact Checkered Finish Line Crossing (Downhill Toucheng gantry at lengthM - 95m; Uphill Shipei gate at 68m!)
     if (dir === 1) {
       if (this.s < 8) { this.s = 8; this.v = Math.max(0, this.v); }
-      if (this.s >= w.lengthM - 35) {
-        this.s = w.lengthM - 35;
+      if (this.s >= w.lengthM - 95) {
         this.finished = true;
       }
     } else {
       if (this.s > w.lengthM - 25) { this.s = w.lengthM - 25; this.v = Math.max(0, this.v); }
-      if (this.s <= 35) {
-        this.s = 35;
+      if (this.s <= 68) {
         this.finished = true;
       }
     }

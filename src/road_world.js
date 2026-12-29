@@ -829,11 +829,31 @@ export class BeiyiWorld {
       kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
     }
 
-    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 68.5K Finish
-    for (const gs of [160, 4000, 8500, this.lengthM - 30]) {
+    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 69.6K Toucheng Finish/Start Line (with 85m runoff!)
+    for (const gs of [160, 4000, 8500, this.lengthM - 95]) {
       this.sampleRoad(gs, rf);
       const yaw = Math.atan2(rf.fx, rf.fz);
       gantries.push(rf.x, rf.y, rf.z, yaw, 1, 1, 1, 0.5);
+    }
+
+    // Checkered Racing Start / Finish Line Asphalt Strip (placed at Shipei 68m & Toucheng lengthM - 95m!)
+    const checkeredM = makeMesh();
+    const tiles = 16;
+    const tileW = 8.4 / tiles;
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < tiles; c++) {
+        const isW = ((r + c) % 2) === 0;
+        const cx = -4.2 + (c + 0.5) * tileW;
+        const cz = (r - 0.5) * 0.58;
+        const v = isW ? 0.96 : 0.06;
+        checkeredM.box(cx, 0.045, cz, tileW * 0.5, 0.012, 0.29, v, v, v, isW ? 0.35 : 0.0);
+      }
+    }
+    const finishLines = [];
+    for (const fs of [68, this.lengthM - 95]) {
+      this.sampleRoad(fs, rf);
+      const fyaw = Math.atan2(rf.fx, rf.fz);
+      finishLines.push(rf.x, rf.y, rf.z, fyaw, 1, 1, 1, 0.5);
     }
 
     // 98 Real OSM Buildings along Nine Bends & Toucheng foothills!
@@ -891,6 +911,7 @@ export class BeiyiWorld {
       uploadInstanced(mirM, mirrors),
       uploadInstanced(kmM, kms),
       uploadInstanced(gantryM, gantries),
+      uploadInstanced(checkeredM, finishLines),
       uploadInstanced(bldHouseM, houses),
       uploadInstanced(bldShedM, sheds),
       uploadInstanced(towerM, towers),

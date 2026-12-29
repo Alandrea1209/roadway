@@ -505,6 +505,133 @@
     border-radius: 999px; padding: 4px 12px; font-size: 11px; font-weight: 800; pointer-events: none; z-index: 4;
     white-space: nowrap;
   }
+
+  /* ===== RACING START LIGHTS GANTRY (RED -> GREEN LAUNCH COUNTDOWN) ===== */
+  #start-lights {
+    position: absolute; top: 18%; left: 50%; transform: translateX(-50%) scale(0.94);
+    z-index: 44; pointer-events: none; opacity: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
+  }
+  #start-lights.show { opacity: 1; transform: translateX(-50%) scale(1.0); }
+  .sl-gantry {
+    display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 16px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(6, 9, 16, 0.96));
+    border: 2px solid rgba(148, 163, 184, 0.35);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.14);
+  }
+  .sl-bulb {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #27303f, #0b101b 70%);
+    border: 2px solid #334155; box-shadow: inset 0 2px 5px rgba(0,0,0,0.85);
+    transition: background 0.08s, box-shadow 0.08s, border-color 0.08s, transform 0.1s;
+  }
+  .sl-bulb.red {
+    background: radial-gradient(circle at 35% 35%, #fca5a5, #ef4444 48%, #991b1b 100%);
+    border-color: #fecaca; transform: scale(1.08);
+    box-shadow: 0 0 18px rgba(239, 68, 68, 0.95), 0 0 34px rgba(239, 68, 68, 0.55);
+  }
+  .sl-bulb.green {
+    background: radial-gradient(circle at 35% 35%, #bbf7d0, #22c55e 48%, #15803d 100%);
+    border-color: #dcfce7; transform: scale(1.12);
+    box-shadow: 0 0 22px rgba(34, 197, 94, 0.98), 0 0 42px rgba(34, 197, 94, 0.65);
+  }
+  .sl-text {
+    font-style: italic; font-weight: 900; font-size: clamp(14px, 3vw, 20px); letter-spacing: 0.08em;
+    color: #f8fafc; text-shadow: 0 3px 14px rgba(0,0,0,0.9);
+    background: rgba(6, 10, 18, 0.72); border: 1px solid rgba(255,255,255,0.16);
+    padding: 3px 14px; border-radius: 999px; white-space: nowrap;
+  }
+  #start-lights.go .sl-text { color: #86efac; border-color: rgba(34,197,94,0.75); background: rgba(6,78,59,0.86); }
+
+  /* ===== CHECKERED FINISH LINE SWEEP BANNER & RESULT MODAL ===== */
+  #finish-banner {
+    position: absolute; top: 34%; left: 0; right: 0; z-index: 52; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    opacity: 0; transform: scale(1.18);
+    transition: opacity 0.28s ease, transform 0.36s cubic-bezier(0.22, 1.2, 0.36, 1);
+  }
+  #finish-banner.show { opacity: 1; transform: scale(1.0); }
+  .fb-ribbon {
+    width: 100%; padding: 10px 18px; text-align: center;
+    background: linear-gradient(90deg, rgba(6,10,18,0), rgba(8,12,22,0.90) 20%, rgba(8,12,22,0.90) 80%, rgba(6,10,18,0));
+    border-top: 4px dashed rgba(255,255,255,0.88); border-bottom: 4px dashed rgba(250,204,21,0.92);
+    box-shadow: 0 12px 36px rgba(0,0,0,0.7);
+  }
+  .fb-title {
+    font-style: italic; font-weight: 900; font-size: clamp(24px, 5vw, 38px); letter-spacing: 0.12em;
+    color: #fef08a; text-shadow: 0 4px 18px rgba(250,204,21,0.65);
+  }
+  .fb-sub { font-size: clamp(12px, 2.4vw, 15px); font-weight: 800; color: #e2e8f0; margin-top: 2px; }
+
+  #finish-modal {
+    display: none; position: absolute; inset: 0; z-index: 66;
+    background: rgba(4, 7, 14, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    align-items: center; justify-content: center; padding: 10px;
+  }
+  #finish-modal.open { display: flex; animation: fmFadeIn 0.32s ease-out; }
+  @keyframes fmFadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+  .fm-card {
+    width: min(540px, 96%); max-height: 95%; background: rgba(11, 16, 28, 0.96);
+    border: 1.5px solid rgba(250, 204, 21, 0.45); border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.85); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .fm-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 15px;
+    background: linear-gradient(135deg, rgba(250,204,21,0.22), rgba(234,88,12,0.14));
+    border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;
+  }
+  .fm-head h3 { font-size: 16px; font-weight: 900; color: #fef08a; letter-spacing: 0.04em; }
+  .fm-route { font-size: 11px; color: rgba(226,232,240,0.82); margin-top: 2px; }
+  .fm-rank {
+    min-width: 42px; height: 42px; border-radius: 11px; font-style: italic; font-weight: 900; font-size: 21px;
+    background: linear-gradient(135deg, #fde047, #f59e0b); color: #090d16;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(245,158,11,0.45);
+  }
+  .fm-body { padding: 10px 15px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1 1 auto; }
+  .fm-time-box {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 7px 12px;
+  }
+  .fm-time-val { font-family: monospace; font-size: clamp(22px, 4.6vw, 32px); font-weight: 900; color: #fff; letter-spacing: 0.02em; }
+  .fm-best { font-size: 11px; font-weight: 800; color: #86efac; white-space: nowrap; }
+  .fm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .fm-stat {
+    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 9px; padding: 6px 9px; font-size: 10.5px; color: rgba(203,213,225,0.82);
+  }
+  .fm-stat b { display: block; font-size: 13px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .fm-stat b.red { color: #fca5a5; }
+  .fm-foot {
+    padding: 8px 13px 10px; display: flex; gap: 7px; flex-wrap: wrap; flex-shrink: 0;
+    border-top: 1px solid rgba(255,255,255,0.10); background: rgba(6,10,18,0.72);
+  }
+  .fm-btn {
+    flex: 1 1 110px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.09); color: #f8fafc; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .fm-btn.primary {
+    border: none; background: linear-gradient(135deg, #facc15, #f59e0b); color: #090d16; font-weight: 900;
+    box-shadow: 0 5px 16px rgba(245,158,11,0.35);
+  }
+  .fm-btn.photos { border-color: rgba(248,113,113,0.55); color: #fecaca; background: rgba(185,28,28,0.28); }
+  @media (max-height: 440px) {
+    #finish-modal { padding: 6px; }
+    .fm-card { width: min(580px, 97%); max-height: 97%; border-radius: 15px; }
+    .fm-head { padding: 7px 13px; }
+    .fm-head h3 { font-size: 14.5px; }
+    .fm-route { font-size: 10.5px; margin-top: 1px; }
+    .fm-rank { min-width: 36px; height: 36px; font-size: 18px; border-radius: 9px; }
+    .fm-body { padding: 7px 13px; gap: 6px; }
+    .fm-time-box { padding: 5px 11px; border-radius: 9px; }
+    .fm-time-val { font-size: 22px; }
+    .fm-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .fm-stat { padding: 5px 7px; font-size: 9.5px; border-radius: 8px; }
+    .fm-stat b { font-size: 11.5px; margin-top: 1px; }
+    .fm-foot { padding: 7px 12px 8px; gap: 6px; }
+    .fm-btn { height: 33px; font-size: 11.5px; border-radius: 9px; }
+  }
   .pm-info {
     display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
     background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
@@ -860,7 +987,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v19</h2>
+      <h2>台9線 北宜公路 · 駕駛設定 v20</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1027,7 +1154,52 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v19 等待觸控...</div>
+<!-- Racing Start Lights Countdown Gantry (Red -> Green) -->
+<div id="start-lights">
+  <div class="sl-gantry">
+    <div class="sl-bulb" id="sl-b0"></div>
+    <div class="sl-bulb" id="sl-b1"></div>
+    <div class="sl-bulb" id="sl-b2"></div>
+    <div class="sl-bulb" id="sl-b3"></div>
+    <div class="sl-bulb" id="sl-b4"></div>
+  </div>
+  <div class="sl-text" id="sl-text">起跑準備 · 可踩油門拉轉</div>
+</div>
+
+<!-- Checkered Finish Line Crossing Banner -->
+<div id="finish-banner">
+  <div class="fb-ribbon">
+    <div class="fb-title">🏁 FINISH!</div>
+    <div class="fb-sub" id="fb-sub">抵達頭城二城終點！</div>
+  </div>
+</div>
+
+<!-- Finish Run Summary Modal -->
+<div id="finish-modal">
+  <div class="fm-card">
+    <div class="fm-head">
+      <div>
+        <h3 id="fm-title">🏁 北宜公路完賽！</h3>
+        <div class="fm-route" id="fm-route">⬇ 石牌 56.5K → 頭城 69.7K</div>
+      </div>
+      <div class="fm-rank" id="fm-rank">S</div>
+    </div>
+    <div class="fm-body">
+      <div class="fm-time-box">
+        <div class="fm-time-val" id="fm-time">00:00.0</div>
+        <div class="fm-best" id="fm-best">🏆 新紀錄！</div>
+      </div>
+      <div class="fm-grid" id="fm-grid"></div>
+    </div>
+    <div class="fm-foot">
+      <button class="fm-btn primary" id="fm-retry" type="button">↺ 再跑一次</button>
+      <button class="fm-btn" id="fm-reverse" type="button">⬆ 反向挑戰</button>
+      <button class="fm-btn photos" id="fm-photos" type="button" style="display:none;">📸 舉發相簿</button>
+    </div>
+  </div>
+</div>
+
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v20 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -3913,11 +4085,31 @@ class BeiyiWorld {
       kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
     }
 
-    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 68.5K Finish
-    for (const gs of [160, 4000, 8500, this.lengthM - 30]) {
+    // Average Speed Camera Gantries at 56.5K (160m), 60.5K, 65.0K, and 69.6K Toucheng Finish/Start Line (with 85m runoff!)
+    for (const gs of [160, 4000, 8500, this.lengthM - 95]) {
       this.sampleRoad(gs, rf);
       const yaw = Math.atan2(rf.fx, rf.fz);
       gantries.push(rf.x, rf.y, rf.z, yaw, 1, 1, 1, 0.5);
+    }
+
+    // Checkered Racing Start / Finish Line Asphalt Strip (placed at Shipei 68m & Toucheng lengthM - 95m!)
+    const checkeredM = makeMesh();
+    const tiles = 16;
+    const tileW = 8.4 / tiles;
+    for (let r = 0; r < 2; r++) {
+      for (let c = 0; c < tiles; c++) {
+        const isW = ((r + c) % 2) === 0;
+        const cx = -4.2 + (c + 0.5) * tileW;
+        const cz = (r - 0.5) * 0.58;
+        const v = isW ? 0.96 : 0.06;
+        checkeredM.box(cx, 0.045, cz, tileW * 0.5, 0.012, 0.29, v, v, v, isW ? 0.35 : 0.0);
+      }
+    }
+    const finishLines = [];
+    for (const fs of [68, this.lengthM - 95]) {
+      this.sampleRoad(fs, rf);
+      const fyaw = Math.atan2(rf.fx, rf.fz);
+      finishLines.push(rf.x, rf.y, rf.z, fyaw, 1, 1, 1, 0.5);
     }
 
     // 98 Real OSM Buildings along Nine Bends & Toucheng foothills!
@@ -3975,6 +4167,7 @@ class BeiyiWorld {
       uploadInstanced(mirM, mirrors),
       uploadInstanced(kmM, kms),
       uploadInstanced(gantryM, gantries),
+      uploadInstanced(checkeredM, finishLines),
       uploadInstanced(bldHouseM, houses),
       uploadInstanced(bldShedM, sheds),
       uploadInstanced(towerM, towers),
@@ -4605,9 +4798,64 @@ class JdmPhysics {
     const rf = w.sampleRoad(this.s, this.rf);
     const wetGrip = 1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13;
 
-    if (this.v > 0.5 && !this.finished) this.runTime += dt;
+    if (this.v > 0.5 && !this.finished && !input.launchHold) this.runTime += dt;
     this.driftBannerTimer = Math.max(0, this.driftBannerTimer - dt);
     this.shiftCut = Math.max(0, this.shiftCut - dt);
+
+    // ===== STARTING GRID LAUNCH HOLD (Red Lights Countdown: hold vehicle planted, allow revving RPM & boost!) =====
+    if (input.launchHold && !this.finished) {
+      const rawGas = typeof input.gas === 'number' ? Math.max(0, Math.min(1, input.gas)) : (input.gas ? 1 : 0);
+      this.throttle += (rawGas - this.throttle) * Math.min(1, dt * 16);
+      this.brake = 1.0;
+      this.v = 0;
+      this.steer *= Math.max(0, 1 - dt * 10);
+      this.slip = 0;
+      const revTarget = sp.idleRpm + this.throttle * (sp.redline - sp.idleRpm) * 0.78;
+      this.rpm += (revTarget - this.rpm) * Math.min(1, dt * 11);
+      if (sp.hasTurbo) {
+        const tgtB = this.throttle > 0.25 ? (this.throttle * 0.85) : -0.35;
+        this.boost += (tgtB - this.boost) * Math.min(1, dt * 5);
+      } else {
+        this.boost = 0;
+      }
+      if (!sp.isCvt && sp.audioType !== 'diesel' && this.prevThrottle > 0.55 && rawGas < 0.2 && this.rpm > sp.redline * 0.55) {
+        this.backfire = 1.0;
+      }
+      this.prevThrottle = rawGas;
+      this.backfire = Math.max(0, this.backfire - dt * 6.5);
+      this.pitch += (-this.throttle * 0.018 - this.pitch) * Math.min(1, dt * 10);
+      this.roll *= Math.max(0, 1 - dt * 10);
+      this.accelG = 0;
+      this._syncPose();
+      this._stepParticles(dt);
+      return;
+    }
+
+    // ===== POST-FINISH CELEBRATORY COAST-DOWN (Smoothly glides past checkered gantry to a clean stop, zero sparks!) =====
+    if (this.finished) {
+      this.throttle = 0;
+      this.brake = this.v > 0.6 ? 0.55 : 1.0;
+      this.handbrake = 0;
+      this.driftActive = false;
+      this.slip *= Math.max(0, 1 - dt * 10);
+      this.steer *= Math.max(0, 1 - dt * 10);
+      this.yawRel *= Math.max(0, 1 - dt * 6);
+      this.v = Math.max(0, this.v - 11.5 * dt);
+      this.s += dir * this.v * dt;
+      // Gently align into right-hand lane while gliding past finish gantry
+      this.d += (dir * 2.05 - this.d) * Math.min(1, dt * 2.5);
+      this.s = Math.max(14, Math.min(w.lengthM - 14, this.s));
+      this.rpm += (sp.idleRpm - this.rpm) * Math.min(1, dt * 5);
+      this.boost += (-0.4 - this.boost) * Math.min(1, dt * 6);
+      this.pitch *= Math.max(0, 1 - dt * 8);
+      this.roll  *= Math.max(0, 1 - dt * 8);
+      this.accelG *= Math.max(0, 1 - dt * 8);
+      this.wheelSpin += (this.v / sp.wheelR) * dt;
+      this.camShake = 0;
+      this._syncPose();
+      this._stepParticles(dt);
+      return;
+    }
 
     // Smooth driver inputs (supports analog gas/brake from 2D joystick or gamepad + optional Smart Auto-Gas!)
     const tgtBrk = typeof input.brake === 'number' ? Math.max(0, Math.min(1, input.brake)) : (input.brake ? 1 : 0);
@@ -4823,16 +5071,15 @@ class JdmPhysics {
       }
     }
 
+    // Exact Checkered Finish Line Crossing (Downhill Toucheng gantry at lengthM - 95m; Uphill Shipei gate at 68m!)
     if (dir === 1) {
       if (this.s < 8) { this.s = 8; this.v = Math.max(0, this.v); }
-      if (this.s >= w.lengthM - 35) {
-        this.s = w.lengthM - 35;
+      if (this.s >= w.lengthM - 95) {
         this.finished = true;
       }
     } else {
       if (this.s > w.lengthM - 25) { this.s = w.lengthM - 25; this.v = Math.max(0, this.v); }
-      if (this.s <= 35) {
-        this.s = 35;
+      if (this.s <= 68) {
         this.finished = true;
       }
     }
@@ -5252,6 +5499,45 @@ class JdmAudio {
         g.gain.exponentialRampToValueAtTime(0.001, t + dt + 0.075);
         osc.connect(g); g.connect(this.master);
         osc.start(t + dt); osc.stop(t + dt + 0.08);
+      }
+    } catch {}
+  }
+
+  playStartBeep(isGo = false) {
+    if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const freqs = isGo ? [1046.5, 1568.0] : [523.25];
+      const dur = isGo ? 0.42 : 0.16;
+      for (const f of freqs) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = isGo ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(isGo ? 0.24 : 0.22, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t); osc.stop(t + dur + 0.02);
+      }
+    } catch {}
+  }
+
+  playFinishFanfare() {
+    if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const notes = [[523.25, 0.0, 0.18], [659.25, 0.11, 0.18], [783.99, 0.22, 0.22], [1046.5, 0.34, 0.62]];
+      for (const [f, off, dur] of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t + off);
+        g.gain.setValueAtTime(0.001, t + off);
+        g.gain.linearRampToValueAtTime(0.22, t + off + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + off + dur);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t + off); osc.stop(t + off + dur + 0.02);
       }
     } catch {}
   }
@@ -6989,14 +7275,180 @@ function bootBeiyiGame() {
     syncUI();
   }
   let routeDir = 1; // +1 = 石牌→頭城(下坡), -1 = 頭城→石牌(反向出發上坡)
-  const jumpTo = (s, idx = sectorIdx, dir = routeDir) => {
+
+  // ===== RACING START LIGHTS COUNTDOWN (RED -> GREEN) & FINISH LINE CELEBRATION =====
+  const elStartLights = document.getElementById('start-lights');
+  const elSlBulbs = [0, 1, 2, 3, 4].map(i => document.getElementById(`sl-b${i}`));
+  const elSlText  = document.getElementById('sl-text');
+  const elFinishBanner = document.getElementById('finish-banner');
+  const elFbSub   = document.getElementById('fb-sub');
+  const elFinishModal  = document.getElementById('finish-modal');
+  const elFmTitle = document.getElementById('fm-title');
+  const elFmRoute = document.getElementById('fm-route');
+  const elFmRank  = document.getElementById('fm-rank');
+  const elFmTime  = document.getElementById('fm-time');
+  const elFmBest  = document.getElementById('fm-best');
+  const elFmGrid  = document.getElementById('fm-grid');
+  const elFmRetry = document.getElementById('fm-retry');
+  const elFmRev   = document.getElementById('fm-reverse');
+  const elFmPhotos = document.getElementById('fm-photos');
+
+  let startTimer = -1; // -1 = inactive; 0..2.75 = red hold; 2.75..3.75 = GREEN GO!
+  let startStage = -1;
+  let finishTriggered = false;
+  let finishTimer = 0;
+  let finishModalOpen = false;
+  let finishOrbitAngle = 0;
+
+  function clearStartLights() {
+    startTimer = -1;
+    startStage = -1;
+    if (elStartLights) elStartLights.classList.remove('show', 'go');
+    for (const b of elSlBulbs) b?.classList.remove('red', 'green');
+  }
+
+  function startRaceCountdown() {
+    clearFinishState();
+    startTimer = 0;
+    startStage = 0;
+    if (elStartLights) {
+      elStartLights.classList.remove('go');
+      elStartLights.classList.add('show');
+    }
+    for (const b of elSlBulbs) b?.classList.remove('red', 'green');
+    if (elSlText) elSlText.textContent = routeDir === -1 ? '⬆ 頭城上坡起跑準備 · 可先拉轉！' : '⬇ 石牌下坡起跑準備 · 可先拉轉！';
+  }
+
+  function stepStartLights(dt) {
+    if (startTimer < 0) return;
+    startTimer += dt;
+    let nextStage = 0;
+    if (startTimer >= 3.75) {
+      clearStartLights();
+      return;
+    } else if (startTimer >= 2.75) {
+      nextStage = 4; // GREEN GO!
+    } else if (startTimer >= 1.95) {
+      nextStage = 3; // 5 RED (1)
+    } else if (startTimer >= 1.25) {
+      nextStage = 2; // 3 RED (2)
+    } else if (startTimer >= 0.55) {
+      nextStage = 1; // 1 RED (3)
+    }
+    if (nextStage !== startStage) {
+      startStage = nextStage;
+      if (nextStage === 1) {
+        elSlBulbs[0]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '3 · 準備起步';
+        audio.playStartBeep(false);
+      } else if (nextStage === 2) {
+        for (let i = 0; i < 3; i++) elSlBulbs[i]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '2 · 引擎待命';
+        audio.playStartBeep(false);
+      } else if (nextStage === 3) {
+        for (let i = 0; i < 5; i++) elSlBulbs[i]?.classList.add('red');
+        if (elSlText) elSlText.textContent = '1 · 蓄勢待發！';
+        audio.playStartBeep(false);
+      } else if (nextStage === 4) {
+        for (let i = 0; i < 5; i++) {
+          elSlBulbs[i]?.classList.remove('red');
+          elSlBulbs[i]?.classList.add('green');
+        }
+        elStartLights?.classList.add('go');
+        if (elSlText) elSlText.textContent = '🟢 GO!! 全力出發！';
+        audio.playStartBeep(true);
+        // Launch-control takeoff surge if driver revved during red lights!
+        if (phys.throttle > 0.35 && phys.v < 1.5) {
+          phys.v = phys.spec.id === 'superbike' ? 3.2 : (phys.spec.halfL > 3.0 ? 1.0 : 2.2);
+          phys.backfire = Math.max(phys.backfire, 0.75);
+        }
+      }
+    }
+  }
+
+  function clearFinishState() {
+    finishTriggered = false;
+    finishTimer = 0;
+    finishModalOpen = false;
+    finishOrbitAngle = 0;
+    elFinishBanner?.classList.remove('show');
+    elFinishModal?.classList.remove('open');
+  }
+
+  function formatRaceTime(sec) {
+    const mm = Math.floor(sec / 60);
+    const ss = (sec % 60).toFixed(1).padStart(4, '0');
+    return `${String(mm).padStart(2, '0')}:${ss}`;
+  }
+
+  function openFinishModal() {
+    if (!elFinishModal) return;
+    finishModalOpen = true;
+    elFinishBanner?.classList.remove('show');
+    clearAllTouchState();
+    const pDir = phys.dir || 1;
+    const tStr = formatRaceTime(phys.runTime);
+    const bestKey = pDir === -1 ? 'beiyi_best_up' : 'beiyi_best_down';
+    let isNewBest = false;
+    let bestStr = tStr;
+    try {
+      const prev = parseFloat(localStorage.getItem(bestKey) || '0');
+      if (phys.runTime > 5 && (!prev || phys.runTime < prev)) {
+        localStorage.setItem(bestKey, String(phys.runTime));
+        isNewBest = true;
+      } else if (prev > 0) {
+        bestStr = formatRaceTime(prev);
+      }
+    } catch {}
+    const rank = phys.runTime < 340 ? 'S+' : (phys.runTime < 460 ? 'S' : (phys.runTime < 620 ? 'A' : 'B'));
+    if (elFmTitle) elFmTitle.textContent = pDir === -1 ? '🏁 攻頂石牌縣界公園！' : '🏁 抵達頭城二城終點！';
+    if (elFmRoute) elFmRoute.textContent = pDir === -1 ? '⬆ 反向挑戰 · 頭城 69.6K → 石牌 56.5K' : '⬇ 正向下坡 · 石牌 56.5K → 頭城 69.6K';
+    if (elFmRank)  elFmRank.textContent  = rank;
+    if (elFmTime)  elFmTime.textContent  = tStr;
+    if (elFmBest)  elFmBest.textContent  = isNewBest ? '🏆 刷新最佳紀錄！' : `最佳紀錄 ${bestStr}`;
+    if (elFmGrid) {
+      elFmGrid.innerHTML =
+        `<div class="fm-stat">使用載具<b>${phys.spec.icon} ${phys.spec.name}</b></div>` +
+        `<div class="fm-stat">最高時速<b>${Math.round(phys.topSpeed)} KM/H</b></div>` +
+        `<div class="fm-stat">甩尾總分<b>${Math.round(phys.totalDriftScore).toLocaleString()} PTS</b></div>` +
+        `<div class="fm-stat">測速舉發<b class="${ticketCount > 0 ? 'red' : ''}">${ticketCount > 0 ? `${ticketCount} 張 · NT$${totalFines.toLocaleString()}` : '0 張 · 完美守法 🎉'}</b></div>`;
+    }
+    if (elFmRev) elFmRev.textContent = pDir === -1 ? '⬇ 正向挑戰（石牌下坡）' : '⬆ 反向挑戰（頭城上坡）';
+    if (elFmPhotos) elFmPhotos.style.display = ticketPhotos.length > 0 ? 'inline-flex' : 'none';
+    elFinishModal.classList.add('open');
+  }
+
+  function stepFinishSequence(dt) {
+    if (!phys.finished) return;
+    if (!finishTriggered) {
+      finishTriggered = true;
+      finishTimer = 0;
+      finishOrbitAngle = 0;
+      clearStartLights();
+      audio.playFinishFanfare();
+      if (elFbSub) elFbSub.textContent = (phys.dir === -1)
+        ? `攻頂石牌縣界公園！成績 ${formatRaceTime(phys.runTime)}`
+        : `抵達頭城二城終點！成績 ${formatRaceTime(phys.runTime)}`;
+      elFinishBanner?.classList.add('show');
+    }
+    finishTimer += dt;
+    finishOrbitAngle += dt * 0.65;
+    if (!finishModalOpen && finishTimer >= 1.85) {
+      openFinishModal();
+    }
+  }
+
+  const jumpTo = (s, idx = sectorIdx, dir = routeDir, withCountdown = false) => {
     routeDir = dir < 0 ? -1 : 1;
     sectorIdx = idx;
+    clearFinishState();
     const clampedS = Math.max(24, Math.min(world.lengthM - 80, s));
     phys.reset(clampedS, routeDir);
     prevPlayerS = phys.s;
     camFired.fill(0);
     snapCamera();
+    if (withCountdown) startRaceCountdown();
+    else clearStartLights();
     sceneDirty = true;
     syncUI();
   };
@@ -7004,12 +7456,26 @@ function bootBeiyiGame() {
     const nextDir = dir < 0 ? -1 : 1;
     routeDir = nextDir;
     if (jumpStart) {
-      if (nextDir === -1) jumpTo(world.lengthM - 85, 4, -1);
-      else jumpTo(SECTORS[0].s, 0, 1);
+      if (nextDir === -1) jumpTo(world.lengthM - 85, 4, -1, true);
+      else jumpTo(SECTORS[0].s, 0, 1, true);
     } else {
-      jumpTo(phys.s, sectorIdx, nextDir);
+      jumpTo(phys.s, sectorIdx, nextDir, false);
     }
   }
+  elFmRetry?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDirection(routeDir, true);
+  });
+  elFmRev?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setDirection(-routeDir, true);
+  });
+  elFmPhotos?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    elFinishModal?.classList.remove('open');
+    finishModalOpen = false;
+    openPhotoModal();
+  });
   function selectVehicle(idx) {
     vehicleIdx = ((idx % VEHICLE_SPECS.length) + VEHICLE_SPECS.length) % VEHICLE_SPECS.length;
     phys.setVehicle(VEHICLE_SPECS[vehicleIdx]);
@@ -7023,6 +7489,9 @@ function bootBeiyiGame() {
     if (autoDrive) { autoDrive = false; syncUI(); }
     audio.start();
   };
+
+  // Start the very first run at 56.5K Shipei County Line with authentic Red -> Green Racing Start Lights!
+  startRaceCountdown();
 
   // DOM References
   const elDrawerBackdrop = document.getElementById('drawer-backdrop');
@@ -7176,7 +7645,7 @@ function bootBeiyiGame() {
       const i = +btn.dataset.sec;
       const targetS = i === 4 ? (world.lengthM - 85) : SECTORS[i].s;
       const nextDir = i === 4 ? -1 : (i === 0 ? 1 : routeDir);
-      jumpTo(targetS, i, nextDir);
+      jumpTo(targetS, i, nextDir, i === 0 || i === 4);
       menuOpen = false; syncUI();
     };
   });
@@ -7733,7 +8202,8 @@ function bootBeiyiGame() {
   }
 
   function readInput() {
-    if (menuOpen || photoModalOpen || lightboxOpen) return { gas: 0, brake: 1, handbrake: false, autoGas: false, left: false, right: false, steerAnalog: 0 };
+    if (menuOpen || photoModalOpen || lightboxOpen) return { gas: 0, brake: 1, handbrake: false, autoGas: false, left: false, right: false, steerAnalog: 0, launchHold: false };
+    const launchHold = (startTimer >= 0 && startTimer < 2.75);
     // Check ALL connected physical Bluetooth/USB gamepads first (auto-takes over from AI cruise!)
     let gpSteer = 0, gpGas = 0, gpBrake = 0, gpHb = false;
     const pads = navigator.getGamepads ? navigator.getGamepads() : [];
@@ -7748,7 +8218,13 @@ function bootBeiyiGame() {
       }
       break;
     }
-    if (autoDrive) return computeAutoInput();
+    if (autoDrive) {
+      const ai = computeAutoInput();
+      ai.launchHold = launchHold;
+      // Playful AI engine revving right before green light!
+      if (launchHold) ai.gas = startStage >= 2 ? 0.55 : 0.15;
+      return ai;
+    }
     let touchSteer = touchInput.steerAnalog;
     if (Math.abs(touchSteer) < 0.01 && cancelGraceUntil > 0) {
       const rem = cancelGraceUntil - performance.now();
@@ -7767,6 +8243,7 @@ function bootBeiyiGame() {
       right: !!(keys.ArrowRight || keys.KeyD),
       steerAnalog,
       steerSens: SENS_LEVELS[sensIdx],
+      launchHold,
     };
   }
 
@@ -7916,6 +8393,11 @@ function bootBeiyiGame() {
     stepTraffic(dt) { stepTraffic(dt); },
     getMotoOvertakes() { return motoOvertakeCount; },
     getMotoPlayerOvertakes() { return motoPlayerOvertakeCount; },
+    startCountdown() { startRaceCountdown(); },
+    stepStart(dt) { stepStartLights(dt); },
+    stepFinish(dt) { stepFinishSequence(dt); },
+    getStartState() { return { timer: +startTimer.toFixed(2), stage: startStage, holding: startTimer >= 0 && startTimer < 2.75 }; },
+    getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
   };
@@ -8154,12 +8636,14 @@ function bootBeiyiGame() {
     } else {
       sceneDirty = true;
       tSec += rawDt;
+      stepStartLights(rawDt);
       accum += rawDt;
       const input = readInput();
       while (accum >= DT) {
         phys.step(input, DT, rainLevel);
         accum -= DT;
       }
+      stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
       audio.update(phys, rainLevel);
@@ -8182,7 +8666,28 @@ function bootBeiyiGame() {
     const shakeY = (Math.random() - 0.5) * phys.camShake * 0.22;
     let fovDeg;
     let camUp = [0, 1, 0];
-    if (camMode === 0) {
+    if (phys.finished) {
+      // Cinematic Victory Orbit Camera gliding around the vehicle past the checkered finish gantry!
+      const orbitR = sp.halfL > 3.0 ? 11.5 : (sp.isMoto ? 5.2 : 6.8);
+      const orbitH = sp.halfL > 3.0 ? 3.6 : 2.15;
+      const ang = finishOrbitAngle + 0.55;
+      const ox = -Math.cos(ang) * phys.fwd[0] + Math.sin(ang) * phys.right[0];
+      const oz = -Math.cos(ang) * phys.fwd[2] + Math.sin(ang) * phys.right[2];
+      const desEye = [
+        phys.pos[0] + ox * orbitR,
+        phys.pos[1] + orbitH,
+        phys.pos[2] + oz * orbitR,
+      ];
+      const groundH = world.sampleLocalHeight(desEye[0], desEye[2]);
+      if (groundH > 0 && desEye[1] < groundH + 1.1) desEye[1] = groundH + 1.1;
+      const desTgt = [phys.pos[0], phys.pos[1] + (sp.halfL > 3.0 ? 1.5 : 0.78), phys.pos[2]];
+      fovDeg = 50;
+      const kE = 1 - Math.exp(-rawDt * 3.8);
+      for (let i = 0; i < 3; i++) {
+        camEye[i] += (desEye[i] - camEye[i]) * kE;
+        camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
+      }
+    } else if (camMode === 0) {
       // Responsive Chase Cam scaled cleanly to motorcycles, cars, SUVs, and 8m heavy 6x4 trucks!
       const baseBack = portrait ? sp.camBackPort : sp.camBack;
       const baseHigh = portrait ? sp.camHighPort : sp.camHigh;
@@ -8261,7 +8766,7 @@ function bootBeiyiGame() {
 
     // Bespoke First-Person Cockpit Animation (Steering Wheel + Gripping Hands + Live Gauges + Wipers!)
     if (elCockpit) {
-      const isFp = (camMode === 1);
+      const isFp = (camMode === 1 && !phys.finished);
       if (isFp && builtCockpitId !== sp.id) rebuildCockpit(sp.id);
       elCockpit.classList.toggle('show', isFp);
       elCockpit.classList.toggle('moto-fp', !!sp.isMoto);
@@ -8359,7 +8864,7 @@ function bootBeiyiGame() {
     }
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
-    const drawPlayer = (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0);
   }
 

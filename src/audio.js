@@ -252,6 +252,45 @@ export class JdmAudio {
     } catch {}
   }
 
+  playStartBeep(isGo = false) {
+    if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const freqs = isGo ? [1046.5, 1568.0] : [523.25];
+      const dur = isGo ? 0.42 : 0.16;
+      for (const f of freqs) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = isGo ? 'triangle' : 'sine';
+        osc.frequency.setValueAtTime(f, t);
+        g.gain.setValueAtTime(0.001, t);
+        g.gain.linearRampToValueAtTime(isGo ? 0.24 : 0.22, t + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.001, t + dur);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t); osc.stop(t + dur + 0.02);
+      }
+    } catch {}
+  }
+
+  playFinishFanfare() {
+    if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const notes = [[523.25, 0.0, 0.18], [659.25, 0.11, 0.18], [783.99, 0.22, 0.22], [1046.5, 0.34, 0.62]];
+      for (const [f, off, dur] of notes) {
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(f, t + off);
+        g.gain.setValueAtTime(0.001, t + off);
+        g.gain.linearRampToValueAtTime(0.22, t + off + 0.015);
+        g.gain.exponentialRampToValueAtTime(0.001, t + off + dur);
+        osc.connect(g); g.connect(this.master);
+        osc.start(t + off); osc.stop(t + off + dur + 0.02);
+      }
+    } catch {}
+  }
+
   toggleMute() {
     this.muted = !this.muted;
     if (this.master && this.ctx) {

@@ -505,6 +505,133 @@
     border-radius: 999px; padding: 4px 12px; font-size: 11px; font-weight: 800; pointer-events: none; z-index: 4;
     white-space: nowrap;
   }
+
+  /* ===== RACING START LIGHTS GANTRY (RED -> GREEN LAUNCH COUNTDOWN) ===== */
+  #start-lights {
+    position: absolute; top: 18%; left: 50%; transform: translateX(-50%) scale(0.94);
+    z-index: 44; pointer-events: none; opacity: 0;
+    display: flex; flex-direction: column; align-items: center; gap: 7px;
+    transition: opacity 0.24s ease, transform 0.24s cubic-bezier(0.22, 1.25, 0.36, 1);
+  }
+  #start-lights.show { opacity: 1; transform: translateX(-50%) scale(1.0); }
+  .sl-gantry {
+    display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-radius: 16px;
+    background: linear-gradient(180deg, rgba(15, 23, 42, 0.94), rgba(6, 9, 16, 0.96));
+    border: 2px solid rgba(148, 163, 184, 0.35);
+    box-shadow: 0 14px 36px rgba(0,0,0,0.75), inset 0 1px 0 rgba(255,255,255,0.14);
+  }
+  .sl-bulb {
+    width: 24px; height: 24px; border-radius: 50%;
+    background: radial-gradient(circle at 35% 35%, #27303f, #0b101b 70%);
+    border: 2px solid #334155; box-shadow: inset 0 2px 5px rgba(0,0,0,0.85);
+    transition: background 0.08s, box-shadow 0.08s, border-color 0.08s, transform 0.1s;
+  }
+  .sl-bulb.red {
+    background: radial-gradient(circle at 35% 35%, #fca5a5, #ef4444 48%, #991b1b 100%);
+    border-color: #fecaca; transform: scale(1.08);
+    box-shadow: 0 0 18px rgba(239, 68, 68, 0.95), 0 0 34px rgba(239, 68, 68, 0.55);
+  }
+  .sl-bulb.green {
+    background: radial-gradient(circle at 35% 35%, #bbf7d0, #22c55e 48%, #15803d 100%);
+    border-color: #dcfce7; transform: scale(1.12);
+    box-shadow: 0 0 22px rgba(34, 197, 94, 0.98), 0 0 42px rgba(34, 197, 94, 0.65);
+  }
+  .sl-text {
+    font-style: italic; font-weight: 900; font-size: clamp(14px, 3vw, 20px); letter-spacing: 0.08em;
+    color: #f8fafc; text-shadow: 0 3px 14px rgba(0,0,0,0.9);
+    background: rgba(6, 10, 18, 0.72); border: 1px solid rgba(255,255,255,0.16);
+    padding: 3px 14px; border-radius: 999px; white-space: nowrap;
+  }
+  #start-lights.go .sl-text { color: #86efac; border-color: rgba(34,197,94,0.75); background: rgba(6,78,59,0.86); }
+
+  /* ===== CHECKERED FINISH LINE SWEEP BANNER & RESULT MODAL ===== */
+  #finish-banner {
+    position: absolute; top: 34%; left: 0; right: 0; z-index: 52; pointer-events: none;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+    opacity: 0; transform: scale(1.18);
+    transition: opacity 0.28s ease, transform 0.36s cubic-bezier(0.22, 1.2, 0.36, 1);
+  }
+  #finish-banner.show { opacity: 1; transform: scale(1.0); }
+  .fb-ribbon {
+    width: 100%; padding: 10px 18px; text-align: center;
+    background: linear-gradient(90deg, rgba(6,10,18,0), rgba(8,12,22,0.90) 20%, rgba(8,12,22,0.90) 80%, rgba(6,10,18,0));
+    border-top: 4px dashed rgba(255,255,255,0.88); border-bottom: 4px dashed rgba(250,204,21,0.92);
+    box-shadow: 0 12px 36px rgba(0,0,0,0.7);
+  }
+  .fb-title {
+    font-style: italic; font-weight: 900; font-size: clamp(24px, 5vw, 38px); letter-spacing: 0.12em;
+    color: #fef08a; text-shadow: 0 4px 18px rgba(250,204,21,0.65);
+  }
+  .fb-sub { font-size: clamp(12px, 2.4vw, 15px); font-weight: 800; color: #e2e8f0; margin-top: 2px; }
+
+  #finish-modal {
+    display: none; position: absolute; inset: 0; z-index: 66;
+    background: rgba(4, 7, 14, 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
+    align-items: center; justify-content: center; padding: 10px;
+  }
+  #finish-modal.open { display: flex; animation: fmFadeIn 0.32s ease-out; }
+  @keyframes fmFadeIn { from { opacity: 0; transform: scale(0.95); } to { opacity: 1; transform: scale(1); } }
+  .fm-card {
+    width: min(540px, 96%); max-height: 95%; background: rgba(11, 16, 28, 0.96);
+    border: 1.5px solid rgba(250, 204, 21, 0.45); border-radius: 18px;
+    box-shadow: 0 24px 64px rgba(0,0,0,0.85); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .fm-head {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 15px;
+    background: linear-gradient(135deg, rgba(250,204,21,0.22), rgba(234,88,12,0.14));
+    border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;
+  }
+  .fm-head h3 { font-size: 16px; font-weight: 900; color: #fef08a; letter-spacing: 0.04em; }
+  .fm-route { font-size: 11px; color: rgba(226,232,240,0.82); margin-top: 2px; }
+  .fm-rank {
+    min-width: 42px; height: 42px; border-radius: 11px; font-style: italic; font-weight: 900; font-size: 21px;
+    background: linear-gradient(135deg, #fde047, #f59e0b); color: #090d16;
+    display: flex; align-items: center; justify-content: center;
+    box-shadow: 0 4px 16px rgba(245,158,11,0.45);
+  }
+  .fm-body { padding: 10px 15px; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; flex: 1 1 auto; }
+  .fm-time-box {
+    display: flex; align-items: baseline; justify-content: space-between; gap: 8px;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.10); border-radius: 11px; padding: 7px 12px;
+  }
+  .fm-time-val { font-family: monospace; font-size: clamp(22px, 4.6vw, 32px); font-weight: 900; color: #fff; letter-spacing: 0.02em; }
+  .fm-best { font-size: 11px; font-weight: 800; color: #86efac; white-space: nowrap; }
+  .fm-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px; }
+  .fm-stat {
+    background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 9px; padding: 6px 9px; font-size: 10.5px; color: rgba(203,213,225,0.82);
+  }
+  .fm-stat b { display: block; font-size: 13px; color: #f8fafc; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .fm-stat b.red { color: #fca5a5; }
+  .fm-foot {
+    padding: 8px 13px 10px; display: flex; gap: 7px; flex-wrap: wrap; flex-shrink: 0;
+    border-top: 1px solid rgba(255,255,255,0.10); background: rgba(6,10,18,0.72);
+  }
+  .fm-btn {
+    flex: 1 1 110px; height: 36px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.2);
+    background: rgba(255,255,255,0.09); color: #f8fafc; font-size: 12px; font-weight: 800; cursor: pointer;
+  }
+  .fm-btn.primary {
+    border: none; background: linear-gradient(135deg, #facc15, #f59e0b); color: #090d16; font-weight: 900;
+    box-shadow: 0 5px 16px rgba(245,158,11,0.35);
+  }
+  .fm-btn.photos { border-color: rgba(248,113,113,0.55); color: #fecaca; background: rgba(185,28,28,0.28); }
+  @media (max-height: 440px) {
+    #finish-modal { padding: 6px; }
+    .fm-card { width: min(580px, 97%); max-height: 97%; border-radius: 15px; }
+    .fm-head { padding: 7px 13px; }
+    .fm-head h3 { font-size: 14.5px; }
+    .fm-route { font-size: 10.5px; margin-top: 1px; }
+    .fm-rank { min-width: 36px; height: 36px; font-size: 18px; border-radius: 9px; }
+    .fm-body { padding: 7px 13px; gap: 6px; }
+    .fm-time-box { padding: 5px 11px; border-radius: 9px; }
+    .fm-time-val { font-size: 22px; }
+    .fm-grid { grid-template-columns: repeat(4, 1fr); gap: 5px; }
+    .fm-stat { padding: 5px 7px; font-size: 9.5px; border-radius: 8px; }
+    .fm-stat b { font-size: 11.5px; margin-top: 1px; }
+    .fm-foot { padding: 7px 12px 8px; gap: 6px; }
+    .fm-btn { height: 33px; font-size: 11.5px; border-radius: 9px; }
+  }
   .pm-info {
     display: grid; grid-template-columns: repeat(2, 1fr); gap: 6px;
     background: rgba(255,255,255,0.045); border: 1px solid rgba(255,255,255,0.09);
@@ -860,7 +987,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v19</h2>
+      <h2>台9線 北宜公路 · 駕駛設定 v20</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1027,14 +1154,59 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v19 等待觸控...</div>
+<!-- Racing Start Lights Countdown Gantry (Red -> Green) -->
+<div id="start-lights">
+  <div class="sl-gantry">
+    <div class="sl-bulb" id="sl-b0"></div>
+    <div class="sl-bulb" id="sl-b1"></div>
+    <div class="sl-bulb" id="sl-b2"></div>
+    <div class="sl-bulb" id="sl-b3"></div>
+    <div class="sl-bulb" id="sl-b4"></div>
+  </div>
+  <div class="sl-text" id="sl-text">起跑準備 · 可踩油門拉轉</div>
+</div>
+
+<!-- Checkered Finish Line Crossing Banner -->
+<div id="finish-banner">
+  <div class="fb-ribbon">
+    <div class="fb-title">🏁 FINISH!</div>
+    <div class="fb-sub" id="fb-sub">抵達頭城二城終點！</div>
+  </div>
+</div>
+
+<!-- Finish Run Summary Modal -->
+<div id="finish-modal">
+  <div class="fm-card">
+    <div class="fm-head">
+      <div>
+        <h3 id="fm-title">🏁 北宜公路完賽！</h3>
+        <div class="fm-route" id="fm-route">⬇ 石牌 56.5K → 頭城 69.7K</div>
+      </div>
+      <div class="fm-rank" id="fm-rank">S</div>
+    </div>
+    <div class="fm-body">
+      <div class="fm-time-box">
+        <div class="fm-time-val" id="fm-time">00:00.0</div>
+        <div class="fm-best" id="fm-best">🏆 新紀錄！</div>
+      </div>
+      <div class="fm-grid" id="fm-grid"></div>
+    </div>
+    <div class="fm-foot">
+      <button class="fm-btn primary" id="fm-retry" type="button">↺ 再跑一次</button>
+      <button class="fm-btn" id="fm-reverse" type="button">⬆ 反向挑戰</button>
+      <button class="fm-btn photos" id="fm-photos" type="button" style="display:none;">📸 舉發相簿</button>
+    </div>
+  </div>
+</div>
+
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v20 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20261229v19';
+  import { bootBeiyiGame } from './src/main.js?v=20261229v20';
   bootBeiyiGame();
 </script>
 </body>
