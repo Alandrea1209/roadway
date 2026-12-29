@@ -371,6 +371,8 @@ export function bootBeiyiGame() {
           convoyId: cid,
           convoyName: tpl.name,
           braking: false,
+          oncomingHoldTimer: 0,
+          oncomingAwaitRev: false,
           color: npcColor(vIdx, c * 3 + m),
           spin: 0,
           rf: {},
@@ -438,6 +440,8 @@ export function bootBeiyiGame() {
         convoyId: 0,
         convoyName: '',
         braking: false,
+        oncomingHoldTimer: 0,
+        oncomingAwaitRev: false,
         color: npcColor(p.vIdx, i + 2),
         spin: 0,
         rf: {},
@@ -625,10 +629,24 @@ export function bootBeiyiGame() {
       }
 
       // 3) Update front-to-back longitudinal motion with strict 2D non-overlap & ZERO-REVERSE invariant!
+      const pDirNow = phys.dir || 1;
+      const isOncomingLane = (dir !== pDirNow);
       for (let i = 0; i < lane.length; i++) {
         const tc = lane[i];
         const prevS = tc.s; // HARD INVARIANT: NPC must NEVER move backwards against `dir`!
         const tSp = VEHICLE_SPECS[tc.vIdx];
+
+        // Oncoming yield-hold timer: after contacting an oncoming player (or nose-to-nose reverse),
+        // hold completely stopped for a full 5.0 seconds before resuming forward movement.
+        if (tc.oncomingHoldTimer > 0) {
+          if (tc.oncomingAwaitRev && isOncomingLane && phys.v < -0.15) {
+            tc.oncomingHoldTimer = 5.0;
+            tc.oncomingAwaitRev = false;
+          }
+          tc.oncomingHoldTimer = Math.max(0, tc.oncomingHoldTimer - rawDt);
+          if (tc.oncomingHoldTimer <= 0) tc.oncomingAwaitRev = false;
+        }
+
         const kAhead = Math.abs(world.sampleRoad(tc.s + dir * 24, tc.rf).k);
         // Realistic per-vehicle mountain cornering pace (superbikes & sport bikes corner notably faster than slow scooters/trucks!)
         const curveMul = tc.vIdx === 1 ? 1.42 : (tc.vIdx === 0 ? 1.22 : (tc.vIdx >= 5 ? 0.80 : 1.0));
@@ -641,8 +659,11 @@ export function bootBeiyiGame() {
         let blocker = null;
         let sumHalfL = 0;
 
-        // Cancel motorcycle pass if player is blocking the active passing strip ahead
-        if (tc.passTargetId >= 0) {
+        // Cancel motorcycle pass if player is blocking the active passing strip ahead or NPC is holding
+        if (tc.oncomingHoldTimer > 0) {
+          tc.passTargetId = -1;
+          tc.passPlayer = false;
+        } else if (tc.passTargetId >= 0) {
           const pRelPass = (phys.s - tc.s) * dir;
           if (pRelPass > -6 && pRelPass < 24 && Math.abs(phys.d - dir * 1.02) < pSp.halfW + tSp.halfW + 0.50) {
             tc.passTargetId = -1;
@@ -683,64 +704,78 @@ export function bootBeiyiGame() {
         const pLatMargin = (tSp.isMoto && pSp.isMoto) ? 0.32 : 0.50;
         const pLatOverlap = Math.abs(tc.d - phys.d) < (tSp.halfW + pSp.halfW + pLatMargin);
         if (pCenterDist > 0.2 && pLatOverlap && pCenterDist < bestCenterDist) {
-          blocker = { s: phys.s, speed: Math.max(0, phys.v * (phys.dir || 1) * dir) };
+          // For oncoming traffic facing the player, NEVER treat a reversing player as moving forward to chase!
+          const relPlayerSpd = isOncomingLane ? 0 : Math.max(0, phys.v * pDirNow * dir);
+          blocker = { s: phys.s, speed: relPlayerSpd };
           blockerS = phys.s;
-          blockerSpeed = blocker.speed;
+          blockerSpeed = relPlayerSpd;
           sumHalfL = pSp.halfL + tSp.halfL;
           minGap = 3.2;
           followGap = 8.5;
           blockedByPlayer = true;
+          // Even in a close nose-to-nose face-off without heavy overlap, starting reverse triggers the 5s hold!
+          if (isOncomingLane && (pCenterDist - sumHalfL) < 2.6 && phys.v < -0.15 && tc.oncomingHoldTimer <= 0) {
+            tc.oncomingHoldTimer = 5.0;
+            tc.oncomingAwaitRev = false;
+          }
         }
 
-        if (blocker) {
-          const bumperGap = (blockerS - tc.s) * dir - sumHalfL;
-          const lookDist = followGap + 28.0;
-          if (bumperGap < lookDist) {
-            if (blockerSpeed < 0.8 && bumperGap <= followGap + 1.5) {
-              // Come to a crisp, complete stop cleanly behind a stopped/blocking player or queued car (zero creep!)
-              targetV = 0;
-            } else if (bumperGap <= minGap + 0.35) {
-              targetV = Math.min(targetV, Math.max(0, blockerSpeed * 0.85));
-            } else if (bumperGap <= followGap) {
-              const t = Math.max(0, (bumperGap - minGap) / Math.max(0.5, followGap - minGap));
-              targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * (t * 0.35));
-            } else {
-              const blend = (bumperGap - followGap) / 28.0;
-              targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * blend);
+        if (tc.oncomingHoldTimer > 0) {
+          // Strictly stay stationary for the full 5-second oncoming reverse/yield window!
+          targetV = 0;
+          tc.speed = 0;
+          tc.braking = true;
+        } else {
+          if (blocker) {
+            const bumperGap = (blockerS - tc.s) * dir - sumHalfL;
+            const lookDist = followGap + 28.0;
+            if (bumperGap < lookDist) {
+              if (blockerSpeed < 0.8 && bumperGap <= followGap + 1.5) {
+                // Come to a crisp, complete stop cleanly behind a stopped/blocking player or queued car (zero creep!)
+                targetV = 0;
+              } else if (bumperGap <= minGap + 0.35) {
+                targetV = Math.min(targetV, Math.max(0, blockerSpeed * 0.85));
+              } else if (bumperGap <= followGap) {
+                const t = Math.max(0, (bumperGap - minGap) / Math.max(0.5, followGap - minGap));
+                targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * (t * 0.35));
+              } else {
+                const blend = (bumperGap - followGap) / 28.0;
+                targetV = Math.min(targetV, blockerSpeed + (targetV - blockerSpeed) * blend);
+              }
             }
           }
-        }
 
-        targetV = Math.max(0, targetV);
-        if (targetV < tc.speed) {
-          // Stronger emergency braking when player suddenly blocks or stops ahead!
-          const decelRate = blockedByPlayer ? 16.5 : 11.5;
-          tc.speed = Math.max(targetV, tc.speed - decelRate * rawDt);
-        } else {
-          tc.speed = Math.min(targetV, tc.speed + 3.8 * rawDt);
-        }
-        if (tc.speed < 0.05 && targetV < 0.05) tc.speed = 0;
-        tc.speed = Math.max(0, tc.speed);
-        tc.s += dir * tc.speed * rawDt;
-
-        // Hard 2D non-overlap clamp against EVERY laterally overlapping vehicle ahead — NEVER pushes tc backwards!
-        if (blocker) {
-          const minCenter = sumHalfL + minGap;
-          const curCenter = (blockerS - tc.s) * dir;
-          if (curCenter < minCenter) {
-            const clampedS = blockerS - dir * minCenter;
-            // Only limit forward motion; NEVER move tc behind prevS (zero reversing!)
-            tc.s = dir === 1 ? Math.max(prevS, clampedS) : Math.min(prevS, clampedS);
-            tc.speed = Math.max(0, Math.min(tc.speed, blockerSpeed));
-            if (blockerSpeed < 0.5 || curCenter < sumHalfL + 0.5) tc.speed = 0;
+          targetV = Math.max(0, targetV);
+          if (targetV < tc.speed) {
+            // Stronger emergency braking when player suddenly blocks or stops ahead!
+            const decelRate = blockedByPlayer ? 16.5 : 11.5;
+            tc.speed = Math.max(targetV, tc.speed - decelRate * rawDt);
+          } else {
+            tc.speed = Math.min(targetV, tc.speed + 3.8 * rawDt);
           }
-          const finalGap = (blockerS - tc.s) * dir - sumHalfL;
-          tc.braking = (blockedByPlayer && finalGap < followGap + 14.0) ||
-            (tc.speed < 0.4 && finalGap < followGap + 8.0) ||
-            (tc.speed < tc.baseSpeed - 1.1 && finalGap < followGap + 10.0) ||
-            (finalGap < followGap + 1.5 && tc.speed > blockerSpeed - 0.3);
-        } else {
-          tc.braking = targetV < tc.speed - 0.6;
+          if (tc.speed < 0.05 && targetV < 0.05) tc.speed = 0;
+          tc.speed = Math.max(0, tc.speed);
+          tc.s += dir * tc.speed * rawDt;
+
+          // Hard 2D non-overlap clamp against EVERY laterally overlapping vehicle ahead — NEVER pushes tc backwards!
+          if (blocker) {
+            const minCenter = sumHalfL + minGap;
+            const curCenter = (blockerS - tc.s) * dir;
+            if (curCenter < minCenter) {
+              const clampedS = blockerS - dir * minCenter;
+              // Only limit forward motion; NEVER move tc behind prevS (zero reversing!)
+              tc.s = dir === 1 ? Math.max(prevS, clampedS) : Math.min(prevS, clampedS);
+              tc.speed = Math.max(0, Math.min(tc.speed, blockerSpeed));
+              if (blockerSpeed < 0.5 || curCenter < sumHalfL + 0.5) tc.speed = 0;
+            }
+            const finalGap = (blockerS - tc.s) * dir - sumHalfL;
+            tc.braking = (blockedByPlayer && finalGap < followGap + 14.0) ||
+              (tc.speed < 0.4 && finalGap < followGap + 8.0) ||
+              (tc.speed < tc.baseSpeed - 1.1 && finalGap < followGap + 10.0) ||
+              (finalGap < followGap + 1.5 && tc.speed > blockerSpeed - 0.3);
+          } else {
+            tc.braking = targetV < tc.speed - 0.6;
+          }
         }
         // Final mathematical no-reverse guard on NPC before rendering/collision
         if ((tc.s - prevS) * dir < 0) tc.s = prevS;
@@ -753,6 +788,13 @@ export function bootBeiyiGame() {
         const dxS = phys.s - tc.s;
         const dxD = phys.d - tc.d;
         if (Math.abs(dxS) < sumL && Math.abs(dxD) < sumW) {
+          // Contact with an oncoming NPC locks it completely for 5.0s (refreshing to 5.0s once player starts reversing!)
+          if (isOncomingLane) {
+            tc.speed = 0;
+            tc.braking = true;
+            tc.oncomingHoldTimer = 5.0;
+            tc.oncomingAwaitRev = (phys.v >= -0.15);
+          }
           const penS = sumL - Math.abs(dxS);
           const penD = sumW - Math.abs(dxD);
           if (penS <= penD + 0.45) {
@@ -801,6 +843,8 @@ export function bootBeiyiGame() {
             lead.d = 2.05;
             lead.targetD = 2.05;
             lead.passTargetId = -1;
+            lead.oncomingHoldTimer = 0;
+            lead.oncomingAwaitRev = false;
             lead.speed = Math.min(lead.baseSpeed, tail.speed);
           }
         } else {
@@ -810,6 +854,8 @@ export function bootBeiyiGame() {
             lead.d = -2.05;
             lead.targetD = -2.05;
             lead.passTargetId = -1;
+            lead.oncomingHoldTimer = 0;
+            lead.oncomingAwaitRev = false;
             lead.speed = Math.min(lead.baseSpeed, tail.speed);
           }
         }
@@ -2397,6 +2443,7 @@ export function bootBeiyiGame() {
 
   window.__beiyi = {
     phys, world, specs: VEHICLE_SPECS, traffic, audio,
+    stepTraffic(dt) { stepTraffic(dt); },
     setVehicle(i) { selectVehicle(i); },
     setDirection(d, jump = true) { setDirection(d, jump); },
     setTime(i) { timeIdx = i % TIME_MODES.length; sceneDirty = true; syncUI(); },
