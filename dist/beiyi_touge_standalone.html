@@ -839,9 +839,195 @@
     display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     background: #7f1d1d; color: #fff; padding: 18px 24px; border-radius: 12px; z-index: 99;
   }
+
+  /* ===== RACING GAME PHASE VISIBILITY ===== */
+  body.in-menu #topbar,
+  body.in-menu #minimap-wrap,
+  body.in-menu #telemetry,
+  body.in-menu #touch-ui,
+  body.in-menu #desk-hint,
+  body.in-menu #callouts,
+  body.in-menu #auto-pill,
+  body.in-loading #topbar,
+  body.in-loading #minimap-wrap,
+  body.in-loading #telemetry,
+  body.in-loading #touch-ui,
+  body.in-loading #desk-hint,
+  body.in-loading #callouts,
+  body.in-loading #auto-pill { display: none !important; }
+
+  /* ===== BOOT LOADING SCREEN ===== */
+  #loading-screen {
+    position: absolute; inset: 0; z-index: 120;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: radial-gradient(circle at 50% 35%, #111c33 0%, #070b14 68%, #03050a 100%);
+    color: #f8fafc; transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #loading-screen.fade-out { opacity: 0; visibility: hidden; pointer-events: none; }
+  .ld-badge {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px;
+    background: rgba(14,165,233,0.14); border: 1px solid rgba(56,189,248,0.45);
+    font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: #7dd3fc;
+  }
+  .ld-title {
+    font-size: clamp(24px, 5vw, 42px); font-weight: 900; letter-spacing: 0.08em; text-align: center;
+    background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    text-shadow: 0 6px 28px rgba(56,189,248,0.22);
+  }
+  .ld-sub { font-size: 12px; color: rgba(203,213,225,0.78); letter-spacing: 0.18em; font-weight: 700; text-transform: uppercase; margin-top: -8px; }
+  .ld-bar-wrap { width: min(360px, 78vw); display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .ld-bar-bg {
+    width: 100%; height: 6px; border-radius: 999px; background: rgba(148,163,184,0.18);
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.08);
+  }
+  #ld-fill {
+    height: 100%; width: 12%; border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #f59e0b, #facc15);
+    box-shadow: 0 0 14px rgba(250,204,21,0.55); transition: width 0.22s ease-out;
+  }
+  .ld-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: rgba(226,232,240,0.82); font-variant-numeric: tabular-nums; }
+
+  /* ===== RACING MAIN MENU & GARAGE SHOWROOM ===== */
+  #main-menu {
+    position: absolute; inset: 0; z-index: 50; display: none;
+    pointer-events: none;
+  }
+  #main-menu.open { display: flex; }
+  #main-menu, #main-menu * { touch-action: pan-y; }
+  .mm-scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(95deg, rgba(6,10,18,0.86) 0%, rgba(6,10,18,0.48) 38%, rgba(6,10,18,0.06) 72%, rgba(6,10,18,0.22) 100%);
+    transition: opacity 0.25s ease;
+  }
+  #main-menu.cockpit-preview .mm-scrim {
+    background: linear-gradient(95deg, rgba(6,10,18,0.58) 0%, rgba(6,10,18,0.12) 34%, transparent 60%);
+  }
+  .mm-panel {
+    position: relative; z-index: 2; pointer-events: auto;
+    width: min(370px, 92%); height: 100%; padding: 18px 18px 16px;
+    display: none; flex-direction: column; gap: 11px; overflow-y: auto;
+    background: linear-gradient(180deg, rgba(9,14,26,0.84), rgba(6,10,18,0.78));
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-right: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 12px 0 40px rgba(0,0,0,0.45);
+  }
+  .mm-panel.active { display: flex; }
+  #main-menu.cockpit-preview .mm-panel {
+    width: min(305px, 46%);
+    background: linear-gradient(180deg, rgba(9,14,26,0.72), rgba(6,10,18,0.68));
+  }
+  .mm-brand { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .mm-brand-top { display: flex; align-items: center; gap: 8px; }
+  .mm-shield {
+    padding: 2px 8px; border-radius: 6px; background: linear-gradient(180deg, #0ea5e9, #0369a1);
+    color: #fff; font-size: 11px; font-weight: 900; border: 1px solid rgba(255,255,255,0.4);
+  }
+  .mm-ver { font-size: 10px; font-weight: 800; color: #facc15; letter-spacing: 0.08em; }
+  .mm-title { font-size: 22px; font-weight: 900; letter-spacing: 0.04em; color: #fff; line-height: 1.15; }
+  .mm-tagline { font-size: 11px; color: rgba(203,213,225,0.75); }
+
+  .mm-summary {
+    display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.11);
+  }
+  .mm-sum-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #e2e8f0; gap: 8px; }
+  .mm-sum-row b { color: #facc15; font-weight: 800; }
+
+  .mm-nav { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+  .mm-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; border-radius: 12px; cursor: pointer; text-align: left;
+    background: rgba(30,41,59,0.68); border: 1px solid rgba(255,255,255,0.13);
+    color: #f8fafc; font-weight: 800; font-size: 14px; transition: transform 0.12s, background 0.15s, border-color 0.15s;
+  }
+  .mm-btn:hover { background: rgba(51,65,85,0.82); border-color: rgba(250,204,21,0.45); transform: translateX(2px); }
+  .mm-btn:active { transform: scale(0.985); }
+  .mm-btn small { display: block; font-size: 10.5px; font-weight: 600; color: rgba(203,213,225,0.74); margin-top: 2px; }
+  .mm-btn.primary {
+    background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: rgba(254,240,138,0.75);
+    color: #0b0f19; box-shadow: 0 8px 24px rgba(245,158,11,0.34); padding: 14px 16px; font-size: 15.5px;
+  }
+  .mm-btn.primary small { color: rgba(15,23,42,0.78); font-weight: 700; }
+  .mm-btn.primary:hover { background: linear-gradient(135deg, #fbbf24, #f97316); }
+
+  .mm-subhead {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  .mm-subhead h3 { font-size: 15px; font-weight: 900; color: #f8fafc; margin: 0; }
+  .mm-back {
+    padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; font-size: 11.5px; font-weight: 800; cursor: pointer;
+  }
+  .mm-back:hover { background: rgba(255,255,255,0.16); }
+
+  /* Preview Mode Switcher + Floating Showroom Hint */
+  .mm-preview-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mm-preview-btn {
+    padding: 7px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); color: #cbd5e1;
+  }
+  .mm-preview-btn.sel {
+    background: rgba(56,189,248,0.22); border-color: #38bdf8; color: #e0f2fe;
+  }
+  .mm-stage-tag {
+    position: absolute; right: 16px; bottom: 16px; z-index: 2; pointer-events: none;
+    padding: 7px 12px; border-radius: 10px; background: rgba(6,10,18,0.68);
+    border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px);
+    color: #e2e8f0; font-size: 11px; font-weight: 700; text-align: right;
+  }
+  .mm-stage-tag b { color: #facc15; display: block; font-size: 13px; }
+
+  /* Vehicle Performance Spec Bars */
+  .spec-card {
+    padding: 9px 10px; border-radius: 10px; background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; gap: 5px;
+  }
+  .spec-row { display: grid; grid-template-columns: 44px 1fr 48px; align-items: center; gap: 7px; font-size: 10.5px; color: #cbd5e1; font-weight: 700; }
+  .spec-bar-bg { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  .spec-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #facc15); transition: width 0.22s ease; }
+
+  /* Seat Position & Angle Sliders (Shared by Garage & Pause Menu!) */
+  .seat-box {
+    padding: 9px 10px; border-radius: 11px; background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(56,189,248,0.28); display: flex; flex-direction: column; gap: 7px;
+  }
+  .seat-row { display: flex; flex-direction: column; gap: 2px; }
+  .seat-row-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #e2e8f0; }
+  .seat-row-top span:last-child { color: #38bdf8; font-variant-numeric: tabular-nums; }
+  .seat-slider {
+    width: 100%; height: 20px; accent-color: #f59e0b; cursor: pointer; margin: 0;
+  }
+  .seat-actions { display: flex; gap: 6px; margin-top: 2px; }
+  .seat-reset-btn {
+    flex: 1; padding: 6px 8px; border-radius: 8px; font-size: 11px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #e2e8f0;
+  }
+  .seat-reset-btn:hover { background: rgba(255,255,255,0.15); }
+  .lock-note {
+    padding: 8px 10px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 1.4;
+    background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.38); color: #fde68a;
+  }
+  .btn-mainmenu-sm {
+    height: 40px; padding: 0 12px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer;
+    background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.45); color: #e0f2fe;
+  }
+  .btn-reset-sm.confirming {
+    background: rgba(220,38,38,0.88) !important; border-color: #fca5a5 !important; color: #fff !important;
+  }
+
+  /* Compact Mobile Landscape Main Menu */
+  #app-stage.landscape-ui .mm-panel { width: min(320px, 50%); padding: 10px 12px; gap: 7px; }
+  #app-stage.landscape-ui #main-menu.cockpit-preview .mm-panel { width: min(265px, 42%); }
+  #app-stage.landscape-ui .mm-title { font-size: 17px; }
+  #app-stage.landscape-ui .mm-btn { padding: 8px 11px; font-size: 12.5px; }
+  #app-stage.landscape-ui .mm-btn.primary { padding: 10px 12px; font-size: 13.5px; }
+  #app-stage.landscape-ui .mm-summary { padding: 7px 9px; gap: 3px; }
+  #app-stage.landscape-ui .mm-stage-tag { right: 10px; bottom: 8px; padding: 5px 9px; font-size: 10px; }
+  #app-stage.landscape-ui .btn-mainmenu-sm { height: 34px; padding: 0 9px; font-size: 11px; }
 </style>
 </head>
-<body>
+<body class="in-loading">
 <div id="app-stage">
 <canvas id="gl-canvas"></canvas>
 <canvas id="rain-canvas"></canvas>
@@ -850,7 +1036,7 @@
 <div id="flash-fx"></div>
 <div id="err-banner"></div>
 
-<!-- Minimalist Top Bar -->
+<!-- Minimalist Non-Destructive In-Drive Top Bar (no mid-race car/route reset buttons!) -->
 <div id="topbar">
   <div class="route-pill">
     <div class="tw-shield" id="hud-km">台9線 56.5K</div>
@@ -864,9 +1050,6 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
       <span id="photo-badge">0</span>
     </button>
-    <button class="icon-btn" id="btn-veh" title="切換車輛／機車／重機／卡車 [G]" aria-label="切換車輛" style="font-size:15px;">🏎</button>
-    <button class="icon-btn" id="btn-route" title="切換北宜路段（石牌⇄頭城 / 坪林⇄石牌）[N]" aria-label="切換路段" style="font-size:14px;">⛰</button>
-    <button class="icon-btn" id="btn-dir" title="切換正向／反向出發 [B]" aria-label="切換行駛方向" style="font-size:14px;font-weight:900;">⇅</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -876,8 +1059,8 @@
     <button class="icon-btn" id="btn-cam" title="切換視角 [C]" aria-label="切換視角">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
     </button>
-    <button class="icon-btn" id="btn-menu" title="選單與設定" aria-label="設定">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <button class="icon-btn" id="btn-menu" title="暫停與坐姿設定 [ESC]" aria-label="暫停選單">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
     </button>
   </div>
 </div>
@@ -992,51 +1175,203 @@
   </div>
 </div>
 
-<!-- Ergonomic 3-Tab Settings Modal -->
+<!-- Boot Loading Screen -->
+<div id="loading-screen">
+  <div class="ld-badge"><span>台9線</span><span>BEIYI TOUGE SIMULATOR</span></div>
+  <div class="ld-title">台9線 北宜公路</div>
+  <div class="ld-sub">1:1 TAIWAN OPEN-GIS MOUNTAIN DRIVING</div>
+  <div class="ld-bar-wrap">
+    <div class="ld-bar-bg"><div id="ld-fill"></div></div>
+    <div class="ld-meta">
+      <span id="ld-stage">初始化 WebGL 2 渲染管線...</span>
+      <span id="ld-pct">15%</span>
+    </div>
+  </div>
+</div>
+
+<!-- Racing Game Main Menu & Live 3D Garage Showroom -->
+<div id="main-menu">
+  <div class="mm-scrim"></div>
+
+  <!-- Sub-Panel 1: Main Menu Home -->
+  <div class="mm-panel active" id="mm-home">
+    <div class="mm-brand">
+      <div class="mm-brand-top">
+        <span class="mm-shield">台9線</span>
+        <span class="mm-ver">v26.0 · 實景山道模擬</span>
+      </div>
+      <div class="mm-title">北宜公路 · 九彎十八拐</div>
+      <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
+    </div>
+
+    <div class="mm-summary" id="mm-summary">
+      <div class="mm-sum-row"><span>出賽載具</span><b id="mm-sum-veh">🏎 JDM 雙門跑車 · 灣岸藍</b></div>
+      <div class="mm-sum-row"><span>挑戰路段</span><b id="mm-sum-route">⛰ 石牌 56.5K → 頭城 69.6K</b></div>
+      <div class="mm-sum-row"><span>天候與視角</span><b id="mm-sum-env">🌅 晨曦日出 · 👁 第一人稱</b></div>
+    </div>
+
+    <div class="mm-nav">
+      <button class="mm-btn primary" id="mm-btn-play" type="button">
+        <span>▶ 開始行駛<small>進入起跑倒數 · 行駛中鎖定換車換路防誤觸</small></span>
+        <span>🏁</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-garage" type="button">
+        <span>🏎 車庫與坐姿設定<small>7 款載具、塗裝、第一人稱座椅高低/角度即時預覽</small></span>
+        <span>›</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-route" type="button">
+        <span>🗺 路線與天候設定<small>石牌九彎十八拐 / 坪林茶鄉、正向反向、6 種天候</small></span>
+        <span>›</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-records" type="button">
+        <span>📸 測速紀錄與操控設定<small id="mm-rec-sub">違規採證相簿、操控模式與畫質選項</small></span>
+        <span>›</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Sub-Panel 2: Garage Showroom + Live Cockpit Seat Customizer -->
+  <div class="mm-panel" id="mm-garage">
+    <div class="mm-subhead">
+      <h3>🏎 車庫與坐姿客製</h3>
+      <button class="mm-back" data-mm-back type="button">← 主選單</button>
+    </div>
+
+    <div class="mm-preview-tabs">
+      <button class="mm-preview-btn sel" id="mm-prev-ext" type="button">🚘 車外 3D 展示</button>
+      <button class="mm-preview-btn" id="mm-prev-ck" type="button">👁 座艙坐姿預覽</button>
+    </div>
+
+    <div class="spec-card" id="mm-spec-card">
+      <div class="spec-row"><span>極速</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-spd" style="width:82%"></div></div><span id="sp-spd-v">187 km/h</span></div>
+      <div class="spec-row"><span>加速</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-acc" style="width:68%"></div></div><span id="sp-acc-v">6MT 渦輪</span></div>
+      <div class="spec-row"><span>過彎</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-han" style="width:86%"></div></div><span id="sp-han-v">9.8 m/s²</span></div>
+      <div class="spec-row"><span>煞車</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-brk" style="width:88%"></div></div><span id="sp-brk-v">12.2 m/s²</span></div>
+    </div>
+
+    <div>
+      <div class="sec-label">選擇載具（共 7 款）</div>
+      <div class="grid-2" id="drawer-vehicles">
+        <button class="opt-btn sel" data-veh="0"><span>🏎 JDM 雙門跑車</span><span class="veh-sub">6MT 渦輪 · 甩尾</span></button>
+        <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
+        <button class="opt-btn" data-veh="2"><span>🛵 150 速克達</span><span class="veh-sub">CVT · ±36°靈活壓車</span></button>
+        <button class="opt-btn" data-veh="3"><span>🚙 4x4 越野休旅</span><span class="veh-sub">高底盤 · 越野胎</span></button>
+        <button class="opt-btn" data-veh="4"><span>🚚 台灣藍小貨車</span><span class="veh-sub">山產發財車 · 5MT</span></button>
+        <button class="opt-btn" data-veh="5"><span>🚛 6x4 重型砂石車</span><span class="veh-sub">3軸6輪 · 柴油重扭</span></button>
+        <button class="opt-btn" data-veh="6" style="grid-column: span 2;"><span>📦 6x4 重型物流大卡車</span><span class="veh-sub">8.3m 高箱貨車 · 卡車高視角</span></button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">車身塗裝</div>
+      <div class="swatch-row" id="drawer-paints">
+        <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
+        <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
+        <button class="swatch" data-paint="2"><span class="dot" style="background:#eab308"></span>日落黃</button>
+        <button class="swatch" data-paint="3"><span class="dot" style="background:#e5e7eb"></span>冠軍白</button>
+        <button class="swatch" data-paint="4"><span class="dot" style="background:#b91c1c"></span>赤紅</button>
+      </div>
+    </div>
+
+    <div class="seat-box">
+      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與角度客製（拖曳即時預覽路面與左右後照鏡）</div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="mm-seat-y-val">+7 cm</span></div>
+        <input class="seat-slider" id="mm-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>座椅前後（貼近前檔）</span><span id="mm-seat-z-val">+4 cm</span></div>
+        <input class="seat-slider" id="mm-seat-z" type="range" min="-16" max="18" step="1" value="4"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>視線俯仰角（下傾看路）</span><span id="mm-seat-p-val">-4.5°</span></div>
+        <input class="seat-slider" id="mm-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="mm-seat-f-val">68°</span></div>
+        <input class="seat-slider" id="mm-seat-f" type="range" min="54" max="84" step="1" value="68"/>
+      </div>
+      <div class="seat-actions">
+        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設坐姿</button>
+        <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a;">▶ 立即出賽</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sub-Panel 3: Route, Direction, Sector & Weather -->
+  <div class="mm-panel" id="mm-route">
+    <div class="mm-subhead">
+      <h3>🗺 路線與天候設定</h3>
+      <button class="mm-back" data-mm-back type="button">← 主選單</button>
+    </div>
+
+    <div>
+      <div class="sec-label">選擇北宜路段（台灣國土測繪 NLSC 圖資）</div>
+      <div class="grid-2" id="drawer-routes">
+        <button class="opt-btn sel" data-route="shipei"><span>⛰ 石牌 ⇄ 頭城</span><span class="veh-sub">13.2km · 九彎十八拐</span></button>
+        <button class="opt-btn" data-route="pinglin"><span>🍵 坪林 ⇄ 石牌</span><span class="veh-sub">19.1km · 國土茶園+北勢溪</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">出發方向（雙向皆靠右車道行駛）</div>
+      <div class="grid-2" id="drawer-dir">
+        <button class="opt-btn sel" data-dir="1"><span id="dir-fwd-title">⬇ 正向下坡</span><span class="veh-sub" id="dir-fwd-sub">石牌 56.5K → 頭城 69.6K</span></button>
+        <button class="opt-btn" data-dir="-1"><span id="dir-rev-title">⬆ 反向出發</span><span class="veh-sub" id="dir-rev-sub">頭城 69.6K → 石牌 56.5K</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">起跑點選擇（1:1 台9線真實里程）</div>
+      <div class="grid-2" id="drawer-sectors">
+        <button class="opt-btn sel" data-sec="0">56.5K 石牌縣界</button>
+        <button class="opt-btn" data-sec="1">59.0K 九彎上段</button>
+        <button class="opt-btn" data-sec="2">62.0K 跑馬全景</button>
+        <button class="opt-btn" data-sec="3">65.0K 九彎髮夾</button>
+        <button class="opt-btn" data-sec="4" style="grid-column: span 2;">68.5K 頭城入口（反向起點）</button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">時段與天氣（含雨天濕滑物理）</div>
+      <div class="grid-3" id="drawer-times">
+        <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
+        <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
+        <button class="opt-btn" data-time="2">🌃 蘭陽夜景</button>
+        <button class="opt-btn" data-time="3">🌫 山嵐濃霧</button>
+        <button class="opt-btn" data-time="4">⛅ 實景日間</button>
+        <button class="opt-btn" data-time="5">🌧 北宜雨天</button>
+      </div>
+    </div>
+    <div class="toggle-list">
+      <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機可超車</small></span><span class="switch-pill"></span></button>
+      <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>警政署核對固定桿，超速雙閃光拍照</small></span><span class="switch-pill"></span></button>
+    </div>
+    <button class="mm-btn primary" id="mm-route-go" type="button" style="justify-content:center;">▶ 確認路線並開始行駛</button>
+  </div>
+
+  <div class="mm-stage-tag" id="mm-stage-tag">
+    <b id="mm-stage-veh">🏎 JDM 雙門跑車</b>
+    <span id="mm-stage-sub">石牌 56.5K · 晨曦日出</span>
+  </div>
+</div>
+
+<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Camera, Controls, Audio — NO mid-race car/route reset!) -->
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v25.2</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v26.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
     <div class="tab-bar" id="drawer-tabs">
-      <button class="tab-btn active" data-tab="garage">🚗 車庫</button>
-      <button class="tab-btn" data-tab="ctrl">🎮 操控與視角</button>
-      <button class="tab-btn" data-tab="world">🗺 路段與天氣</button>
+      <button class="tab-btn active" data-tab="seat">💺 坐姿與視角</button>
+      <button class="tab-btn" data-tab="ctrl">🎮 操控與音效</button>
+      <button class="tab-btn" data-tab="world">📸 紀錄與資訊</button>
     </div>
 
     <div class="drawer-body">
-      <!-- TAB 1: GARAGE (Vehicles + Paint) -->
-      <div class="tab-pane active" data-pane="garage">
+      <!-- TAB 1: CAMERA & SEAT CUSTOMIZER (100% Non-Destructive!) -->
+      <div class="tab-pane active" data-pane="seat">
         <div>
-          <div class="sec-label">選擇載具（快捷鍵 G · 點擊即切換）</div>
-          <div class="grid-2" id="drawer-vehicles">
-            <button class="opt-btn sel" data-veh="0"><span>🏎 JDM 雙門跑車</span><span class="veh-sub">6MT 渦輪 · 甩尾</span></button>
-            <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
-            <button class="opt-btn" data-veh="2"><span>🛵 150 速克達</span><span class="veh-sub">CVT · ±36°靈活壓車</span></button>
-            <button class="opt-btn" data-veh="3"><span>🚙 4x4 越野休旅</span><span class="veh-sub">高底盤 · 越野胎</span></button>
-            <button class="opt-btn" data-veh="4"><span>🚚 台灣藍小貨車</span><span class="veh-sub">山產發財車 · 5MT</span></button>
-            <button class="opt-btn" data-veh="5"><span>🚛 6x4 重型砂石車</span><span class="veh-sub">3軸6輪 · 柴油重扭</span></button>
-            <button class="opt-btn" data-veh="6" style="grid-column: span 2;"><span>📦 6x4 重型物流大卡車</span><span class="veh-sub">8.3m 高箱貨車 · 卡車高視角</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">車身塗裝（快捷鍵 P）</div>
-          <div class="swatch-row" id="drawer-paints">
-            <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
-            <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
-            <button class="swatch" data-paint="2"><span class="dot" style="background:#eab308"></span>日落黃</button>
-            <button class="swatch" data-paint="3"><span class="dot" style="background:#e5e7eb"></span>冠軍白</button>
-            <button class="swatch" data-paint="4"><span class="dot" style="background:#b91c1c"></span>赤紅</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 2: CONTROLS & CAMERA -->
-      <div class="tab-pane" data-pane="ctrl">
-        <div>
-          <div class="sec-label">攝影機視角（快捷鍵 C）</div>
+          <div class="sec-label">攝影機視角（快捷鍵 C · 即時切換不重來）</div>
           <div class="grid-4" id="drawer-cams">
             <button class="opt-btn sel" data-cam="0">🎥 跟車</button>
             <button class="opt-btn" data-cam="1">👁 第一人稱</button>
@@ -1044,6 +1379,37 @@
             <button class="opt-btn" data-cam="3">⚡ 保桿</button>
           </div>
         </div>
+
+        <div class="seat-box">
+          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與視角微調（即時生效）</div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="p-seat-y-val">+7 cm</span></div>
+            <input class="seat-slider" id="p-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>座椅前後（貼近前檔）</span><span id="p-seat-z-val">+4 cm</span></div>
+            <input class="seat-slider" id="p-seat-z" type="range" min="-16" max="18" step="1" value="4"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>視線俯仰角（下傾看路）</span><span id="p-seat-p-val">-4.5°</span></div>
+            <input class="seat-slider" id="p-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="p-seat-f-val">68°</span></div>
+            <input class="seat-slider" id="p-seat-f" type="range" min="54" max="84" step="1" value="68"/>
+          </div>
+          <div class="seat-actions">
+            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設坐姿</button>
+          </div>
+        </div>
+
+        <div class="lock-note">
+          🔒 行駛中已鎖定「更換車輛／切換路線／掉頭重來」，避免誤觸中斷計時。如需換車或換路線，請點下方「🏠 主選單」。
+        </div>
+      </div>
+
+      <!-- TAB 2: CONTROLS & AUDIO -->
+      <div class="tab-pane" data-pane="ctrl">
         <div>
           <div class="sec-label">方向操控方式</div>
           <div class="grid-3" id="drawer-ctrls">
@@ -1063,51 +1429,14 @@
         <div class="toggle-list">
           <button class="toggle-row" id="opt-landscape"><span>📱 強制橫屏<small>手機直拿自動橫向滿版</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row sel" id="opt-autogas"><span>⚡ 智慧自動油門<small>單指專心過彎，進髮夾自動收油</small></span><span class="switch-pill"></span></button>
-          <button class="toggle-row sel" id="opt-autodrive"><span>🤖 AI 自動巡航<small>放手賞景，碰操控立即接手</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row" id="opt-autodrive"><span>🤖 AI 自動巡航<small>放手賞景，碰操控立即接手</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row sel" id="opt-mute"><span>🔊 引擎與雨聲<small>依車款合成引擎、渦輪與雨聲</small></span><span class="switch-pill"></span></button>
         </div>
       </div>
 
-      <!-- TAB 3: ROUTE, WEATHER & WORLD -->
+      <!-- TAB 3: RECORDS & INFO -->
       <div class="tab-pane" data-pane="world">
-        <div>
-          <div class="sec-label">選擇北宜路段（整合台灣國土測繪 NLSC 圖資 · 快捷鍵 N）</div>
-          <div class="grid-2" id="drawer-routes">
-            <button class="opt-btn sel" data-route="shipei"><span>⛰ 石牌 ⇄ 頭城</span><span class="veh-sub">13.2km · 九彎十八拐</span></button>
-            <button class="opt-btn" data-route="pinglin"><span>🍵 坪林 ⇄ 石牌</span><span class="veh-sub">19.1km · 國土茶園+北勢溪</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">出發方向（快捷鍵 B · 雙向皆靠右車道行駛）</div>
-          <div class="grid-2" id="drawer-dir">
-            <button class="opt-btn sel" data-dir="1"><span id="dir-fwd-title">⬇ 正向下坡</span><span class="veh-sub" id="dir-fwd-sub">石牌 56.5K → 頭城 69.6K</span></button>
-            <button class="opt-btn" data-dir="-1"><span id="dir-rev-title">⬆ 反向出發</span><span class="veh-sub" id="dir-rev-sub">頭城 69.6K → 石牌 56.5K</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">時段與天氣（快捷鍵 T · 含雨天濕滑物理）</div>
-          <div class="grid-3" id="drawer-times">
-            <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
-            <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
-            <button class="opt-btn" data-time="2">🌃 蘭陽夜景</button>
-            <button class="opt-btn" data-time="3">🌫 山嵐濃霧</button>
-            <button class="opt-btn" data-time="4">⛅ 實景日間</button>
-            <button class="opt-btn" data-time="5">🌧 北宜雨天</button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">快速傳送路段（1:1 台9線真實里程）</div>
-          <div class="grid-2" id="drawer-sectors">
-            <button class="opt-btn sel" data-sec="0">56.5K 石牌縣界</button>
-            <button class="opt-btn" data-sec="1">59.0K 九彎上段</button>
-            <button class="opt-btn" data-sec="2">62.0K 跑馬全景</button>
-            <button class="opt-btn" data-sec="3">65.0K 九彎髮夾</button>
-            <button class="opt-btn" data-sec="4" style="grid-column: span 2;">68.5K 頭城入口（反向起點）</button>
-          </div>
-        </div>
         <div class="toggle-list">
-          <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機/機車可同車道超車</small></span><span class="switch-pill"></span></button>
-          <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>8 支固定桿，超速雙閃光拍照舉發</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row" id="opt-open-photos"><span>🖼 查看超速舉發相簿<small id="opt-photos-sub">目前尚無違規紀錄（0 張）</small></span><span style="font-size:15px;color:#fde68a;">›</span></button>
           <button class="toggle-row" id="opt-touchdbg"><span>🔍 觸控除錯條<small>顯示原生觸控事件（除錯用）</small></span><span class="switch-pill"></span></button>
         </div>
@@ -1119,7 +1448,8 @@
     </div>
 
     <div class="drawer-foot">
-      <button class="btn-reset-sm" id="opt-reset">↺ 重置回車道</button>
+      <button class="btn-reset-sm" id="opt-reset">↺ 重新起跑</button>
+      <button class="btn-mainmenu-sm" id="btn-to-main">🏠 主選單</button>
       <button class="btn-resume" id="btn-resume">▶ 繼續駕駛</button>
     </div>
   </div>
@@ -1136,7 +1466,7 @@
       <button class="close-btn" id="pm-x" aria-label="關閉">✕</button>
     </div>
     <div class="pm-body">
-      <div class="pm-empty" id="pm-empty">目前尚無超速違規照片 🎉<br>超速通過台9線 8 支固定測速桿時，系統會即時從測速桿鏡頭拍下違規照並收錄於此！</div>
+      <div class="pm-empty" id="pm-empty">目前尚無超速違規照片 🎉<br>超速通過台9線固定測速桿時，系統會即時從測速桿鏡頭拍下違規照並收錄於此！</div>
       <div id="pm-content" style="display:none;flex-direction:column;gap:8px;">
         <div class="pm-frame" id="pm-frame">
           <img id="pm-img" alt="超速採證照片"/>
@@ -1153,7 +1483,7 @@
       <button class="pm-nav" id="pm-prev">◀ 上張</button>
       <button class="pm-nav" id="pm-next">下張 ▶</button>
       <button class="pm-dl" id="pm-dl" type="button">⬇ 存到手機</button>
-      <button class="btn-resume" id="pm-close" style="height:36px;">▶ 繼續駕駛</button>
+      <button class="btn-resume" id="pm-close" style="height:36px;">▶ 返回</button>
     </div>
   </div>
 </div>
@@ -1214,12 +1544,13 @@
     <div class="fm-foot">
       <button class="fm-btn primary" id="fm-retry" type="button">↺ 再跑一次</button>
       <button class="fm-btn" id="fm-reverse" type="button">⬆ 反向挑戰</button>
+      <button class="fm-btn" id="fm-mainmenu" type="button">🏠 主選單</button>
       <button class="fm-btn photos" id="fm-photos" type="button" style="display:none;">📸 舉發相簿</button>
     </div>
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v25.2 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v26.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -7554,7 +7885,7 @@ function makeCockpitBuilder() {
   };
 
   // Textured front-facing screen / mirror panel (normal points toward -Z driver!)
-  const screenQuad = (cx, cy, cz, w, h, matId, tiltX = 0, yawY = 0) => {
+  const screenQuad = (cx, cy, cz, w, h, matId, tiltX = 0, yawY = 0, uvRect = null) => {
     const hw = w * 0.5, hh = h * 0.5;
     const xf = (x, y) => {
       let z = 0;
@@ -7562,14 +7893,15 @@ function makeCockpitBuilder() {
       if (yawY)  { const c = Math.cos(yawY), s = Math.sin(yawY); const nx = x * c + z * s; z = -x * s + z * c; x = nx; }
       return [cx + x, cy + y, cz + z];
     };
-    // Facing -Z (driver): p0=bottom-right, p1=bottom-left, p2=top-left, p3=top-right -> cross points -Z!
-    // Wait: let's verify normal = (p1-p0)x(p2-p0):
-    // p0=(-hw,-hh), p1=(-hw,+hh), p2=(+hw,+hh), p3=(+hw,-hh)
-    // p1-p0 = (0, 2hh, 0); p2-p0 = (2hw, 2hh, 0); cross = (0, 0, -4*hw*hh) -> points STRICTLY -Z (toward driver)!
+    const u0 = uvRect ? uvRect[0] : 0;
+    const u1 = uvRect ? uvRect[1] : 1;
+    const v0 = uvRect ? uvRect[2] : 0;
+    const v1 = uvRect ? uvRect[3] : 1;
+    // Facing -Z (driver): p0=(-hw,-hh), p1=(-hw,+hh), p2=(+hw,+hh), p3=(+hw,-hh)
     quad(
       xf(-hw, -hh), xf(-hw,  hh), xf( hw,  hh), xf( hw, -hh),
       1, 1, 1, 1.0, matId, 0,
-      [0, 1,  0, 0,  1, 0,  1, 1]
+      [u0, v1,  u0, v0,  u1, v0,  u1, v1]
     );
   };
 
@@ -7607,54 +7939,63 @@ function buildCarCabin3D(gl, id) {
   const accentCol = isJdm ? [0.94, 0.14, 0.12] : (isSuv ? [0.95, 0.60, 0.10] : [0.16, 0.64, 0.96]);
 
   const wheelX = -0.22;
-  const wheelY = isHeavy ? -0.175 : -0.165;
+  const wheelY = isHeavy ? -0.190 : -0.180;
   const wheelZ = 0.45;
-  const wheelR = isHeavy ? 0.172 : (isBlue ? 0.158 : 0.146);
-  const dY     = isHeavy ? -0.165 : -0.155;
+  const wheelR = isHeavy ? 0.168 : (isBlue ? 0.155 : 0.144);
+  const dY     = isHeavy ? -0.185 : -0.175;
 
   // --- PART 1: STATIC 3D CABIN SHELL ---
   const cab = makeCockpitBuilder();
 
-  // 1) Painted Exterior Hood Lip visible right above windshield cowl (cars & SUV; cab-over trucks have flat nose!)
+  // 1) Painted Exterior Hood Lip visible right above windshield cowl (lowered cleanly so downhill road surface is visible!)
   if (isJdm || isSuv) {
-    const hoodY = isSuv ? -0.052 : -0.064;
-    cab.box(0.12, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.035, 0, 0);
+    const hoodY = isSuv ? -0.078 : -0.092;
+    cab.box(0.10, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
     // Subtle sculpted fender-arch creases along left & right hood edges
-    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0, -0.08);
-    cab.box( 0.58, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0,  0.08);
+    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
+    cab.box( 0.56, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
   }
 
   // 2) Dark Roof Headliner + Swept Left & Right A-Pillars framing the panoramic mountain windshield
-  const roofY = isHeavy ? 0.39 : 0.35;
-  const pillTopX_L = -0.54, pillTopX_R = 0.74;
-  const pillBotX_L = -0.78, pillBotX_R = 0.96;
-  cab.box(0.10, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
+  const roofY = isHeavy ? 0.40 : 0.36;
+  const pillTopX_L = -0.49, pillTopX_R = 0.64;
+  const pillBotX_L = -0.66, pillBotX_R = 0.80;
+  cab.box(0.08, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
   const pilCol = isBlue ? [0.10, 0.28, 0.62] : [0.085, 0.09, 0.10];
-  cab.tube([pillBotX_L, -0.14, 0.78], [pillTopX_L, roofY, 0.42], 0.044, 0.038, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
-  cab.tube([pillBotX_R, -0.14, 0.84], [pillTopX_R, roofY, 0.46], 0.046, 0.040, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
+  cab.tube([pillBotX_L, -0.16, 0.78], [pillTopX_L, roofY, 0.42], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
+  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.040, 0.035, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
   // Side door upper sills + lower door cards (completely enclose left & right cabin edges!)
-  cab.box(pillBotX_L - 0.06, -0.20, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
-  cab.box(pillBotX_R + 0.04, -0.20, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
-  cab.box(pillBotX_L - 0.08, -0.38, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
-  cab.box(pillBotX_R + 0.06, -0.38, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_L - 0.06, -0.21, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
+  cab.box(pillBotX_R + 0.04, -0.21, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
+  cab.box(pillBotX_L - 0.08, -0.39, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_R + 0.06, -0.39, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
 
-  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap between HUD pills!)
-  const mirX = -0.02, mirY = roofY - 0.082, mirZ = 0.54;
+  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap, center rear UV slice!)
+  const mirX = -0.02, mirY = roofY - 0.078, mirZ = 0.54;
   cab.tube([mirX, roofY + 0.02, mirZ + 0.02], [mirX, mirY + 0.018, mirZ + 0.02], 0.010, 0.009, 6, 0.065, 0.07, 0.08, 0.5, 0);
   cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
-  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04);
+  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04, [0.22, 0.78, 0.04, 0.96]);
 
-  // 4) Right Exterior Side Mirror outside right A-pillar window (body-colored cap + LIVE mirror; tall West-Coast mirror on heavy trucks!)
-  const smX = pillBotX_R + 0.10, smY = isHeavy ? 0.03 : -0.04, smZ = 0.84;
-  if (isHeavy) {
-    cab.tube([pillBotX_R - 0.01, smY + 0.12, smZ + 0.02], [smX, smY + 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
-    cab.tube([pillBotX_R - 0.01, smY - 0.12, smZ + 0.02], [smX, smY - 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
-    cab.box(smX, smY, smZ + 0.014, 0.056, 0.125, 0.016, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, -0.18, 0);
-    cab.screenQuad(smX - 0.005, smY, smZ - 0.005, 0.094, 0.220, 6, 0.0, -0.18);
-  } else {
-    cab.box(smX, smY, smZ + 0.022, 0.076, 0.048, 0.022, 1, 1, 1, 0.95, 4, 0, 0, -0.18, 0);
-    cab.box(smX - 0.004, smY, smZ + 0.005, 0.070, 0.043, 0.008, 0.06, 0.065, 0.075, 0.72, 0, 0, 0, -0.18, 0);
-    cab.screenQuad(smX - 0.006, smY, smZ - 0.004, 0.124, 0.072, 6, 0.0, -0.18);
+  // 4) BOTH Left & Right Exterior Side Mirrors cleanly OUTSIDE A-pillars (0% A-pillar occlusion, 100% visible!)
+  // Left mirror at x/z=-1.12 (outside left A-pillar -0.89); Right mirror at x/z=+1.19 (outside right A-pillar +1.01)
+  const sideMirrors = [
+    { side: -1, baseX: pillBotX_L, mx: -0.76, my: isHeavy ? 0.02 : -0.030, mz: 0.68, yaw:  0.26, uv: [0.01, 0.46, 0.08, 0.96] },
+    { side:  1, baseX: pillBotX_R, mx:  0.88, my: isHeavy ? 0.02 : -0.030, mz: 0.73, yaw: -0.26, uv: [0.54, 0.99, 0.08, 0.96] },
+  ];
+  for (const sm of sideMirrors) {
+    if (isHeavy) {
+      // Tall West-Coast chrome twin-bracket truck mirrors on BOTH left & right sides
+      cab.tube([sm.baseX, sm.my + 0.105, sm.mz + 0.03], [sm.mx, sm.my + 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
+      cab.tube([sm.baseX, sm.my - 0.105, sm.mz + 0.03], [sm.mx, sm.my - 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
+      cab.box(sm.mx, sm.my, sm.mz + 0.014, 0.056, 0.122, 0.015, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, sm.yaw, 0);
+      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, 6, 0.0, sm.yaw, sm.uv);
+    } else {
+      // Aerodynamic door stalk + body-colored mirror housing + matte black bezel + LIVE side mirror glass!
+      cab.tube([sm.baseX - sm.side * 0.02, sm.my - 0.095, sm.mz - 0.01], [sm.mx - sm.side * 0.02, sm.my - 0.030, sm.mz + 0.005], 0.015, 0.011, 7, 0.07, 0.075, 0.085, 0.74, 0);
+      cab.box(sm.mx, sm.my, sm.mz + 0.022, 0.084, 0.052, 0.020, 1, 1, 1, 0.96, 4, 0, 0, sm.yaw, 0);
+      cab.box(sm.mx - sm.side * 0.003, sm.my, sm.mz + 0.004, 0.079, 0.048, 0.007, 0.055, 0.06, 0.07, 0.75, 0, 0, 0, sm.yaw, 0);
+      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, 6, 0.0, sm.yaw, sm.uv);
+    }
   }
 
   // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
@@ -7814,11 +8155,11 @@ function buildMotoCabin3D(gl, id) {
     cab.box(0.0, -0.132, 0.638, 0.115, 0.054, 0.011, 0.055, 0.06, 0.07, 0.82, 0, 0, -0.24, 0, 0);
     cab.screenQuad(0.0, -0.128, 0.616, 0.208, 0.092, 5, -0.24, 0.0);
 
-    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6!)
+    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6, distinct L/R rear slices!)
     for (const s of [-1, 1]) {
       cab.tube([s * 0.225, -0.075, 0.64], [s * 0.355, 0.025, 0.60], 0.0085, 0.007, 7, 0.065, 0.07, 0.08, 0.82, 0);
       cab.box(s * 0.415, 0.042, 0.605, 0.074, 0.032, 0.012, 0.055, 0.06, 0.07, 0.86, 0, 0, 0, -s * 0.18, 0);
-      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18);
+      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
     }
 
     // --- STEERING BAR + CNC BILLET TRIPLE CLAMP + GOLD OHLINS FORKS + BLUE PRELOAD CAPS + BOTH GLOVES ---
@@ -7851,7 +8192,7 @@ function buildMotoCabin3D(gl, id) {
     for (const s of [-1, 1]) {
       bar.tube([s * 0.165, -0.14, 0.54], [s * 0.295, 0.035, 0.54], 0.0055, 0.0055, 6, 0.78, 0.82, 0.86, 0.95, 2);
       bar.tube([s * 0.305, 0.055, 0.552], [s * 0.305, 0.055, 0.538], 0.050, 0.052, 14, 0.075, 0.08, 0.09, 0.88, 0);
-      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14);
+      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
       bar.tube([s * 0.175, -0.195, 0.52], [s * 0.355, -0.205, 0.46], 0.015, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
       bar.tube([s * 0.215, -0.195, 0.55], [s * 0.355, -0.202, 0.50], 0.0055, 0.0045, 6, 0.74, 0.78, 0.82, 0.94, 2);
       bar.addGlove(
@@ -8083,12 +8424,24 @@ let SECTORS = [
 ];
 
 function bootBeiyiGame() {
+  const elLoadScreen = document.getElementById('loading-screen');
+  const elLdFill  = document.getElementById('ld-fill');
+  const elLdStage = document.getElementById('ld-stage');
+  const elLdPct   = document.getElementById('ld-pct');
+  const setLoadProgress = (pct, msg) => {
+    if (elLdFill) elLdFill.style.width = `${pct}%`;
+    if (elLdStage) elLdStage.textContent = msg;
+    if (elLdPct) elLdPct.textContent = `${pct}%`;
+  };
+  setLoadProgress(18, '初始化 WebGL 2 渲染管線與著色器...');
+
   const canvas = document.getElementById('gl-canvas');
   const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
   if (!gl) {
     const eb = document.getElementById('err-banner');
     eb.textContent = 'WebGL 2 無法啟動，請確認瀏覽器已開啟硬體加速。';
     eb.style.display = 'block';
+    elLoadScreen?.classList.add('fade-out');
     return;
   }
 
@@ -8119,13 +8472,15 @@ function bootBeiyiGame() {
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
   const tShadow = makeShadowTarget(gl, 1024);
-  const tMirror = makeTarget(gl, 256, 96, useHDR, true);
+  const tMirror = makeTarget(gl, 384, 128, useHDR, true);
 
+  setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
   const routeCache = { shipei: BEIYI_DATA };
   let activeRouteId = 'shipei';
   let routeSwitching = false;
   let world = new BeiyiWorld(BEIYI_DATA);
   let gpu = world.buildGPU(gl, () => { sceneDirty = true; });
+  setLoadProgress(82, '建置 7 款 3D 車輛、座艙與雙向車流...');
   const fleet = createVehicleFleet(gl);
   const cockpit3D = createCockpitFleet3D(gl);
   let vehicleIdx = 0;
@@ -8256,11 +8611,15 @@ function bootBeiyiGame() {
   window.addEventListener('orientationchange', () => setTimeout(applyStageLayout, 80));
 
   // State
+  let gamePhase = 'loading'; // 'loading' -> 'menu' -> 'playing'
+  let menuSub = 'home';      // 'home' | 'garage' | 'route'
+  let garagePreview = 'ext'; // 'ext' | 'cockpit'
+  let menuOrbitAngle = 0.55;
   let timeIdx = 0;
   let paintIdx = 0;
   let sectorIdx = 0;
-  let camMode = 0; // 0=Chase, 1=First-Person Cockpit/Rider, 2=Hood, 3=Bumper
-  let autoDrive = true;
+  let camMode = 1; // Default to First-Person Cockpit (with L/C/R mirrors & clear road view!)
+  let autoDrive = false;
   const isTouchFirst = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0) || matchMedia('(pointer: coarse)').matches || window.innerWidth <= 820;
   let autoGas = isTouchFirst;
   let trafficOn = true;
@@ -8268,7 +8627,24 @@ function bootBeiyiGame() {
   let showMap = true;
   let menuOpen = false;
   let touchDbg = false;
-  let activeTab = 'garage';
+  let activeTab = 'seat';
+  let resetConfirmArmed = false;
+
+  // First-person Seat & Cockpit Camera Customization (persisted in localStorage)
+  const DEFAULT_SEAT = { yCm: 7, zCm: 4, pitchDeg: -4.5, fov: 68 };
+  const seatCfg = { ...DEFAULT_SEAT };
+  try {
+    const savedSeat = JSON.parse(localStorage.getItem('beiyi_seat_v1') || 'null');
+    if (savedSeat && typeof savedSeat === 'object') {
+      if (Number.isFinite(savedSeat.yCm)) seatCfg.yCm = Math.max(-12, Math.min(22, savedSeat.yCm));
+      if (Number.isFinite(savedSeat.zCm)) seatCfg.zCm = Math.max(-16, Math.min(18, savedSeat.zCm));
+      if (Number.isFinite(savedSeat.pitchDeg)) seatCfg.pitchDeg = Math.max(-12, Math.min(6, savedSeat.pitchDeg));
+      if (Number.isFinite(savedSeat.fov)) seatCfg.fov = Math.max(54, Math.min(84, savedSeat.fov));
+    }
+  } catch {}
+  function saveSeatCfg() {
+    try { localStorage.setItem('beiyi_seat_v1', JSON.stringify(seatCfg)); } catch {}
+  }
 
   // ===== STRICT NON-OVERLAPPING, NO-OVERTAKING NPC TRAFFIC + RANDOM TAIWAN CONVOYS =====
   const TRAFFIC_COLORS = [
@@ -9578,6 +9954,11 @@ function bootBeiyiGame() {
     e.stopPropagation();
     setDirection(-routeDir, true);
   });
+  document.getElementById('fm-mainmenu')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearFinishState();
+    openMainMenu('home');
+  });
   elFmPhotos?.addEventListener('click', (e) => {
     e.stopPropagation();
     elFinishModal?.classList.remove('open');
@@ -9594,20 +9975,27 @@ function bootBeiyiGame() {
   }
 
   const takeManual = () => {
+    if (gamePhase !== 'playing') return;
     if (autoDrive) { autoDrive = false; syncUI(); }
     audio.start();
   };
 
-  // Start the very first run at 56.5K Shipei County Line with authentic Red -> Green Racing Start Lights!
-  startRaceCountdown();
-
   // DOM References
+  const elMainMenu     = document.getElementById('main-menu');
+  const elMmHome       = document.getElementById('mm-home');
+  const elMmGarage     = document.getElementById('mm-garage');
+  const elMmRoute      = document.getElementById('mm-route');
+  const elMmPrevExt    = document.getElementById('mm-prev-ext');
+  const elMmPrevCk     = document.getElementById('mm-prev-ck');
+  const elMmSumVeh     = document.getElementById('mm-sum-veh');
+  const elMmSumRoute   = document.getElementById('mm-sum-route');
+  const elMmSumEnv     = document.getElementById('mm-sum-env');
+  const elMmStageVeh   = document.getElementById('mm-stage-veh');
+  const elMmStageSub   = document.getElementById('mm-stage-sub');
+  const elMmRecSub     = document.getElementById('mm-rec-sub');
   const elDrawerBackdrop = document.getElementById('drawer-backdrop');
   const elMapWrap  = document.getElementById('minimap-wrap');
   const elAutoPill = document.getElementById('auto-pill');
-  const elBtnVeh   = document.getElementById('btn-veh');
-  const elBtnRoute = document.getElementById('btn-route');
-  const elBtnDir   = document.getElementById('btn-dir');
   const elBtnRot   = document.getElementById('btn-rot');
   const elBtnMap   = document.getElementById('btn-map');
   const elBtnCam   = document.getElementById('btn-cam');
@@ -9758,38 +10146,119 @@ function bootBeiyiGame() {
     syncUI();
   }
 
+  const CAM_LABELS = ['🎥 跟車視角', '👁 第一人稱', '🚘 引擎蓋', '⚡ 保桿'];
+
+  function updateGarageSpecs() {
+    const sp = VEHICLE_SPECS[vehicleIdx];
+    const maxKmh = Math.round(sp.maxSpeed * 3.6);
+    const spdPct = Math.min(100, Math.round((maxKmh / 225) * 100));
+    const accPct = Math.min(100, Math.round((sp.accelBase / 7.2) * 100));
+    const hanPct = Math.min(100, Math.round((sp.maxLatA / 12.0) * 100));
+    const brkPct = Math.min(100, Math.round((sp.brakeDecel / 14.0) * 100));
+    const setBar = (id, pct, txt) => {
+      const f = document.getElementById(id);
+      const v = document.getElementById(`${id}-v`);
+      if (f) f.style.width = `${pct}%`;
+      if (v) v.textContent = txt;
+    };
+    setBar('sp-spd', spdPct, `${maxKmh} km/h`);
+    setBar('sp-acc', accPct, sp.isCvt ? 'CVT 自動' : `${sp.gearRatios.length}MT${sp.hasTurbo ? ' 渦輪' : ''}`);
+    setBar('sp-han', hanPct, `${sp.maxLatA.toFixed(1)} m/s²`);
+    setBar('sp-brk', brkPct, `${sp.brakeDecel.toFixed(1)} m/s²`);
+  }
+
+  function syncSeatUI() {
+    const fmtCm = (v) => `${v >= 0 ? '+' : ''}${v} cm`;
+    const fmtDeg = (v) => `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}°`;
+    const pairs = [
+      ['mm-seat-y', 'mm-seat-y-val', seatCfg.yCm, fmtCm],
+      ['mm-seat-z', 'mm-seat-z-val', seatCfg.zCm, fmtCm],
+      ['mm-seat-p', 'mm-seat-p-val', seatCfg.pitchDeg, fmtDeg],
+      ['mm-seat-f', 'mm-seat-f-val', seatCfg.fov, (v) => `${v}°`],
+      ['p-seat-y',  'p-seat-y-val',  seatCfg.yCm, fmtCm],
+      ['p-seat-z',  'p-seat-z-val',  seatCfg.zCm, fmtCm],
+      ['p-seat-p',  'p-seat-p-val',  seatCfg.pitchDeg, fmtDeg],
+      ['p-seat-f',  'p-seat-f-val',  seatCfg.fov, (v) => `${v}°`],
+    ];
+    for (const [inpId, valId, val, fmt] of pairs) {
+      const inp = document.getElementById(inpId);
+      const out = document.getElementById(valId);
+      if (inp && Number(inp.value) !== val) inp.value = String(val);
+      if (out) out.textContent = fmt(val);
+    }
+  }
+
+  function openMainMenu(sub = 'home') {
+    gamePhase = 'menu';
+    menuSub = sub;
+    menuOpen = false;
+    resetConfirmArmed = false;
+    clearStartLights();
+    clearAllTouchState();
+    // Park vehicle cleanly at selected starting point for live 3D showroom
+    const startS = sectorIdx === 4 ? Math.max(24, world.lengthM - 85) : (SECTORS[sectorIdx]?.s ?? 24);
+    phys.reset(startS, routeDir);
+    snapCamera();
+    sceneDirty = true;
+    syncUI();
+  }
+
+  function startDriveFromMenu() {
+    gamePhase = 'playing';
+    menuOpen = false;
+    resetConfirmArmed = false;
+    clearFinishState();
+    clearAllTouchState();
+    audio.start();
+    const startS = sectorIdx === 4 ? Math.max(24, world.lengthM - 85) : (SECTORS[sectorIdx]?.s ?? 24);
+    jumpTo(startS, sectorIdx, routeDir, true);
+    sceneDirty = true;
+    syncUI();
+  }
+
   function syncUI() {
+    document.body.classList.toggle('in-loading', gamePhase === 'loading');
+    document.body.classList.toggle('in-menu', gamePhase === 'menu');
+    elMainMenu?.classList.toggle('open', gamePhase === 'menu');
+    elMainMenu?.classList.toggle('cockpit-preview', gamePhase === 'menu' && menuSub === 'garage' && garagePreview === 'cockpit');
+    elMmHome?.classList.toggle('active', menuSub === 'home');
+    elMmGarage?.classList.toggle('active', menuSub === 'garage');
+    elMmRoute?.classList.toggle('active', menuSub === 'route');
+    elMmPrevExt?.classList.toggle('sel', garagePreview === 'ext');
+    elMmPrevCk?.classList.toggle('sel', garagePreview === 'cockpit');
+
+    const sp = VEHICLE_SPECS[vehicleIdx];
+    const paint = JDM_PAINTS[paintIdx];
+    const tm = TIME_MODES[timeIdx];
+    const m = world.meta;
+    const dirLabel = routeDir === -1 ? m.revLabel : m.fwdLabel;
+    if (elMmSumVeh) elMmSumVeh.textContent = `${sp.icon} ${sp.name} · ${paint.name}`;
+    if (elMmSumRoute) elMmSumRoute.textContent = `${activeRouteId === 'pinglin' ? '🍵' : '⛰'} ${dirLabel}`;
+    if (elMmSumEnv) elMmSumEnv.textContent = `${tm.name} · ${CAM_LABELS[camMode]}`;
+    if (elMmStageVeh) elMmStageVeh.textContent = `${sp.icon} ${sp.name}`;
+    if (elMmStageSub) elMmStageSub.textContent = `${SECTORS[sectorIdx]?.label || m.startName} · ${tm.name}`;
+    if (elMmRecSub) elMmRecSub.textContent = `超速舉發 ${ticketPhotos.length} 張 · 操控模式與畫質選項`;
+
+    updateGarageSpecs();
+    syncSeatUI();
+
     elDrawerBackdrop.classList.toggle('open', menuOpen);
     elDrawerBackdrop.style.display = menuOpen ? 'flex' : 'none';
     elDrawerBackdrop.style.zIndex = '60';
+    const elOptReset = document.getElementById('opt-reset');
+    if (elOptReset) {
+      elOptReset.classList.toggle('confirming', resetConfirmArmed);
+      elOptReset.textContent = resetConfirmArmed ? '⚠ 確定重來？' : '↺ 重新起跑';
+    }
     elMapWrap.classList.toggle('hidden', !showMap);
-    if (elBtnVeh) {
-      elBtnVeh.textContent = VEHICLE_SPECS[vehicleIdx].icon;
-      elBtnVeh.title = `切換車款：${VEHICLE_SPECS[vehicleIdx].name} [G]`;
-    }
-    if (elBtnRoute && !routeSwitching) {
-      const isPing = activeRouteId === 'pinglin';
-      elBtnRoute.textContent = isPing ? '🍵' : '⛰';
-      elBtnRoute.classList.toggle('active', isPing);
-      elBtnRoute.title = isPing
-        ? '目前：坪林 37.4K ⇄ 石牌 56.5K（國土茶園+北勢溪）· 點擊切換九彎十八拐 [M]'
-        : '目前：石牌 56.5K ⇄ 頭城 69.6K（九彎十八拐）· 點擊切換坪林段 [M]';
-    }
-    if (elBtnDir) {
-      const m = world.meta;
-      elBtnDir.textContent = routeDir === -1 ? '⬆' : '⇅';
-      elBtnDir.classList.toggle('active', routeDir === -1);
-      elBtnDir.title = routeDir === -1
-        ? `目前：${m.revDirTag}（${m.revLabel}）· 點擊切回正向 [B]`
-        : `目前：${m.fwdDirTag}（${m.fwdLabel}）· 點擊反向出發 [B]`;
-    }
     elBtnRot?.classList.toggle('active', forceLandscape || isForcedRot);
     elBtnMap.classList.toggle('active', showMap);
     elBtnCam.classList.toggle('active', camMode === 1);
-    document.body.classList.toggle('fp-cockpit-on', camMode === 1);
-    document.body.classList.toggle('fp-car-mirror', camMode === 1 && !phys.spec.isMoto);
+    const inCockpitView = (gamePhase === 'playing' && camMode === 1) || (gamePhase === 'menu' && menuSub === 'garage' && garagePreview === 'cockpit');
+    document.body.classList.toggle('fp-cockpit-on', inCockpitView);
+    document.body.classList.toggle('fp-car-mirror', inCockpitView && !phys.spec.isMoto);
     elBtnMenu.classList.toggle('active', menuOpen);
-    elAutoPill.classList.toggle('hidden', !autoDrive);
+    elAutoPill.classList.toggle('hidden', !autoDrive || gamePhase !== 'playing');
     if (elLeftCtrl) elLeftCtrl.dataset.mode = ctrlMode;
 
     document.querySelectorAll('#drawer-routes .opt-btn').forEach(b => b.classList.toggle('sel', b.dataset.route === activeRouteId));
@@ -9818,7 +10287,60 @@ function bootBeiyiGame() {
     updatePhotoCounters();
   }
 
-  // Top bar, Photo Gallery & Ergonomic 3-Tab Settings Modal interactions
+  // Main Menu & Garage Showroom Interactions
+  document.getElementById('mm-btn-play')?.addEventListener('click', (e) => { e.stopPropagation(); startDriveFromMenu(); });
+  document.getElementById('mm-garage-go')?.addEventListener('click', (e) => { e.stopPropagation(); startDriveFromMenu(); });
+  document.getElementById('mm-route-go')?.addEventListener('click', (e) => { e.stopPropagation(); startDriveFromMenu(); });
+  document.getElementById('mm-btn-garage')?.addEventListener('click', (e) => { e.stopPropagation(); menuSub = 'garage'; sceneDirty = true; syncUI(); });
+  document.getElementById('mm-btn-route')?.addEventListener('click', (e) => { e.stopPropagation(); menuSub = 'route'; sceneDirty = true; syncUI(); });
+  document.getElementById('mm-btn-records')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuOpen = true;
+    setTab('ctrl');
+    syncUI();
+  });
+  document.querySelectorAll('[data-mm-back]').forEach(btn => {
+    btn.addEventListener('click', (e) => { e.stopPropagation(); menuSub = 'home'; garagePreview = 'ext'; sceneDirty = true; syncUI(); });
+  });
+  elMmPrevExt?.addEventListener('click', (e) => { e.stopPropagation(); garagePreview = 'ext'; sceneDirty = true; syncUI(); });
+  elMmPrevCk?.addEventListener('click', (e) => { e.stopPropagation(); garagePreview = 'cockpit'; camMode = 1; sceneDirty = true; syncUI(); });
+
+  // Live Seat & Cockpit Angle Sliders (both Garage and Pause Menu stay synced!)
+  const bindSeatSlider = (id, key, autoSwitchCockpit) => {
+    const el = document.getElementById(id);
+    if (!el) return;
+    el.addEventListener('input', () => {
+      seatCfg[key] = parseFloat(el.value);
+      saveSeatCfg();
+      if (autoSwitchCockpit && gamePhase === 'menu' && menuSub === 'garage') {
+        garagePreview = 'cockpit';
+      }
+      if (gamePhase === 'playing' && camMode !== 1) {
+        camMode = 1;
+      }
+      sceneDirty = true;
+      syncUI();
+    });
+  };
+  bindSeatSlider('mm-seat-y', 'yCm', true);
+  bindSeatSlider('mm-seat-z', 'zCm', true);
+  bindSeatSlider('mm-seat-p', 'pitchDeg', true);
+  bindSeatSlider('mm-seat-f', 'fov', true);
+  bindSeatSlider('p-seat-y',  'yCm', false);
+  bindSeatSlider('p-seat-z',  'zCm', false);
+  bindSeatSlider('p-seat-p',  'pitchDeg', false);
+  bindSeatSlider('p-seat-f',  'fov', false);
+  const resetSeat = (e) => {
+    e.stopPropagation();
+    Object.assign(seatCfg, DEFAULT_SEAT);
+    saveSeatCfg();
+    sceneDirty = true;
+    syncUI();
+  };
+  document.getElementById('mm-seat-reset')?.addEventListener('click', resetSeat);
+  document.getElementById('p-seat-reset')?.addEventListener('click', resetSeat);
+
+  // Top bar, Photo Gallery & Non-Destructive Pause Menu interactions
   elBtnPhotos?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
   elPhotoToast?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
   if (elOptOpenPhotos) elOptOpenPhotos.onclick = () => { openPhotoModal(); };
@@ -9828,18 +10350,22 @@ function bootBeiyiGame() {
   elPmPrev?.addEventListener('click', (e) => { e.stopPropagation(); if (activePhotoIdx > 0) { activePhotoIdx--; renderPhotoModal(); } });
   elPmNext?.addEventListener('click', (e) => { e.stopPropagation(); if (activePhotoIdx < ticketPhotos.length - 1) { activePhotoIdx++; renderPhotoModal(); } });
 
-  elBtnVeh?.addEventListener('click', (e) => { e.stopPropagation(); selectVehicle(vehicleIdx + 1); });
-  elBtnRoute?.addEventListener('click', (e) => { e.stopPropagation(); switchRoute(activeRouteId === 'pinglin' ? 'shipei' : 'pinglin'); });
-  elBtnDir?.addEventListener('click', (e) => { e.stopPropagation(); setDirection(-routeDir, true); });
   elBtnRot?.addEventListener('click', (e) => { e.stopPropagation(); toggleLandscape(); });
   elBtnMap.addEventListener('click', (e) => { e.stopPropagation(); showMap = !showMap; syncUI(); });
   elBtnCam.addEventListener('click', (e) => { e.stopPropagation(); setCam(camMode + 1); });
-  elBtnMenu.addEventListener('click', (e) => { e.stopPropagation(); menuOpen = !menuOpen; if (menuOpen) { photoModalOpen = false; closeLightbox(); elPhotoModal?.classList.remove('open'); clearAllTouchState(); } syncUI(); });
+  elBtnMenu.addEventListener('click', (e) => {
+    e.stopPropagation();
+    menuOpen = !menuOpen;
+    resetConfirmArmed = false;
+    if (menuOpen) { photoModalOpen = false; closeLightbox(); elPhotoModal?.classList.remove('open'); clearAllTouchState(); }
+    syncUI();
+  });
   elBtnSmartGas?.addEventListener('click', (e) => { e.stopPropagation(); takeManual(); autoGas = !autoGas; syncUI(); });
-  document.getElementById('btn-close').addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; syncUI(); });
-  elBtnResume?.addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; syncUI(); });
+  document.getElementById('btn-close').addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; resetConfirmArmed = false; syncUI(); });
+  elBtnResume?.addEventListener('click', (e) => { e.stopPropagation(); menuOpen = false; resetConfirmArmed = false; syncUI(); });
+  document.getElementById('btn-to-main')?.addEventListener('click', (e) => { e.stopPropagation(); openMainMenu('home'); });
   elDrawerBackdrop.addEventListener('click', (e) => {
-    if (e.target === elDrawerBackdrop) { menuOpen = false; syncUI(); }
+    if (e.target === elDrawerBackdrop) { menuOpen = false; resetConfirmArmed = false; syncUI(); }
   });
   elAutoPill.addEventListener('click', () => { takeManual(); });
 
@@ -9847,13 +10373,22 @@ function bootBeiyiGame() {
     btn.onclick = () => setTab(btn.dataset.tab);
   });
   document.querySelectorAll('#drawer-routes .opt-btn').forEach(btn => {
-    btn.onclick = () => { switchRoute(btn.dataset.route); };
+    btn.onclick = () => { if (gamePhase === 'menu') switchRoute(btn.dataset.route); };
   });
   document.querySelectorAll('#drawer-vehicles .opt-btn').forEach(btn => {
-    btn.onclick = () => { selectVehicle(+btn.dataset.veh); };
+    btn.onclick = () => { if (gamePhase === 'menu') selectVehicle(+btn.dataset.veh); };
   });
   document.querySelectorAll('#drawer-dir .opt-btn').forEach(btn => {
-    btn.onclick = () => { setDirection(+btn.dataset.dir, true); menuOpen = false; syncUI(); };
+    btn.onclick = () => {
+      if (gamePhase !== 'menu') return;
+      routeDir = +btn.dataset.dir < 0 ? -1 : 1;
+      sectorIdx = routeDir === -1 ? 4 : 0;
+      const startS = sectorIdx === 4 ? Math.max(24, world.lengthM - 85) : (SECTORS[0]?.s ?? 24);
+      phys.reset(startS, routeDir);
+      snapCamera();
+      sceneDirty = true;
+      syncUI();
+    };
   });
   document.querySelectorAll('#drawer-cams .opt-btn').forEach(btn => {
     btn.onclick = () => { setCam(+btn.dataset.cam); };
@@ -9866,18 +10401,22 @@ function bootBeiyiGame() {
   });
   document.querySelectorAll('#drawer-sectors .opt-btn').forEach(btn => {
     btn.onclick = () => {
+      if (gamePhase !== 'menu') return;
       const i = +btn.dataset.sec;
-      const targetS = i === 4 ? (world.lengthM - 85) : SECTORS[i].s;
-      const nextDir = i === 4 ? -1 : (i === 0 ? 1 : routeDir);
-      jumpTo(targetS, i, nextDir, i === 0 || i === 4);
-      menuOpen = false; syncUI();
+      sectorIdx = i;
+      routeDir = i === 4 ? -1 : (i === 0 ? 1 : routeDir);
+      const targetS = i === 4 ? Math.max(24, world.lengthM - 85) : SECTORS[i].s;
+      phys.reset(targetS, routeDir);
+      snapCamera();
+      sceneDirty = true;
+      syncUI();
     };
   });
   document.querySelectorAll('#drawer-times .opt-btn').forEach(btn => {
     btn.onclick = () => { timeIdx = +btn.dataset.time; sceneDirty = true; syncUI(); };
   });
   document.querySelectorAll('#drawer-paints .swatch').forEach(btn => {
-    btn.onclick = () => { paintIdx = +btn.dataset.paint; sceneDirty = true; syncUI(); };
+    btn.onclick = () => { if (gamePhase === 'menu') { paintIdx = +btn.dataset.paint; sceneDirty = true; syncUI(); } };
   });
   if (elOptLandscape) elOptLandscape.onclick = () => { toggleLandscape(); };
   if (elOptAutoGas) elOptAutoGas.onclick = () => { autoGas = !autoGas; syncUI(); };
@@ -9886,36 +10425,44 @@ function bootBeiyiGame() {
   if (elOptRadar) elOptRadar.onclick = () => { radarOn = !radarOn; syncUI(); };
   if (elOptMute) elOptMute.onclick = () => { audio.start(); audio.toggleMute(); syncUI(); };
   if (elOptTouchDbg) elOptTouchDbg.onclick = () => { touchDbg = !touchDbg; syncUI(); };
-  document.getElementById('opt-reset').onclick = () => { jumpTo(phys.s, sectorIdx, routeDir); menuOpen = false; syncUI(); };
+  document.getElementById('opt-reset').onclick = () => {
+    if (!resetConfirmArmed) {
+      resetConfirmArmed = true;
+      syncUI();
+      return;
+    }
+    resetConfirmArmed = false;
+    menuOpen = false;
+    const startS = sectorIdx === 4 ? Math.max(24, world.lengthM - 85) : (SECTORS[sectorIdx]?.s ?? 24);
+    jumpTo(startS, sectorIdx, routeDir, true);
+  };
 
-  // Keyboard bindings
+  // Keyboard bindings (destructive vehicle/route/direction/teleport keys are LOCKED during active driving!)
   window.addEventListener('keydown', (e) => {
     const k = e.code;
     if (['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) e.preventDefault();
     keys[k] = true;
-    if (['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) {
+    if (gamePhase === 'playing' && !menuOpen && ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) {
       takeManual();
     }
     if (!e.repeat) {
       if (k === 'Escape') {
         if (lightboxOpen) closeLightbox();
         else if (photoModalOpen) closePhotoModal();
-        else if (menuOpen) { menuOpen = false; syncUI(); }
+        else if (menuOpen) { menuOpen = false; resetConfirmArmed = false; syncUI(); }
+        else if (gamePhase === 'playing') { menuOpen = true; clearAllTouchState(); syncUI(); }
+        else if (gamePhase === 'menu' && menuSub !== 'home') { menuSub = 'home'; garagePreview = 'ext'; sceneDirty = true; syncUI(); }
       }
-      if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
-      if (k === 'KeyN') { switchRoute(activeRouteId === 'pinglin' ? 'shipei' : 'pinglin'); }
-      if (k === 'KeyB') { setDirection(-routeDir, true); }
-      if (k === 'KeyT') { timeIdx = (timeIdx + 1) % TIME_MODES.length; sceneDirty = true; syncUI(); }
-      if (k === 'KeyC') { setCam(camMode + 1); }
-      if (k === 'KeyP') { paintIdx = (paintIdx + 1) % JDM_PAINTS.length; sceneDirty = true; syncUI(); }
-      if (k === 'KeyR') { jumpTo(phys.s, sectorIdx, routeDir); }
-      if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
-      if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
-      if (k === 'Digit1') { jumpTo(SECTORS[0].s, 0, 1); }
-      if (k === 'Digit2') { jumpTo(SECTORS[1].s, 1, routeDir); }
-      if (k === 'Digit3') { jumpTo(SECTORS[2].s, 2, routeDir); }
-      if (k === 'Digit4') { jumpTo(SECTORS[3].s, 3, routeDir); }
-      if (k === 'Digit5') { jumpTo(world.lengthM - 85, 4, -1); }
+      if (gamePhase === 'playing' && !menuOpen) {
+        if (k === 'KeyC') { setCam(camMode + 1); }
+        if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
+        if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+      } else if (gamePhase === 'menu') {
+        if (k === 'Enter') { startDriveFromMenu(); }
+        if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
+        if (k === 'KeyP') { paintIdx = (paintIdx + 1) % JDM_PAINTS.length; sceneDirty = true; syncUI(); }
+        if (k === 'KeyT') { timeIdx = (timeIdx + 1) % TIME_MODES.length; sceneDirty = true; syncUI(); }
+      }
     }
   });
   window.addEventListener('keyup', (e) => { keys[e.code] = false; });
@@ -10632,6 +11179,11 @@ function bootBeiyiGame() {
     getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
+    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg } }; },
+    openMainMenu(sub = 'home') { openMainMenu(sub); },
+    setGaragePreview(mode) { garagePreview = mode === 'cockpit' ? 'cockpit' : 'ext'; sceneDirty = true; syncUI(); },
+    setSeat(patch) { Object.assign(seatCfg, patch); saveSeatCfg(); sceneDirty = true; syncUI(); },
+    startDrive() { startDriveFromMenu(); },
   };
 
   // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
@@ -10652,6 +11204,7 @@ function bootBeiyiGame() {
   const mirVpM   = new Float32Array(16);
   const mirInvM  = new Float32Array(16);
   const trafficRotM = new Float32Array(9);
+
   let lastShiftGear = 1;
   let shiftAnim = 0;
 
@@ -10667,7 +11220,7 @@ function bootBeiyiGame() {
       mEye[1] - phys.fwd[1] * 32 - 0.65,
       mEye[2] - phys.fwd[2] * 32,
     ];
-    perspective(mirProjM, (44 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
+    perspective(mirProjM, (48 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
     lookAt(mirViewM, mEye, mTgt, [0, 1, 0]);
     mul4(mirVpM, mirProjM, mirViewM);
     invert4(mirInvM, mirVpM);
@@ -10981,6 +11534,9 @@ function bootBeiyiGame() {
         const vibY = ck.isMoto
           ? Math.sin(tSecNow * (sp.id === 'superbike' ? 24 : 15)) * Math.min(0.0038, Math.abs(phys.v) * 0.00012 + phys.throttle * 0.0014)
           : Math.sin(tSecNow * 19) * Math.min(0.0016, Math.abs(phys.v) * 0.000045);
+        // Seat height (+Y) shifts cabin DOWN relative to driver eye; Seat forward (+Z) shifts cabin BACK toward eye!
+        const seatOffY = -(seatCfg.yCm * 0.01);
+        const seatOffZ = -(seatCfg.zCm * 0.01);
 
         P.cockpit.use()
           .set('uViewProj', ckVpM)
@@ -10993,7 +11549,7 @@ function bootBeiyiGame() {
           .set('uMirrorTex', 7)
           .set('uCabinOpen', ck.isMoto ? 1.0 : 0.0)
           .set('uPivot', 0, 0, 0)
-          .set('uOffset', gLat, vibY, -gLong)
+          .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
           .set('uRot', 0, 0, 0, 0);
         setCommonUniforms(P.cockpit, tm, tSecNow, eye);
 
@@ -11005,7 +11561,7 @@ function bootBeiyiGame() {
         const wp = ck.wheelPivot;
         P.cockpit
           .set('uPivot', wp[0], wp[1], wp[2])
-          .set('uOffset', gLat, vibY, -gLong)
+          .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
           .set('uRot', ck.isMoto ? 0 : -phys.steer * 2.15, 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
         gl.bindVertexArray(ck.wheel.vao);
         gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
@@ -11017,7 +11573,7 @@ function bootBeiyiGame() {
           const throwPitch = Math.sin(shiftAnim * Math.PI) * 0.14 * gearSign + (phys.gear % 2 === 1 ? 0.035 : -0.035);
           P.cockpit
             .set('uPivot', spiv[0], spiv[1], spiv[2])
-            .set('uOffset', gLat, vibY, -gLong)
+            .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
             .set('uRot', 0, throwPitch, 0, 0);
           gl.bindVertexArray(ck.shifter.vao);
           gl.drawElements(gl.TRIANGLES, ck.shifter.count, gl.UNSIGNED_INT, 0);
@@ -11075,15 +11631,21 @@ function bootBeiyiGame() {
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
+  let bootFrames = 0;
   function frame(now) {
     requestAnimationFrame(frame);
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
     const tm = TIME_MODES[timeIdx];
     const rainLevel = tm.rain || 0;
-    const isPaused = menuOpen || photoModalOpen || lightboxOpen;
+    const inMenuShowroom = (gamePhase === 'menu' || gamePhase === 'loading');
+    const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen);
 
-    if (isPaused) {
+    if (inMenuShowroom) {
+      tSec += rawDt;
+      menuOrbitAngle += rawDt * 0.24;
+      ensureTargets();
+    } else if (isPaused) {
       updateHUD(rawDt);
       ensureTargets();
       if (!sceneDirty) return;
@@ -11122,11 +11684,33 @@ function bootBeiyiGame() {
     const accelBack  = Math.max(-0.32, Math.min(1.15, accelG * surgeScale));
     const accelFov   = Math.max(-1.8,  Math.min(7.5,  accelG * surgeScale * 5.8));
 
-    const shakeX = (Math.random() - 0.5) * phys.camShake * 0.22;
-    const shakeY = (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeX = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeY = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const isGarageCockpit = (gamePhase === 'menu' && menuSub === 'garage' && garagePreview === 'cockpit');
+    const useCockpitCam = isGarageCockpit || (!inMenuShowroom && !phys.finished && camMode === 1);
+
     let fovDeg;
     let camUp = [0, 1, 0];
-    if (phys.finished) {
+    if (inMenuShowroom && !isGarageCockpit) {
+      // Live 3D Racing Showroom Orbit Camera around the player's chosen car on Beiyi Highway!
+      const orbitR = sp.halfL > 3.0 ? 10.6 : (sp.isMoto ? 4.6 : 6.1);
+      const orbitH = sp.halfL > 3.0 ? 3.2 : (sp.isMoto ? 1.55 : 1.78);
+      const ang = menuOrbitAngle;
+      const ox = -Math.cos(ang) * phys.fwd[0] + Math.sin(ang) * phys.right[0];
+      const oz = -Math.cos(ang) * phys.fwd[2] + Math.sin(ang) * phys.right[2];
+      // Offset target slightly left of screen center so the car frames nicely to the right of the left-docked menu!
+      const rightBias = portrait ? 0.0 : -0.95;
+      camEye[0] = phys.pos[0] + ox * orbitR;
+      camEye[1] = phys.pos[1] + orbitH;
+      camEye[2] = phys.pos[2] + oz * orbitR;
+      const groundH = world.sampleLocalHeight(camEye[0], camEye[2]);
+      if (groundH > 0 && camEye[1] < groundH + 1.05) camEye[1] = groundH + 1.05;
+      const latX = -oz, latZ = ox;
+      camTgt[0] = phys.pos[0] + latX * rightBias;
+      camTgt[1] = phys.pos[1] + (sp.halfL > 3.0 ? 1.45 : 0.72);
+      camTgt[2] = phys.pos[2] + latZ * rightBias;
+      fovDeg = 48;
+    } else if (phys.finished) {
       // Cinematic Victory Orbit Camera gliding around the vehicle past the checkered finish gantry!
       const orbitR = sp.halfL > 3.0 ? 11.5 : (sp.isMoto ? 5.2 : 6.8);
       const orbitH = sp.halfL > 3.0 ? 3.6 : 2.15;
@@ -11147,6 +11731,28 @@ function bootBeiyiGame() {
         camEye[i] += (desEye[i] - camEye[i]) * kE;
         camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
       }
+    } else if (useCockpitCam) {
+      // True 3D First-Person Helmet-Cam POV with FULL Seat Height / Fore-Aft / Pitch / FOV Customization!
+      const seatY = seatCfg.yCm * 0.01;
+      const seatZ = seatCfg.zCm * 0.01;
+      const fwdOff = (sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28)) + seatZ;
+      const sideOff = sp.isMoto ? 0.0 : -0.28;
+      const eyeH = (sp.eyeY || 1.32) + seatY;
+      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
+      camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.right[2] * sideOff + phys.up[2] * eyeH;
+      const headLook = isGarageCockpit ? 0 : (sp.isMoto ? 2.0 : 1.35);
+      const pitchRad = (seatCfg.pitchDeg * Math.PI) / 180;
+      const pitchShift = Math.tan(pitchRad) * 28.0 - (sp.halfL > 3.0 ? 0.55 : 0.0);
+      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * headLook);
+      camTgt[1] = camEye[1] + phys.fwd[1] * 28 + pitchShift;
+      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * headLook);
+      if (sp.isMoto && !isGarageCockpit) {
+        const b = phys.roll * 0.44;
+        const cb = Math.cos(b), sb = Math.sin(b);
+        camUp = [-phys.right[0] * sb, cb, -phys.right[2] * sb];
+      }
+      fovDeg = seatCfg.fov + (isGarageCockpit ? 0 : (Math.min(5, Math.abs(phys.v) * 0.12) + accelFov * 0.65));
     } else if (camMode === 0) {
       // Responsive Chase Cam scaled cleanly to motorcycles, cars, SUVs, and 8m heavy 6x4 trucks!
       const baseBack = portrait ? sp.camBackPort : sp.camBack;
@@ -11182,26 +11788,6 @@ function bootBeiyiGame() {
         camEye[i] += (desEye[i] - camEye[i]) * kE;
         camTgt[i] += (desTgt[i] - camTgt[i]) * kT;
       }
-    } else if (camMode === 1) {
-      // True 3D First-Person Helmet-Cam POV (GR86 LHD Interior for Cars/Trucks, Leaning Cockpit for Motorcycles!)
-      const fwdOff = sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28);
-      const sideOff = sp.isMoto ? 0.0 : -0.28;
-      const eyeH = sp.eyeY || 1.32;
-      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
-      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
-      camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.right[2] * sideOff + phys.up[2] * eyeH;
-      const headLook = sp.isMoto ? 2.0 : 1.35;
-      const pitchDown = sp.halfL > 3.0 ? 0.95 : (sp.isMoto ? 0.55 : 0.42);
-      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * headLook);
-      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - pitchDown;
-      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * headLook);
-      if (sp.isMoto) {
-        // Bank POV horizon naturally ~44% of motorcycle cornering lean!
-        const b = phys.roll * 0.44;
-        const cb = Math.cos(b), sb = Math.sin(b);
-        camUp = [-phys.right[0] * sb, cb, -phys.right[2] * sb];
-      }
-      fovDeg = (sp.isMoto ? 66 : 64) + Math.min(5, Math.abs(phys.v) * 0.12) + accelFov * 0.65;
     } else if (camMode === 2) {
       // Exact per-vehicle clip-free Hood / Cab-Brow Cam (never clips inside SUV cabin or cab-over truck walls!)
       const fwdOff = sp.hoodZ ?? (sp.halfL * 0.42);
@@ -11300,15 +11886,30 @@ function bootBeiyiGame() {
     }
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
-    const drawCockpit = (camMode === 1 && !phys.finished);
+    const drawCockpit = useCockpitCam;
     if (drawCockpit) {
       cockpit3D.updateCluster(phys, now);
       renderMirrorPass(camEye, tm, tSec);
     }
-    const drawPlayer = phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
+
+    // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up
+    if (gamePhase === 'loading') {
+      bootFrames++;
+      if (bootFrames === 1) {
+        setLoadProgress(94, '編譯著色器與暖機 3D 場景...');
+      } else if (bootFrames >= 4) {
+        setLoadProgress(100, '載入完成 · 歡迎來到台9線北宜公路');
+        gamePhase = 'menu';
+        syncUI();
+        setTimeout(() => { elLoadScreen?.classList.add('fade-out'); }, 220);
+      }
+    }
   }
 
+  setLoadProgress(90, '啟動即時渲染與選單系統...');
+  syncUI();
   requestAnimationFrame(frame);
 }
 

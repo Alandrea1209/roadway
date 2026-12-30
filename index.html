@@ -839,9 +839,195 @@
     display: none; position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
     background: #7f1d1d; color: #fff; padding: 18px 24px; border-radius: 12px; z-index: 99;
   }
+
+  /* ===== RACING GAME PHASE VISIBILITY ===== */
+  body.in-menu #topbar,
+  body.in-menu #minimap-wrap,
+  body.in-menu #telemetry,
+  body.in-menu #touch-ui,
+  body.in-menu #desk-hint,
+  body.in-menu #callouts,
+  body.in-menu #auto-pill,
+  body.in-loading #topbar,
+  body.in-loading #minimap-wrap,
+  body.in-loading #telemetry,
+  body.in-loading #touch-ui,
+  body.in-loading #desk-hint,
+  body.in-loading #callouts,
+  body.in-loading #auto-pill { display: none !important; }
+
+  /* ===== BOOT LOADING SCREEN ===== */
+  #loading-screen {
+    position: absolute; inset: 0; z-index: 120;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px;
+    background: radial-gradient(circle at 50% 35%, #111c33 0%, #070b14 68%, #03050a 100%);
+    color: #f8fafc; transition: opacity 0.45s ease, visibility 0.45s ease;
+  }
+  #loading-screen.fade-out { opacity: 0; visibility: hidden; pointer-events: none; }
+  .ld-badge {
+    display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border-radius: 999px;
+    background: rgba(14,165,233,0.14); border: 1px solid rgba(56,189,248,0.45);
+    font-size: 11px; font-weight: 800; letter-spacing: 0.14em; color: #7dd3fc;
+  }
+  .ld-title {
+    font-size: clamp(24px, 5vw, 42px); font-weight: 900; letter-spacing: 0.08em; text-align: center;
+    background: linear-gradient(180deg, #ffffff 0%, #cbd5e1 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    text-shadow: 0 6px 28px rgba(56,189,248,0.22);
+  }
+  .ld-sub { font-size: 12px; color: rgba(203,213,225,0.78); letter-spacing: 0.18em; font-weight: 700; text-transform: uppercase; margin-top: -8px; }
+  .ld-bar-wrap { width: min(360px, 78vw); display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .ld-bar-bg {
+    width: 100%; height: 6px; border-radius: 999px; background: rgba(148,163,184,0.18);
+    overflow: hidden; border: 1px solid rgba(255,255,255,0.08);
+  }
+  #ld-fill {
+    height: 100%; width: 12%; border-radius: 999px;
+    background: linear-gradient(90deg, #38bdf8, #f59e0b, #facc15);
+    box-shadow: 0 0 14px rgba(250,204,21,0.55); transition: width 0.22s ease-out;
+  }
+  .ld-meta { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: rgba(226,232,240,0.82); font-variant-numeric: tabular-nums; }
+
+  /* ===== RACING MAIN MENU & GARAGE SHOWROOM ===== */
+  #main-menu {
+    position: absolute; inset: 0; z-index: 50; display: none;
+    pointer-events: none;
+  }
+  #main-menu.open { display: flex; }
+  #main-menu, #main-menu * { touch-action: pan-y; }
+  .mm-scrim {
+    position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(95deg, rgba(6,10,18,0.86) 0%, rgba(6,10,18,0.48) 38%, rgba(6,10,18,0.06) 72%, rgba(6,10,18,0.22) 100%);
+    transition: opacity 0.25s ease;
+  }
+  #main-menu.cockpit-preview .mm-scrim {
+    background: linear-gradient(95deg, rgba(6,10,18,0.58) 0%, rgba(6,10,18,0.12) 34%, transparent 60%);
+  }
+  .mm-panel {
+    position: relative; z-index: 2; pointer-events: auto;
+    width: min(370px, 92%); height: 100%; padding: 18px 18px 16px;
+    display: none; flex-direction: column; gap: 11px; overflow-y: auto;
+    background: linear-gradient(180deg, rgba(9,14,26,0.84), rgba(6,10,18,0.78));
+    backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
+    border-right: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 12px 0 40px rgba(0,0,0,0.45);
+  }
+  .mm-panel.active { display: flex; }
+  #main-menu.cockpit-preview .mm-panel {
+    width: min(305px, 46%);
+    background: linear-gradient(180deg, rgba(9,14,26,0.72), rgba(6,10,18,0.68));
+  }
+  .mm-brand { display: flex; flex-direction: column; gap: 4px; padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.1); }
+  .mm-brand-top { display: flex; align-items: center; gap: 8px; }
+  .mm-shield {
+    padding: 2px 8px; border-radius: 6px; background: linear-gradient(180deg, #0ea5e9, #0369a1);
+    color: #fff; font-size: 11px; font-weight: 900; border: 1px solid rgba(255,255,255,0.4);
+  }
+  .mm-ver { font-size: 10px; font-weight: 800; color: #facc15; letter-spacing: 0.08em; }
+  .mm-title { font-size: 22px; font-weight: 900; letter-spacing: 0.04em; color: #fff; line-height: 1.15; }
+  .mm-tagline { font-size: 11px; color: rgba(203,213,225,0.75); }
+
+  .mm-summary {
+    display: flex; flex-direction: column; gap: 5px; padding: 10px 12px; border-radius: 12px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.11);
+  }
+  .mm-sum-row { display: flex; align-items: center; justify-content: space-between; font-size: 11.5px; color: #e2e8f0; gap: 8px; }
+  .mm-sum-row b { color: #facc15; font-weight: 800; }
+
+  .mm-nav { display: flex; flex-direction: column; gap: 8px; margin-top: 2px; }
+  .mm-btn {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px;
+    padding: 12px 14px; border-radius: 12px; cursor: pointer; text-align: left;
+    background: rgba(30,41,59,0.68); border: 1px solid rgba(255,255,255,0.13);
+    color: #f8fafc; font-weight: 800; font-size: 14px; transition: transform 0.12s, background 0.15s, border-color 0.15s;
+  }
+  .mm-btn:hover { background: rgba(51,65,85,0.82); border-color: rgba(250,204,21,0.45); transform: translateX(2px); }
+  .mm-btn:active { transform: scale(0.985); }
+  .mm-btn small { display: block; font-size: 10.5px; font-weight: 600; color: rgba(203,213,225,0.74); margin-top: 2px; }
+  .mm-btn.primary {
+    background: linear-gradient(135deg, #f59e0b, #ea580c); border-color: rgba(254,240,138,0.75);
+    color: #0b0f19; box-shadow: 0 8px 24px rgba(245,158,11,0.34); padding: 14px 16px; font-size: 15.5px;
+  }
+  .mm-btn.primary small { color: rgba(15,23,42,0.78); font-weight: 700; }
+  .mm-btn.primary:hover { background: linear-gradient(135deg, #fbbf24, #f97316); }
+
+  .mm-subhead {
+    display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 8px; border-bottom: 1px solid rgba(255,255,255,0.12);
+  }
+  .mm-subhead h3 { font-size: 15px; font-weight: 900; color: #f8fafc; margin: 0; }
+  .mm-back {
+    padding: 5px 10px; border-radius: 8px; background: rgba(255,255,255,0.09);
+    border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; font-size: 11.5px; font-weight: 800; cursor: pointer;
+  }
+  .mm-back:hover { background: rgba(255,255,255,0.16); }
+
+  /* Preview Mode Switcher + Floating Showroom Hint */
+  .mm-preview-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .mm-preview-btn {
+    padding: 7px 8px; border-radius: 9px; font-size: 11.5px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14); color: #cbd5e1;
+  }
+  .mm-preview-btn.sel {
+    background: rgba(56,189,248,0.22); border-color: #38bdf8; color: #e0f2fe;
+  }
+  .mm-stage-tag {
+    position: absolute; right: 16px; bottom: 16px; z-index: 2; pointer-events: none;
+    padding: 7px 12px; border-radius: 10px; background: rgba(6,10,18,0.68);
+    border: 1px solid rgba(255,255,255,0.14); backdrop-filter: blur(8px);
+    color: #e2e8f0; font-size: 11px; font-weight: 700; text-align: right;
+  }
+  .mm-stage-tag b { color: #facc15; display: block; font-size: 13px; }
+
+  /* Vehicle Performance Spec Bars */
+  .spec-card {
+    padding: 9px 10px; border-radius: 10px; background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(255,255,255,0.1); display: flex; flex-direction: column; gap: 5px;
+  }
+  .spec-row { display: grid; grid-template-columns: 44px 1fr 48px; align-items: center; gap: 7px; font-size: 10.5px; color: #cbd5e1; font-weight: 700; }
+  .spec-bar-bg { height: 6px; border-radius: 999px; background: rgba(255,255,255,0.1); overflow: hidden; }
+  .spec-bar-fill { height: 100%; border-radius: 999px; background: linear-gradient(90deg, #38bdf8, #facc15); transition: width 0.22s ease; }
+
+  /* Seat Position & Angle Sliders (Shared by Garage & Pause Menu!) */
+  .seat-box {
+    padding: 9px 10px; border-radius: 11px; background: rgba(15,23,42,0.72);
+    border: 1px solid rgba(56,189,248,0.28); display: flex; flex-direction: column; gap: 7px;
+  }
+  .seat-row { display: flex; flex-direction: column; gap: 2px; }
+  .seat-row-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #e2e8f0; }
+  .seat-row-top span:last-child { color: #38bdf8; font-variant-numeric: tabular-nums; }
+  .seat-slider {
+    width: 100%; height: 20px; accent-color: #f59e0b; cursor: pointer; margin: 0;
+  }
+  .seat-actions { display: flex; gap: 6px; margin-top: 2px; }
+  .seat-reset-btn {
+    flex: 1; padding: 6px 8px; border-radius: 8px; font-size: 11px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.15); color: #e2e8f0;
+  }
+  .seat-reset-btn:hover { background: rgba(255,255,255,0.15); }
+  .lock-note {
+    padding: 8px 10px; border-radius: 9px; font-size: 11px; font-weight: 700; line-height: 1.4;
+    background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.38); color: #fde68a;
+  }
+  .btn-mainmenu-sm {
+    height: 40px; padding: 0 12px; border-radius: 10px; font-size: 12px; font-weight: 800; cursor: pointer;
+    background: rgba(56,189,248,0.16); border: 1px solid rgba(56,189,248,0.45); color: #e0f2fe;
+  }
+  .btn-reset-sm.confirming {
+    background: rgba(220,38,38,0.88) !important; border-color: #fca5a5 !important; color: #fff !important;
+  }
+
+  /* Compact Mobile Landscape Main Menu */
+  #app-stage.landscape-ui .mm-panel { width: min(320px, 50%); padding: 10px 12px; gap: 7px; }
+  #app-stage.landscape-ui #main-menu.cockpit-preview .mm-panel { width: min(265px, 42%); }
+  #app-stage.landscape-ui .mm-title { font-size: 17px; }
+  #app-stage.landscape-ui .mm-btn { padding: 8px 11px; font-size: 12.5px; }
+  #app-stage.landscape-ui .mm-btn.primary { padding: 10px 12px; font-size: 13.5px; }
+  #app-stage.landscape-ui .mm-summary { padding: 7px 9px; gap: 3px; }
+  #app-stage.landscape-ui .mm-stage-tag { right: 10px; bottom: 8px; padding: 5px 9px; font-size: 10px; }
+  #app-stage.landscape-ui .btn-mainmenu-sm { height: 34px; padding: 0 9px; font-size: 11px; }
 </style>
 </head>
-<body>
+<body class="in-loading">
 <div id="app-stage">
 <canvas id="gl-canvas"></canvas>
 <canvas id="rain-canvas"></canvas>
@@ -850,7 +1036,7 @@
 <div id="flash-fx"></div>
 <div id="err-banner"></div>
 
-<!-- Minimalist Top Bar -->
+<!-- Minimalist Non-Destructive In-Drive Top Bar (no mid-race car/route reset buttons!) -->
 <div id="topbar">
   <div class="route-pill">
     <div class="tw-shield" id="hud-km">台9線 56.5K</div>
@@ -864,9 +1050,6 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
       <span id="photo-badge">0</span>
     </button>
-    <button class="icon-btn" id="btn-veh" title="切換車輛／機車／重機／卡車 [G]" aria-label="切換車輛" style="font-size:15px;">🏎</button>
-    <button class="icon-btn" id="btn-route" title="切換北宜路段（石牌⇄頭城 / 坪林⇄石牌）[N]" aria-label="切換路段" style="font-size:14px;">⛰</button>
-    <button class="icon-btn" id="btn-dir" title="切換正向／反向出發 [B]" aria-label="切換行駛方向" style="font-size:14px;font-weight:900;">⇅</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -876,8 +1059,8 @@
     <button class="icon-btn" id="btn-cam" title="切換視角 [C]" aria-label="切換視角">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 7l-7 5 7 5V7z"/><rect x="1" y="5" width="15" height="14" rx="2" ry="2"/></svg>
     </button>
-    <button class="icon-btn" id="btn-menu" title="選單與設定" aria-label="設定">
-      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l-.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+    <button class="icon-btn" id="btn-menu" title="暫停與坐姿設定 [ESC]" aria-label="暫停選單">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
     </button>
   </div>
 </div>
@@ -992,51 +1175,203 @@
   </div>
 </div>
 
-<!-- Ergonomic 3-Tab Settings Modal -->
+<!-- Boot Loading Screen -->
+<div id="loading-screen">
+  <div class="ld-badge"><span>台9線</span><span>BEIYI TOUGE SIMULATOR</span></div>
+  <div class="ld-title">台9線 北宜公路</div>
+  <div class="ld-sub">1:1 TAIWAN OPEN-GIS MOUNTAIN DRIVING</div>
+  <div class="ld-bar-wrap">
+    <div class="ld-bar-bg"><div id="ld-fill"></div></div>
+    <div class="ld-meta">
+      <span id="ld-stage">初始化 WebGL 2 渲染管線...</span>
+      <span id="ld-pct">15%</span>
+    </div>
+  </div>
+</div>
+
+<!-- Racing Game Main Menu & Live 3D Garage Showroom -->
+<div id="main-menu">
+  <div class="mm-scrim"></div>
+
+  <!-- Sub-Panel 1: Main Menu Home -->
+  <div class="mm-panel active" id="mm-home">
+    <div class="mm-brand">
+      <div class="mm-brand-top">
+        <span class="mm-shield">台9線</span>
+        <span class="mm-ver">v26.0 · 實景山道模擬</span>
+      </div>
+      <div class="mm-title">北宜公路 · 九彎十八拐</div>
+      <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
+    </div>
+
+    <div class="mm-summary" id="mm-summary">
+      <div class="mm-sum-row"><span>出賽載具</span><b id="mm-sum-veh">🏎 JDM 雙門跑車 · 灣岸藍</b></div>
+      <div class="mm-sum-row"><span>挑戰路段</span><b id="mm-sum-route">⛰ 石牌 56.5K → 頭城 69.6K</b></div>
+      <div class="mm-sum-row"><span>天候與視角</span><b id="mm-sum-env">🌅 晨曦日出 · 👁 第一人稱</b></div>
+    </div>
+
+    <div class="mm-nav">
+      <button class="mm-btn primary" id="mm-btn-play" type="button">
+        <span>▶ 開始行駛<small>進入起跑倒數 · 行駛中鎖定換車換路防誤觸</small></span>
+        <span>🏁</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-garage" type="button">
+        <span>🏎 車庫與坐姿設定<small>7 款載具、塗裝、第一人稱座椅高低/角度即時預覽</small></span>
+        <span>›</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-route" type="button">
+        <span>🗺 路線與天候設定<small>石牌九彎十八拐 / 坪林茶鄉、正向反向、6 種天候</small></span>
+        <span>›</span>
+      </button>
+      <button class="mm-btn" id="mm-btn-records" type="button">
+        <span>📸 測速紀錄與操控設定<small id="mm-rec-sub">違規採證相簿、操控模式與畫質選項</small></span>
+        <span>›</span>
+      </button>
+    </div>
+  </div>
+
+  <!-- Sub-Panel 2: Garage Showroom + Live Cockpit Seat Customizer -->
+  <div class="mm-panel" id="mm-garage">
+    <div class="mm-subhead">
+      <h3>🏎 車庫與坐姿客製</h3>
+      <button class="mm-back" data-mm-back type="button">← 主選單</button>
+    </div>
+
+    <div class="mm-preview-tabs">
+      <button class="mm-preview-btn sel" id="mm-prev-ext" type="button">🚘 車外 3D 展示</button>
+      <button class="mm-preview-btn" id="mm-prev-ck" type="button">👁 座艙坐姿預覽</button>
+    </div>
+
+    <div class="spec-card" id="mm-spec-card">
+      <div class="spec-row"><span>極速</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-spd" style="width:82%"></div></div><span id="sp-spd-v">187 km/h</span></div>
+      <div class="spec-row"><span>加速</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-acc" style="width:68%"></div></div><span id="sp-acc-v">6MT 渦輪</span></div>
+      <div class="spec-row"><span>過彎</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-han" style="width:86%"></div></div><span id="sp-han-v">9.8 m/s²</span></div>
+      <div class="spec-row"><span>煞車</span><div class="spec-bar-bg"><div class="spec-bar-fill" id="sp-brk" style="width:88%"></div></div><span id="sp-brk-v">12.2 m/s²</span></div>
+    </div>
+
+    <div>
+      <div class="sec-label">選擇載具（共 7 款）</div>
+      <div class="grid-2" id="drawer-vehicles">
+        <button class="opt-btn sel" data-veh="0"><span>🏎 JDM 雙門跑車</span><span class="veh-sub">6MT 渦輪 · 甩尾</span></button>
+        <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
+        <button class="opt-btn" data-veh="2"><span>🛵 150 速克達</span><span class="veh-sub">CVT · ±36°靈活壓車</span></button>
+        <button class="opt-btn" data-veh="3"><span>🚙 4x4 越野休旅</span><span class="veh-sub">高底盤 · 越野胎</span></button>
+        <button class="opt-btn" data-veh="4"><span>🚚 台灣藍小貨車</span><span class="veh-sub">山產發財車 · 5MT</span></button>
+        <button class="opt-btn" data-veh="5"><span>🚛 6x4 重型砂石車</span><span class="veh-sub">3軸6輪 · 柴油重扭</span></button>
+        <button class="opt-btn" data-veh="6" style="grid-column: span 2;"><span>📦 6x4 重型物流大卡車</span><span class="veh-sub">8.3m 高箱貨車 · 卡車高視角</span></button>
+      </div>
+    </div>
+
+    <div>
+      <div class="sec-label">車身塗裝</div>
+      <div class="swatch-row" id="drawer-paints">
+        <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
+        <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
+        <button class="swatch" data-paint="2"><span class="dot" style="background:#eab308"></span>日落黃</button>
+        <button class="swatch" data-paint="3"><span class="dot" style="background:#e5e7eb"></span>冠軍白</button>
+        <button class="swatch" data-paint="4"><span class="dot" style="background:#b91c1c"></span>赤紅</button>
+      </div>
+    </div>
+
+    <div class="seat-box">
+      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與角度客製（拖曳即時預覽路面與左右後照鏡）</div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="mm-seat-y-val">+7 cm</span></div>
+        <input class="seat-slider" id="mm-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>座椅前後（貼近前檔）</span><span id="mm-seat-z-val">+4 cm</span></div>
+        <input class="seat-slider" id="mm-seat-z" type="range" min="-16" max="18" step="1" value="4"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>視線俯仰角（下傾看路）</span><span id="mm-seat-p-val">-4.5°</span></div>
+        <input class="seat-slider" id="mm-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="mm-seat-f-val">68°</span></div>
+        <input class="seat-slider" id="mm-seat-f" type="range" min="54" max="84" step="1" value="68"/>
+      </div>
+      <div class="seat-actions">
+        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設坐姿</button>
+        <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a;">▶ 立即出賽</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sub-Panel 3: Route, Direction, Sector & Weather -->
+  <div class="mm-panel" id="mm-route">
+    <div class="mm-subhead">
+      <h3>🗺 路線與天候設定</h3>
+      <button class="mm-back" data-mm-back type="button">← 主選單</button>
+    </div>
+
+    <div>
+      <div class="sec-label">選擇北宜路段（台灣國土測繪 NLSC 圖資）</div>
+      <div class="grid-2" id="drawer-routes">
+        <button class="opt-btn sel" data-route="shipei"><span>⛰ 石牌 ⇄ 頭城</span><span class="veh-sub">13.2km · 九彎十八拐</span></button>
+        <button class="opt-btn" data-route="pinglin"><span>🍵 坪林 ⇄ 石牌</span><span class="veh-sub">19.1km · 國土茶園+北勢溪</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">出發方向（雙向皆靠右車道行駛）</div>
+      <div class="grid-2" id="drawer-dir">
+        <button class="opt-btn sel" data-dir="1"><span id="dir-fwd-title">⬇ 正向下坡</span><span class="veh-sub" id="dir-fwd-sub">石牌 56.5K → 頭城 69.6K</span></button>
+        <button class="opt-btn" data-dir="-1"><span id="dir-rev-title">⬆ 反向出發</span><span class="veh-sub" id="dir-rev-sub">頭城 69.6K → 石牌 56.5K</span></button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">起跑點選擇（1:1 台9線真實里程）</div>
+      <div class="grid-2" id="drawer-sectors">
+        <button class="opt-btn sel" data-sec="0">56.5K 石牌縣界</button>
+        <button class="opt-btn" data-sec="1">59.0K 九彎上段</button>
+        <button class="opt-btn" data-sec="2">62.0K 跑馬全景</button>
+        <button class="opt-btn" data-sec="3">65.0K 九彎髮夾</button>
+        <button class="opt-btn" data-sec="4" style="grid-column: span 2;">68.5K 頭城入口（反向起點）</button>
+      </div>
+    </div>
+    <div>
+      <div class="sec-label">時段與天氣（含雨天濕滑物理）</div>
+      <div class="grid-3" id="drawer-times">
+        <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
+        <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
+        <button class="opt-btn" data-time="2">🌃 蘭陽夜景</button>
+        <button class="opt-btn" data-time="3">🌫 山嵐濃霧</button>
+        <button class="opt-btn" data-time="4">⛅ 實景日間</button>
+        <button class="opt-btn" data-time="5">🌧 北宜雨天</button>
+      </div>
+    </div>
+    <div class="toggle-list">
+      <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機可超車</small></span><span class="switch-pill"></span></button>
+      <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>警政署核對固定桿，超速雙閃光拍照</small></span><span class="switch-pill"></span></button>
+    </div>
+    <button class="mm-btn primary" id="mm-route-go" type="button" style="justify-content:center;">▶ 確認路線並開始行駛</button>
+  </div>
+
+  <div class="mm-stage-tag" id="mm-stage-tag">
+    <b id="mm-stage-veh">🏎 JDM 雙門跑車</b>
+    <span id="mm-stage-sub">石牌 56.5K · 晨曦日出</span>
+  </div>
+</div>
+
+<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Camera, Controls, Audio — NO mid-race car/route reset!) -->
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v25.2</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v26.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
     <div class="tab-bar" id="drawer-tabs">
-      <button class="tab-btn active" data-tab="garage">🚗 車庫</button>
-      <button class="tab-btn" data-tab="ctrl">🎮 操控與視角</button>
-      <button class="tab-btn" data-tab="world">🗺 路段與天氣</button>
+      <button class="tab-btn active" data-tab="seat">💺 坐姿與視角</button>
+      <button class="tab-btn" data-tab="ctrl">🎮 操控與音效</button>
+      <button class="tab-btn" data-tab="world">📸 紀錄與資訊</button>
     </div>
 
     <div class="drawer-body">
-      <!-- TAB 1: GARAGE (Vehicles + Paint) -->
-      <div class="tab-pane active" data-pane="garage">
+      <!-- TAB 1: CAMERA & SEAT CUSTOMIZER (100% Non-Destructive!) -->
+      <div class="tab-pane active" data-pane="seat">
         <div>
-          <div class="sec-label">選擇載具（快捷鍵 G · 點擊即切換）</div>
-          <div class="grid-2" id="drawer-vehicles">
-            <button class="opt-btn sel" data-veh="0"><span>🏎 JDM 雙門跑車</span><span class="veh-sub">6MT 渦輪 · 甩尾</span></button>
-            <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
-            <button class="opt-btn" data-veh="2"><span>🛵 150 速克達</span><span class="veh-sub">CVT · ±36°靈活壓車</span></button>
-            <button class="opt-btn" data-veh="3"><span>🚙 4x4 越野休旅</span><span class="veh-sub">高底盤 · 越野胎</span></button>
-            <button class="opt-btn" data-veh="4"><span>🚚 台灣藍小貨車</span><span class="veh-sub">山產發財車 · 5MT</span></button>
-            <button class="opt-btn" data-veh="5"><span>🚛 6x4 重型砂石車</span><span class="veh-sub">3軸6輪 · 柴油重扭</span></button>
-            <button class="opt-btn" data-veh="6" style="grid-column: span 2;"><span>📦 6x4 重型物流大卡車</span><span class="veh-sub">8.3m 高箱貨車 · 卡車高視角</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">車身塗裝（快捷鍵 P）</div>
-          <div class="swatch-row" id="drawer-paints">
-            <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
-            <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
-            <button class="swatch" data-paint="2"><span class="dot" style="background:#eab308"></span>日落黃</button>
-            <button class="swatch" data-paint="3"><span class="dot" style="background:#e5e7eb"></span>冠軍白</button>
-            <button class="swatch" data-paint="4"><span class="dot" style="background:#b91c1c"></span>赤紅</button>
-          </div>
-        </div>
-      </div>
-
-      <!-- TAB 2: CONTROLS & CAMERA -->
-      <div class="tab-pane" data-pane="ctrl">
-        <div>
-          <div class="sec-label">攝影機視角（快捷鍵 C）</div>
+          <div class="sec-label">攝影機視角（快捷鍵 C · 即時切換不重來）</div>
           <div class="grid-4" id="drawer-cams">
             <button class="opt-btn sel" data-cam="0">🎥 跟車</button>
             <button class="opt-btn" data-cam="1">👁 第一人稱</button>
@@ -1044,6 +1379,37 @@
             <button class="opt-btn" data-cam="3">⚡ 保桿</button>
           </div>
         </div>
+
+        <div class="seat-box">
+          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與視角微調（即時生效）</div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="p-seat-y-val">+7 cm</span></div>
+            <input class="seat-slider" id="p-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>座椅前後（貼近前檔）</span><span id="p-seat-z-val">+4 cm</span></div>
+            <input class="seat-slider" id="p-seat-z" type="range" min="-16" max="18" step="1" value="4"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>視線俯仰角（下傾看路）</span><span id="p-seat-p-val">-4.5°</span></div>
+            <input class="seat-slider" id="p-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="p-seat-f-val">68°</span></div>
+            <input class="seat-slider" id="p-seat-f" type="range" min="54" max="84" step="1" value="68"/>
+          </div>
+          <div class="seat-actions">
+            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設坐姿</button>
+          </div>
+        </div>
+
+        <div class="lock-note">
+          🔒 行駛中已鎖定「更換車輛／切換路線／掉頭重來」，避免誤觸中斷計時。如需換車或換路線，請點下方「🏠 主選單」。
+        </div>
+      </div>
+
+      <!-- TAB 2: CONTROLS & AUDIO -->
+      <div class="tab-pane" data-pane="ctrl">
         <div>
           <div class="sec-label">方向操控方式</div>
           <div class="grid-3" id="drawer-ctrls">
@@ -1063,51 +1429,14 @@
         <div class="toggle-list">
           <button class="toggle-row" id="opt-landscape"><span>📱 強制橫屏<small>手機直拿自動橫向滿版</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row sel" id="opt-autogas"><span>⚡ 智慧自動油門<small>單指專心過彎，進髮夾自動收油</small></span><span class="switch-pill"></span></button>
-          <button class="toggle-row sel" id="opt-autodrive"><span>🤖 AI 自動巡航<small>放手賞景，碰操控立即接手</small></span><span class="switch-pill"></span></button>
+          <button class="toggle-row" id="opt-autodrive"><span>🤖 AI 自動巡航<small>放手賞景，碰操控立即接手</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row sel" id="opt-mute"><span>🔊 引擎與雨聲<small>依車款合成引擎、渦輪與雨聲</small></span><span class="switch-pill"></span></button>
         </div>
       </div>
 
-      <!-- TAB 3: ROUTE, WEATHER & WORLD -->
+      <!-- TAB 3: RECORDS & INFO -->
       <div class="tab-pane" data-pane="world">
-        <div>
-          <div class="sec-label">選擇北宜路段（整合台灣國土測繪 NLSC 圖資 · 快捷鍵 N）</div>
-          <div class="grid-2" id="drawer-routes">
-            <button class="opt-btn sel" data-route="shipei"><span>⛰ 石牌 ⇄ 頭城</span><span class="veh-sub">13.2km · 九彎十八拐</span></button>
-            <button class="opt-btn" data-route="pinglin"><span>🍵 坪林 ⇄ 石牌</span><span class="veh-sub">19.1km · 國土茶園+北勢溪</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">出發方向（快捷鍵 B · 雙向皆靠右車道行駛）</div>
-          <div class="grid-2" id="drawer-dir">
-            <button class="opt-btn sel" data-dir="1"><span id="dir-fwd-title">⬇ 正向下坡</span><span class="veh-sub" id="dir-fwd-sub">石牌 56.5K → 頭城 69.6K</span></button>
-            <button class="opt-btn" data-dir="-1"><span id="dir-rev-title">⬆ 反向出發</span><span class="veh-sub" id="dir-rev-sub">頭城 69.6K → 石牌 56.5K</span></button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">時段與天氣（快捷鍵 T · 含雨天濕滑物理）</div>
-          <div class="grid-3" id="drawer-times">
-            <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
-            <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
-            <button class="opt-btn" data-time="2">🌃 蘭陽夜景</button>
-            <button class="opt-btn" data-time="3">🌫 山嵐濃霧</button>
-            <button class="opt-btn" data-time="4">⛅ 實景日間</button>
-            <button class="opt-btn" data-time="5">🌧 北宜雨天</button>
-          </div>
-        </div>
-        <div>
-          <div class="sec-label">快速傳送路段（1:1 台9線真實里程）</div>
-          <div class="grid-2" id="drawer-sectors">
-            <button class="opt-btn sel" data-sec="0">56.5K 石牌縣界</button>
-            <button class="opt-btn" data-sec="1">59.0K 九彎上段</button>
-            <button class="opt-btn" data-sec="2">62.0K 跑馬全景</button>
-            <button class="opt-btn" data-sec="3">65.0K 九彎髮夾</button>
-            <button class="opt-btn" data-sec="4" style="grid-column: span 2;">68.5K 頭城入口（反向起點）</button>
-          </div>
-        </div>
         <div class="toggle-list">
-          <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機/機車可同車道超車</small></span><span class="switch-pill"></span></button>
-          <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>8 支固定桿，超速雙閃光拍照舉發</small></span><span class="switch-pill"></span></button>
           <button class="toggle-row" id="opt-open-photos"><span>🖼 查看超速舉發相簿<small id="opt-photos-sub">目前尚無違規紀錄（0 張）</small></span><span style="font-size:15px;color:#fde68a;">›</span></button>
           <button class="toggle-row" id="opt-touchdbg"><span>🔍 觸控除錯條<small>顯示原生觸控事件（除錯用）</small></span><span class="switch-pill"></span></button>
         </div>
@@ -1119,7 +1448,8 @@
     </div>
 
     <div class="drawer-foot">
-      <button class="btn-reset-sm" id="opt-reset">↺ 重置回車道</button>
+      <button class="btn-reset-sm" id="opt-reset">↺ 重新起跑</button>
+      <button class="btn-mainmenu-sm" id="btn-to-main">🏠 主選單</button>
       <button class="btn-resume" id="btn-resume">▶ 繼續駕駛</button>
     </div>
   </div>
@@ -1136,7 +1466,7 @@
       <button class="close-btn" id="pm-x" aria-label="關閉">✕</button>
     </div>
     <div class="pm-body">
-      <div class="pm-empty" id="pm-empty">目前尚無超速違規照片 🎉<br>超速通過台9線 8 支固定測速桿時，系統會即時從測速桿鏡頭拍下違規照並收錄於此！</div>
+      <div class="pm-empty" id="pm-empty">目前尚無超速違規照片 🎉<br>超速通過台9線固定測速桿時，系統會即時從測速桿鏡頭拍下違規照並收錄於此！</div>
       <div id="pm-content" style="display:none;flex-direction:column;gap:8px;">
         <div class="pm-frame" id="pm-frame">
           <img id="pm-img" alt="超速採證照片"/>
@@ -1153,7 +1483,7 @@
       <button class="pm-nav" id="pm-prev">◀ 上張</button>
       <button class="pm-nav" id="pm-next">下張 ▶</button>
       <button class="pm-dl" id="pm-dl" type="button">⬇ 存到手機</button>
-      <button class="btn-resume" id="pm-close" style="height:36px;">▶ 繼續駕駛</button>
+      <button class="btn-resume" id="pm-close" style="height:36px;">▶ 返回</button>
     </div>
   </div>
 </div>
@@ -1214,19 +1544,20 @@
     <div class="fm-foot">
       <button class="fm-btn primary" id="fm-retry" type="button">↺ 再跑一次</button>
       <button class="fm-btn" id="fm-reverse" type="button">⬆ 反向挑戰</button>
+      <button class="fm-btn" id="fm-mainmenu" type="button">🏠 主選單</button>
       <button class="fm-btn photos" id="fm-photos" type="button" style="display:none;">📸 舉發相簿</button>
     </div>
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v25.2 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v26.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20261230v27';
+  import { bootBeiyiGame } from './src/main.js?v=20261230v28';
   bootBeiyiGame();
 </script>
 </body>

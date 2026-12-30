@@ -195,7 +195,7 @@ function makeCockpitBuilder() {
   };
 
   // Textured front-facing screen / mirror panel (normal points toward -Z driver!)
-  const screenQuad = (cx, cy, cz, w, h, matId, tiltX = 0, yawY = 0) => {
+  const screenQuad = (cx, cy, cz, w, h, matId, tiltX = 0, yawY = 0, uvRect = null) => {
     const hw = w * 0.5, hh = h * 0.5;
     const xf = (x, y) => {
       let z = 0;
@@ -203,14 +203,15 @@ function makeCockpitBuilder() {
       if (yawY)  { const c = Math.cos(yawY), s = Math.sin(yawY); const nx = x * c + z * s; z = -x * s + z * c; x = nx; }
       return [cx + x, cy + y, cz + z];
     };
-    // Facing -Z (driver): p0=bottom-right, p1=bottom-left, p2=top-left, p3=top-right -> cross points -Z!
-    // Wait: let's verify normal = (p1-p0)x(p2-p0):
-    // p0=(-hw,-hh), p1=(-hw,+hh), p2=(+hw,+hh), p3=(+hw,-hh)
-    // p1-p0 = (0, 2hh, 0); p2-p0 = (2hw, 2hh, 0); cross = (0, 0, -4*hw*hh) -> points STRICTLY -Z (toward driver)!
+    const u0 = uvRect ? uvRect[0] : 0;
+    const u1 = uvRect ? uvRect[1] : 1;
+    const v0 = uvRect ? uvRect[2] : 0;
+    const v1 = uvRect ? uvRect[3] : 1;
+    // Facing -Z (driver): p0=(-hw,-hh), p1=(-hw,+hh), p2=(+hw,+hh), p3=(+hw,-hh)
     quad(
       xf(-hw, -hh), xf(-hw,  hh), xf( hw,  hh), xf( hw, -hh),
       1, 1, 1, 1.0, matId, 0,
-      [0, 1,  0, 0,  1, 0,  1, 1]
+      [u0, v1,  u0, v0,  u1, v0,  u1, v1]
     );
   };
 
@@ -248,54 +249,63 @@ function buildCarCabin3D(gl, id) {
   const accentCol = isJdm ? [0.94, 0.14, 0.12] : (isSuv ? [0.95, 0.60, 0.10] : [0.16, 0.64, 0.96]);
 
   const wheelX = -0.22;
-  const wheelY = isHeavy ? -0.175 : -0.165;
+  const wheelY = isHeavy ? -0.190 : -0.180;
   const wheelZ = 0.45;
-  const wheelR = isHeavy ? 0.172 : (isBlue ? 0.158 : 0.146);
-  const dY     = isHeavy ? -0.165 : -0.155;
+  const wheelR = isHeavy ? 0.168 : (isBlue ? 0.155 : 0.144);
+  const dY     = isHeavy ? -0.185 : -0.175;
 
   // --- PART 1: STATIC 3D CABIN SHELL ---
   const cab = makeCockpitBuilder();
 
-  // 1) Painted Exterior Hood Lip visible right above windshield cowl (cars & SUV; cab-over trucks have flat nose!)
+  // 1) Painted Exterior Hood Lip visible right above windshield cowl (lowered cleanly so downhill road surface is visible!)
   if (isJdm || isSuv) {
-    const hoodY = isSuv ? -0.052 : -0.064;
-    cab.box(0.12, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.035, 0, 0);
+    const hoodY = isSuv ? -0.078 : -0.092;
+    cab.box(0.10, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
     // Subtle sculpted fender-arch creases along left & right hood edges
-    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0, -0.08);
-    cab.box( 0.58, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0,  0.08);
+    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
+    cab.box( 0.56, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
   }
 
   // 2) Dark Roof Headliner + Swept Left & Right A-Pillars framing the panoramic mountain windshield
-  const roofY = isHeavy ? 0.39 : 0.35;
-  const pillTopX_L = -0.54, pillTopX_R = 0.74;
-  const pillBotX_L = -0.78, pillBotX_R = 0.96;
-  cab.box(0.10, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
+  const roofY = isHeavy ? 0.40 : 0.36;
+  const pillTopX_L = -0.49, pillTopX_R = 0.64;
+  const pillBotX_L = -0.66, pillBotX_R = 0.80;
+  cab.box(0.08, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
   const pilCol = isBlue ? [0.10, 0.28, 0.62] : [0.085, 0.09, 0.10];
-  cab.tube([pillBotX_L, -0.14, 0.78], [pillTopX_L, roofY, 0.42], 0.044, 0.038, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
-  cab.tube([pillBotX_R, -0.14, 0.84], [pillTopX_R, roofY, 0.46], 0.046, 0.040, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
+  cab.tube([pillBotX_L, -0.16, 0.78], [pillTopX_L, roofY, 0.42], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
+  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.040, 0.035, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
   // Side door upper sills + lower door cards (completely enclose left & right cabin edges!)
-  cab.box(pillBotX_L - 0.06, -0.20, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
-  cab.box(pillBotX_R + 0.04, -0.20, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
-  cab.box(pillBotX_L - 0.08, -0.38, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
-  cab.box(pillBotX_R + 0.06, -0.38, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_L - 0.06, -0.21, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
+  cab.box(pillBotX_R + 0.04, -0.21, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
+  cab.box(pillBotX_L - 0.08, -0.39, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_R + 0.06, -0.39, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
 
-  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap between HUD pills!)
-  const mirX = -0.02, mirY = roofY - 0.082, mirZ = 0.54;
+  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap, center rear UV slice!)
+  const mirX = -0.02, mirY = roofY - 0.078, mirZ = 0.54;
   cab.tube([mirX, roofY + 0.02, mirZ + 0.02], [mirX, mirY + 0.018, mirZ + 0.02], 0.010, 0.009, 6, 0.065, 0.07, 0.08, 0.5, 0);
   cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
-  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04);
+  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04, [0.22, 0.78, 0.04, 0.96]);
 
-  // 4) Right Exterior Side Mirror outside right A-pillar window (body-colored cap + LIVE mirror; tall West-Coast mirror on heavy trucks!)
-  const smX = pillBotX_R + 0.10, smY = isHeavy ? 0.03 : -0.04, smZ = 0.84;
-  if (isHeavy) {
-    cab.tube([pillBotX_R - 0.01, smY + 0.12, smZ + 0.02], [smX, smY + 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
-    cab.tube([pillBotX_R - 0.01, smY - 0.12, smZ + 0.02], [smX, smY - 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
-    cab.box(smX, smY, smZ + 0.014, 0.056, 0.125, 0.016, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, -0.18, 0);
-    cab.screenQuad(smX - 0.005, smY, smZ - 0.005, 0.094, 0.220, 6, 0.0, -0.18);
-  } else {
-    cab.box(smX, smY, smZ + 0.022, 0.076, 0.048, 0.022, 1, 1, 1, 0.95, 4, 0, 0, -0.18, 0);
-    cab.box(smX - 0.004, smY, smZ + 0.005, 0.070, 0.043, 0.008, 0.06, 0.065, 0.075, 0.72, 0, 0, 0, -0.18, 0);
-    cab.screenQuad(smX - 0.006, smY, smZ - 0.004, 0.124, 0.072, 6, 0.0, -0.18);
+  // 4) BOTH Left & Right Exterior Side Mirrors cleanly OUTSIDE A-pillars (0% A-pillar occlusion, 100% visible!)
+  // Left mirror at x/z=-1.12 (outside left A-pillar -0.89); Right mirror at x/z=+1.19 (outside right A-pillar +1.01)
+  const sideMirrors = [
+    { side: -1, baseX: pillBotX_L, mx: -0.76, my: isHeavy ? 0.02 : -0.030, mz: 0.68, yaw:  0.26, uv: [0.01, 0.46, 0.08, 0.96] },
+    { side:  1, baseX: pillBotX_R, mx:  0.88, my: isHeavy ? 0.02 : -0.030, mz: 0.73, yaw: -0.26, uv: [0.54, 0.99, 0.08, 0.96] },
+  ];
+  for (const sm of sideMirrors) {
+    if (isHeavy) {
+      // Tall West-Coast chrome twin-bracket truck mirrors on BOTH left & right sides
+      cab.tube([sm.baseX, sm.my + 0.105, sm.mz + 0.03], [sm.mx, sm.my + 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
+      cab.tube([sm.baseX, sm.my - 0.105, sm.mz + 0.03], [sm.mx, sm.my - 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
+      cab.box(sm.mx, sm.my, sm.mz + 0.014, 0.056, 0.122, 0.015, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, sm.yaw, 0);
+      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, 6, 0.0, sm.yaw, sm.uv);
+    } else {
+      // Aerodynamic door stalk + body-colored mirror housing + matte black bezel + LIVE side mirror glass!
+      cab.tube([sm.baseX - sm.side * 0.02, sm.my - 0.095, sm.mz - 0.01], [sm.mx - sm.side * 0.02, sm.my - 0.030, sm.mz + 0.005], 0.015, 0.011, 7, 0.07, 0.075, 0.085, 0.74, 0);
+      cab.box(sm.mx, sm.my, sm.mz + 0.022, 0.084, 0.052, 0.020, 1, 1, 1, 0.96, 4, 0, 0, sm.yaw, 0);
+      cab.box(sm.mx - sm.side * 0.003, sm.my, sm.mz + 0.004, 0.079, 0.048, 0.007, 0.055, 0.06, 0.07, 0.75, 0, 0, 0, sm.yaw, 0);
+      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, 6, 0.0, sm.yaw, sm.uv);
+    }
   }
 
   // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
@@ -455,11 +465,11 @@ function buildMotoCabin3D(gl, id) {
     cab.box(0.0, -0.132, 0.638, 0.115, 0.054, 0.011, 0.055, 0.06, 0.07, 0.82, 0, 0, -0.24, 0, 0);
     cab.screenQuad(0.0, -0.128, 0.616, 0.208, 0.092, 5, -0.24, 0.0);
 
-    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6!)
+    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6, distinct L/R rear slices!)
     for (const s of [-1, 1]) {
       cab.tube([s * 0.225, -0.075, 0.64], [s * 0.355, 0.025, 0.60], 0.0085, 0.007, 7, 0.065, 0.07, 0.08, 0.82, 0);
       cab.box(s * 0.415, 0.042, 0.605, 0.074, 0.032, 0.012, 0.055, 0.06, 0.07, 0.86, 0, 0, 0, -s * 0.18, 0);
-      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18);
+      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
     }
 
     // --- STEERING BAR + CNC BILLET TRIPLE CLAMP + GOLD OHLINS FORKS + BLUE PRELOAD CAPS + BOTH GLOVES ---
@@ -492,7 +502,7 @@ function buildMotoCabin3D(gl, id) {
     for (const s of [-1, 1]) {
       bar.tube([s * 0.165, -0.14, 0.54], [s * 0.295, 0.035, 0.54], 0.0055, 0.0055, 6, 0.78, 0.82, 0.86, 0.95, 2);
       bar.tube([s * 0.305, 0.055, 0.552], [s * 0.305, 0.055, 0.538], 0.050, 0.052, 14, 0.075, 0.08, 0.09, 0.88, 0);
-      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14);
+      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
       bar.tube([s * 0.175, -0.195, 0.52], [s * 0.355, -0.205, 0.46], 0.015, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
       bar.tube([s * 0.215, -0.195, 0.55], [s * 0.355, -0.202, 0.50], 0.0055, 0.0045, 6, 0.74, 0.78, 0.82, 0.94, 2);
       bar.addGlove(
