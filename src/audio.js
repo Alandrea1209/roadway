@@ -252,6 +252,74 @@ export class JdmAudio {
     } catch {}
   }
 
+  // Realistic per-vehicle sustained horn:
+  // - jdm/suv: dual-tone Bosch disc horn (400 Hz + 500 Hz)
+  // - superbike/scooter: crisp high-pitch motorcycle beep (495 Hz + 990 Hz)
+  // - truck: Taiwan utility dual horn (360 Hz + 440 Hz)
+  // - diesel (dump/bigtruck): deep thunderous dual-trumpet air horn (185 Hz + 233 Hz)
+  setHorn(on, audioType = 'jdm') {
+    if (on) this.start();
+    if (!this.ready || !this.ctx || !this.master) return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      if (!this.hornGain) {
+        const hg = this.hornGain = ctx.createGain();
+        hg.gain.value = 0.0001;
+        const flt = this.hornFlt = ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 950;
+        flt.Q.value = 0.9;
+        const sh = ctx.createWaveShaper();
+        sh.curve = makeSoftClipCurve(2.2);
+        const o1 = this.hornO1 = ctx.createOscillator();
+        const o2 = this.hornO2 = ctx.createOscillator();
+        o1.type = 'sawtooth';
+        o2.type = 'sawtooth';
+        o1.connect(sh);
+        o2.connect(sh);
+        sh.connect(flt);
+        flt.connect(hg);
+        hg.connect(this.master);
+        o1.start();
+        o2.start();
+      }
+      if (on && !this.muted) {
+        let f1 = 400, f2 = 500, cut = 1150, lv = 0.24;
+        if (audioType === 'superbike') { f1 = 490; f2 = 515; cut = 1450; lv = 0.21; }
+        else if (audioType === 'scooter') { f1 = 525; f2 = 540; cut = 1650; lv = 0.19; }
+        else if (audioType === 'truck') { f1 = 365; f2 = 440; cut = 1050; lv = 0.23; }
+        else if (audioType === 'diesel') { f1 = 185; f2 = 233; cut = 680; lv = 0.34; }
+        this.hornO1.frequency.setTargetAtTime(f1, t, 0.012);
+        this.hornO2.frequency.setTargetAtTime(f2, t, 0.012);
+        this.hornFlt.frequency.setTargetAtTime(cut, t, 0.015);
+        this.hornGain.gain.setTargetAtTime(lv, t, 0.018);
+      } else {
+        this.hornGain.gain.setTargetAtTime(0.0001, t, 0.025);
+      }
+    } catch {}
+  }
+
+  playWiperSwish(wetness = 0.6) {
+    if (!this.ready || !this.ctx || !this.noiseBuf || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(520 + (1 - wetness) * 320, t);
+      flt.frequency.exponentialRampToValueAtTime(280, t + 0.18);
+      flt.Q.value = 1.6;
+      const g = ctx.createGain();
+      const peak = 0.032 + (1 - wetness) * 0.018;
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.20);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      src.start(t, Math.random() * 1.1, 0.22);
+    } catch {}
+  }
+
   playStartBeep(isGo = false) {
     if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
     try {

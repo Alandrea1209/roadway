@@ -248,11 +248,14 @@ function buildCarCabin3D(gl, id) {
   const trimCol   = isJdm ? [0.72, 0.75, 0.80] : (isSuv ? [0.60, 0.48, 0.32] : [0.48, 0.52, 0.58]);
   const accentCol = isJdm ? [0.94, 0.14, 0.12] : (isSuv ? [0.95, 0.60, 0.10] : [0.16, 0.64, 0.96]);
 
-  const wheelX = -0.22;
+  // Driver-centered coordinate frame: steering wheel & gauge cluster sit dead-center at X = 0.00!
+  // (Mirrors cleanly across X = 0 via uMirrorX = -1.0 for Right-Hand Drive!)
+  const wheelX = 0.00;
   const wheelY = isHeavy ? -0.190 : -0.180;
-  const wheelZ = 0.45;
+  const wheelZ = 0.44;
   const wheelR = isHeavy ? 0.168 : (isBlue ? 0.155 : 0.144);
   const dY     = isHeavy ? -0.185 : -0.175;
+  const shiftX = 0.22; // cabin centerline offset relative to driver's left seat
 
   // --- PART 1: STATIC 3D CABIN SHELL ---
   const cab = makeCockpitBuilder();
@@ -260,82 +263,73 @@ function buildCarCabin3D(gl, id) {
   // 1) Painted Exterior Hood Lip visible right above windshield cowl (lowered cleanly so downhill road surface is visible!)
   if (isJdm || isSuv) {
     const hoodY = isSuv ? -0.078 : -0.092;
-    cab.box(0.10, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
+    cab.box(0.28, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
     // Subtle sculpted fender-arch creases along left & right hood edges
-    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
-    cab.box( 0.56, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
+    cab.box(-0.16, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
+    cab.box( 0.74, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
   }
 
   // 2) Dark Roof Headliner + Swept Left & Right A-Pillars framing the panoramic mountain windshield
   const roofY = isHeavy ? 0.40 : 0.36;
-  const pillTopX_L = -0.49, pillTopX_R = 0.64;
-  const pillBotX_L = -0.66, pillBotX_R = 0.80;
-  cab.box(0.08, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
+  const pillTopX_L = -0.37, pillTopX_R = 0.72;
+  const pillBotX_L = -0.49, pillBotX_R = 0.88;
+  cab.box(0.20, roofY + 0.052, 0.30, 0.96, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
   const pilCol = isBlue ? [0.10, 0.28, 0.62] : [0.085, 0.09, 0.10];
-  cab.tube([pillBotX_L, -0.16, 0.78], [pillTopX_L, roofY, 0.42], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
-  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.040, 0.035, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
+  cab.tube([pillBotX_L, -0.16, 0.74], [pillTopX_L, roofY, 0.40], 0.036, 0.032, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
+  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
   // Side door upper sills + lower door cards (completely enclose left & right cabin edges!)
-  cab.box(pillBotX_L - 0.06, -0.21, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
+  cab.box(pillBotX_L - 0.06, -0.21, 0.44, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
   cab.box(pillBotX_R + 0.04, -0.21, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
-  cab.box(pillBotX_L - 0.08, -0.39, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_L - 0.08, -0.39, 0.40, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
   cab.box(pillBotX_R + 0.06, -0.39, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
 
-  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap, center rear UV slice!)
-  const mirX = -0.02, mirY = roofY - 0.078, mirZ = 0.54;
+  // 3) Hanging Center Rearview Mirror (matId = 6, mounted at windshield center!)
+  const mirX = 0.19, mirY = roofY - 0.078, mirZ = 0.54;
   cab.tube([mirX, roofY + 0.02, mirZ + 0.02], [mirX, mirY + 0.018, mirZ + 0.02], 0.010, 0.009, 6, 0.065, 0.07, 0.08, 0.5, 0);
   cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
-  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04, [0.22, 0.78, 0.04, 0.96]);
+  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.08, [0.24, 0.76, 0.08, 0.92]);
 
-  // 4) BOTH Left & Right Exterior Side Mirrors cleanly OUTSIDE A-pillars (0% A-pillar occlusion, 100% visible!)
-  // Left mirror at x/z=-1.12 (outside left A-pillar -0.89); Right mirror at x/z=+1.19 (outside right A-pillar +1.01)
+  // 4) BOTH Driver-Side (matId = 7) & Passenger-Side (matId = 8) Adjustable Exterior Wing Mirrors cleanly OUTSIDE A-pillars!
   const sideMirrors = [
-    { side: -1, baseX: pillBotX_L, mx: -0.76, my: isHeavy ? 0.02 : -0.030, mz: 0.68, yaw:  0.26, uv: [0.01, 0.46, 0.08, 0.96] },
-    { side:  1, baseX: pillBotX_R, mx:  0.88, my: isHeavy ? 0.02 : -0.030, mz: 0.73, yaw: -0.26, uv: [0.54, 0.99, 0.08, 0.96] },
+    { side: -1, matId: 7, baseX: pillBotX_L, mx: -0.60, my: isHeavy ? 0.02 : -0.030, mz: 0.64, yaw:  0.28, uv: [0.04, 0.48, 0.12, 0.90] },
+    { side:  1, matId: 8, baseX: pillBotX_R, mx:  0.97, my: isHeavy ? 0.02 : -0.030, mz: 0.80, yaw: -0.26, uv: [0.52, 0.96, 0.12, 0.90] },
   ];
   for (const sm of sideMirrors) {
     if (isHeavy) {
-      // Tall West-Coast chrome twin-bracket truck mirrors on BOTH left & right sides
       cab.tube([sm.baseX, sm.my + 0.105, sm.mz + 0.03], [sm.mx, sm.my + 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
       cab.tube([sm.baseX, sm.my - 0.105, sm.mz + 0.03], [sm.mx, sm.my - 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
       cab.box(sm.mx, sm.my, sm.mz + 0.014, 0.056, 0.122, 0.015, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, sm.yaw, 0);
-      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, 6, 0.0, sm.yaw, sm.uv);
+      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, sm.matId, 0.0, sm.yaw, sm.uv);
     } else {
-      // Aerodynamic door stalk + body-colored mirror housing + matte black bezel + LIVE side mirror glass!
       cab.tube([sm.baseX - sm.side * 0.02, sm.my - 0.095, sm.mz - 0.01], [sm.mx - sm.side * 0.02, sm.my - 0.030, sm.mz + 0.005], 0.015, 0.011, 7, 0.07, 0.075, 0.085, 0.74, 0);
       cab.box(sm.mx, sm.my, sm.mz + 0.022, 0.084, 0.052, 0.020, 1, 1, 1, 0.96, 4, 0, 0, sm.yaw, 0);
       cab.box(sm.mx - sm.side * 0.003, sm.my, sm.mz + 0.004, 0.079, 0.048, 0.007, 0.055, 0.06, 0.07, 0.75, 0, 0, 0, sm.yaw, 0);
-      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, 6, 0.0, sm.yaw, sm.uv);
+      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, sm.matId, 0.0, sm.yaw, sm.uv);
     }
   }
 
   // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
-  cab.box(0.10, -0.42, 0.73, 0.98, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
-  cab.box(0.10, -0.50, 0.42, 0.98, 0.05, 0.36, 0.028, 0.030, 0.036, 0.20, 0, 0);
+  cab.box(0.24, -0.42, 0.73, 1.05, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
+  cab.box(0.24, -0.50, 0.42, 1.05, 0.05, 0.36, 0.028, 0.030, 0.036, 0.20, 0, 0);
 
-  // 6) Multi-Tier Sculpted Matte Soft-Touch Dashboard (lowered for wide windshield + clear hood view!)
-  // Upper sloped cowl deck sweeping forward to windshield glass base
-  cab.box(0.12, dY + 0.026, 0.84, 0.88, 0.020, 0.14, dashCol[0] * 1.06, dashCol[1] * 1.06, dashCol[2] * 1.06, 0.94, 0, 0, -0.09, 0, 0);
-  // Passenger-side sculpted upper tier & mid face (leaves driver binnacle & center stack completely unobstructed!)
-  cab.box(0.49, dY - 0.032, 0.72, 0.36, 0.050, 0.075, dashCol[0], dashCol[1], dashCol[2], 0.86, 0, 0);
-  // Lower dashboard knee bolster tucked behind center stack & below steering column (never blocks infotainment/climate dials!)
-  cab.box(0.12, dY - 0.145, 0.73, 0.88, 0.052, 0.075, lowerCol[0], lowerCol[1], lowerCol[2], 0.58, 0, 0, 0.06, 0, 0);
-  // GR86 Iconic Satin-Silver Horizontal Dash Trim Bar!
-  cab.box(0.48, dY - 0.018, 0.635, 0.25, 0.006, 0.010, trimCol[0], trimCol[1], trimCol[2], 0.96, 2, 0);
+  // 6) Multi-Tier Sculpted Matte Soft-Touch Dashboard
+  cab.box(0.24, dY + 0.026, 0.84, 0.95, 0.020, 0.14, dashCol[0] * 1.06, dashCol[1] * 1.06, dashCol[2] * 1.06, 0.94, 0, 0, -0.09, 0, 0);
+  cab.box(0.68, dY - 0.032, 0.72, 0.34, 0.050, 0.075, dashCol[0], dashCol[1], dashCol[2], 0.86, 0, 0);
+  cab.box(0.24, dY - 0.145, 0.73, 0.95, 0.052, 0.075, lowerCol[0], lowerCol[1], lowerCol[2], 0.58, 0, 0, 0.06, 0, 0);
+  cab.box(0.66, dY - 0.018, 0.635, 0.24, 0.006, 0.010, trimCol[0], trimCol[1], trimCol[2], 0.96, 2, 0);
   if (isSuv) {
-    cab.tube([0.36, dY - 0.038, 0.60], [0.62, dY - 0.038, 0.60], 0.013, 0.013, 8, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+    cab.tube([0.55, dY - 0.038, 0.60], [0.80, dY - 0.038, 0.60], 0.013, 0.013, 8, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
   }
 
-  // 7) Deep Recessed Instrument Binnacle Hood + 100% UNOBSTRUCTED LIVE TFT DIGITAL CLUSTER (mat = 5)!
+  // 7) Deep Recessed Instrument Binnacle Hood + 100% UNOBSTRUCTED LIVE TFT DIGITAL CLUSTER (centered at wheelX = 0!)
   cab.box(wheelX, dY + 0.118, 0.680, 0.154, 0.014, 0.082, dashCol[0] * 1.08, dashCol[1] * 1.08, dashCol[2] * 1.08, 0.94, 0, 0, -0.05, 0, 0);
   cab.box(wheelX - 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0, -0.15);
   cab.box(wheelX + 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0,  0.15);
-  // Dark recessed backing behind cluster at z = 0.720
   cab.box(wheelX, dY + 0.064, 0.720, 0.142, 0.058, 0.010, 0.015, 0.018, 0.025, 0.35, 0, 0);
-  // LIVE TFT DIGITAL CLUSTER SCREEN at z = 0.665 (entire RPM bar, yellow gear & speed shine cleanly through wheel!)
   cab.screenQuad(wheelX, dY + 0.068, 0.665, 0.248, 0.104, 5, -0.06, 0.0);
 
   // 8) Iconic Left & Right Round Turbine Air Vents with Satin Metallic Bezel Rings
-  for (const vx of [0.64, -0.56]) {
+  for (const vx of [0.80, -0.34]) {
     cab.torusZ(vx, dY - 0.015, 0.638, 0.042, 0.0075, 16, 8, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
     cab.tube([vx, dY - 0.015, 0.642], [vx, dY - 0.015, 0.692], 0.036, 0.032, 12, 0.025, 0.03, 0.035, 0.35, 0);
     for (let s = -1; s <= 1; s++) {
@@ -344,26 +338,21 @@ function buildCarCabin3D(gl, id) {
   }
 
   // 9) Center Stack (Twin Horizontal A/C Vents + 8-Inch Glossy Infotainment Screen + Red Push-Start + 3 Glowing Climate Dials!)
-  const cx = 0.135;
-  // Solid sculpted center console tower backing behind vents, screen & dials
+  const cx = 0.135 + shiftX;
   cab.box(cx, dY - 0.060, 0.662, 0.162, 0.105, 0.035, dashCol[0] * 0.85, dashCol[1] * 0.85, dashCol[2] * 0.85, 0.72, 0, 0);
-  // Twin horizontal A/C vents + glowing red hazard triangle switch
   cab.box(cx, dY + 0.024, 0.625, 0.155, 0.019, 0.014, 0.04, 0.045, 0.055, 0.58, 0, 0);
   cab.box(cx - 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
   cab.box(cx + 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
   cab.box(cx, dY + 0.024, 0.612, 0.013, 0.010, 0.005, 0.92, 0.12, 0.10, 0.95, 0, 0.60);
 
-  // 8-Inch Center Infotainment Bezel + Glossy Screen + UI Accent Bars + Metallic Volume/Tune Knobs
   cab.box(cx, dY - 0.040, 0.622, 0.142, 0.044, 0.014, 0.065, 0.07, 0.082, 0.78, 0, 0);
   cab.box(cx, dY - 0.040, 0.610, 0.104, 0.036, 0.005, 0.08, 0.16, 0.26, 0.95, 3, 0.24);
-  // Subtle glowing infotainment map/status accent bars on screen
   cab.box(cx - 0.054, dY - 0.030, 0.606, 0.034, 0.014, 0.002, 0.18, 0.72, 0.98, 1.0, 0, 0.55);
   cab.box(cx + 0.024, dY - 0.030, 0.606, 0.040, 0.014, 0.002, 0.16, 0.76, 0.52, 1.0, 0, 0.45);
   cab.box(cx, dY - 0.056, 0.606, 0.088, 0.005, 0.002, 0.90, 0.92, 0.96, 0.92, 0, 0.35);
   cab.torusZ(cx - 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
   cab.torusZ(cx + 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
 
-  // Red Engine Start/Stop Push Button + 3 Circular Climate Dials with Glowing LED Rings (100% visible above shifter!)
   const dialY = dY - 0.106;
   cab.torusZ(cx - 0.145, dialY, 0.605, 0.015, 0.0035, 14, 6, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
   cab.tube([cx - 0.145, dialY, 0.603], [cx - 0.145, dialY, 0.614], 0.012, 0.012, 12, accentCol[0], accentCol[1], accentCol[2], 0.96, 0, 0.72);
@@ -385,14 +374,12 @@ function buildCarCabin3D(gl, id) {
   const wh = makeCockpitBuilder();
   const stripe = isJdm ? [0.96, 0.78, 0.06] : (isSuv ? [0.92, 0.38, 0.08] : null);
   wh.torusZ(wheelX, wheelY, wheelZ, wheelR, 0.0185, 32, 10, 0.085, 0.09, 0.102, 0.90, 1, stripe);
-  // 3 Sculpted Spokes (Left, Right, Bottom) with brushed satin-silver inlays!
   wh.box(wheelX - wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
   wh.box(wheelX + wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
   wh.box(wheelX, wheelY - wheelR * 0.50, wheelZ + 0.006, 0.022, wheelR * 0.44, 0.012, 0.115, 0.12, 0.135, 0.82, 0);
   wh.box(wheelX - wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
   wh.box(wheelX + wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
   wh.box(wheelX, wheelY - wheelR * 0.62, wheelZ - 0.005, 0.014, 0.026, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
-  // Central Airbag Horn Pad + Chrome Emblem Ring (compact so upper gauge opening stays wide!)
   wh.tube([wheelX, wheelY - 0.004, wheelZ - 0.016], [wheelX, wheelY - 0.004, wheelZ + 0.020], 0.048, 0.055, 18, 0.075, 0.08, 0.09, 0.88, 0);
   wh.torusZ(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.019, 0.0034, 16, 6, 0.84, 0.87, 0.92, 1.0, 2);
   wh.box(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.014, 0.0035, 0.003, 0.84, 0.87, 0.92, 1.0, 2);
@@ -426,6 +413,13 @@ function buildCarCabin3D(gl, id) {
     shifter: sh.upload(gl),
     wheelPivot: [wheelX, wheelY, wheelZ],
     shifterPivot: [shX, -0.30, shZ],
+    // Exact 3D windshield glass corners in local LHD cabin coordinates (projected to screen for clipped rain & wipers!)
+    windshield: {
+      tl: [pillTopX_L + 0.02, roofY - 0.01, 0.42],
+      tr: [pillTopX_R - 0.02, roofY - 0.01, 0.48],
+      br: [pillBotX_R - 0.02, dY + 0.095, 0.84],
+      bl: [pillBotX_L + 0.02, dY + 0.095, 0.76],
+    },
   };
 }
 
@@ -465,11 +459,11 @@ function buildMotoCabin3D(gl, id) {
     cab.box(0.0, -0.132, 0.638, 0.115, 0.054, 0.011, 0.055, 0.06, 0.07, 0.82, 0, 0, -0.24, 0, 0);
     cab.screenQuad(0.0, -0.128, 0.616, 0.208, 0.092, 5, -0.24, 0.0);
 
-    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6, distinct L/R rear slices!)
+    // Twin Stalked Superbike Side Mirrors (matId 7=left, 8=right — adjustable!)
     for (const s of [-1, 1]) {
       cab.tube([s * 0.225, -0.075, 0.64], [s * 0.355, 0.025, 0.60], 0.0085, 0.007, 7, 0.065, 0.07, 0.08, 0.82, 0);
       cab.box(s * 0.415, 0.042, 0.605, 0.074, 0.032, 0.012, 0.055, 0.06, 0.07, 0.86, 0, 0, 0, -s * 0.18, 0);
-      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
+      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, s < 0 ? 7 : 8, 0, -s * 0.18, s < 0 ? [0.04, 0.48, 0.12, 0.90] : [0.52, 0.96, 0.12, 0.90]);
     }
 
     // --- STEERING BAR + CNC BILLET TRIPLE CLAMP + GOLD OHLINS FORKS + BLUE PRELOAD CAPS + BOTH GLOVES ---
@@ -502,7 +496,7 @@ function buildMotoCabin3D(gl, id) {
     for (const s of [-1, 1]) {
       bar.tube([s * 0.165, -0.14, 0.54], [s * 0.295, 0.035, 0.54], 0.0055, 0.0055, 6, 0.78, 0.82, 0.86, 0.95, 2);
       bar.tube([s * 0.305, 0.055, 0.552], [s * 0.305, 0.055, 0.538], 0.050, 0.052, 14, 0.075, 0.08, 0.09, 0.88, 0);
-      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
+      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, s < 0 ? 7 : 8, 0, -s * 0.14, s < 0 ? [0.04, 0.48, 0.12, 0.90] : [0.52, 0.96, 0.12, 0.90]);
       bar.tube([s * 0.175, -0.195, 0.52], [s * 0.355, -0.205, 0.46], 0.015, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
       bar.tube([s * 0.215, -0.195, 0.55], [s * 0.355, -0.202, 0.50], 0.0055, 0.0045, 6, 0.74, 0.78, 0.82, 0.94, 2);
       bar.addGlove(

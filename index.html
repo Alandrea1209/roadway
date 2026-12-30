@@ -1050,6 +1050,8 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
       <span id="photo-badge">0</span>
     </button>
+    <button class="icon-btn" id="btn-horn" title="按住鳴喇叭 [H]" aria-label="喇叭" style="font-size:14px;">📢</button>
+    <button class="icon-btn" id="btn-wiper" title="切換雨刷（關/間歇/低速/高速）或擦拭安全帽面罩 [I]" aria-label="雨刷" style="font-size:11px;font-weight:900;width:auto;padding:0 7px;">雨刷關</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -1198,7 +1200,7 @@
     <div class="mm-brand">
       <div class="mm-brand-top">
         <span class="mm-shield">台9線</span>
-        <span class="mm-ver">v26.0 · 實景山道模擬</span>
+        <span class="mm-ver">v27.0 · 實景山道模擬</span>
       </div>
       <div class="mm-title">北宜公路 · 九彎十八拐</div>
       <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
@@ -1274,7 +1276,11 @@
     </div>
 
     <div class="seat-box">
-      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與角度客製（拖曳即時預覽路面與左右後照鏡）</div>
+      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿、左右駕與後照鏡客製（拖曳即時預覽）</div>
+      <div class="grid-2" id="mm-drive-side" style="margin-bottom:2px;">
+        <button class="opt-btn sel" data-dside="1">🚗 左駕（台灣 LHD）</button>
+        <button class="opt-btn" data-dside="-1">🇯🇵 右駕（日規 RHD）</button>
+      </div>
       <div class="seat-row">
         <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="mm-seat-y-val">+7 cm</span></div>
         <input class="seat-slider" id="mm-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
@@ -1288,11 +1294,25 @@
         <input class="seat-slider" id="mm-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
       </div>
       <div class="seat-row">
-        <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="mm-seat-f-val">68°</span></div>
+        <div class="seat-row-top"><span>視野廣角 FOV</span><span id="mm-seat-f-val">68°</span></div>
         <input class="seat-slider" id="mm-seat-f" type="range" min="54" max="84" step="1" value="68"/>
       </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>左後照鏡（左右 / 上下）</span><span id="mm-mirl-val">0 / 0</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input class="seat-slider" id="mm-mirl-x" type="range" min="-15" max="15" step="1" value="0"/>
+          <input class="seat-slider" id="mm-mirl-y" type="range" min="-15" max="15" step="1" value="0"/>
+        </div>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>右後照鏡（左右 / 上下）</span><span id="mm-mirr-val">0 / 0</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input class="seat-slider" id="mm-mirr-x" type="range" min="-15" max="15" step="1" value="0"/>
+          <input class="seat-slider" id="mm-mirr-y" type="range" min="-15" max="15" step="1" value="0"/>
+        </div>
+      </div>
       <div class="seat-actions">
-        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設坐姿</button>
+        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設</button>
         <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a;">▶ 立即出賽</button>
       </div>
     </div>
@@ -1330,7 +1350,7 @@
       </div>
     </div>
     <div>
-      <div class="sec-label">時段與天氣（含雨天濕滑物理）</div>
+      <div class="sec-label">時段與天氣（含隨機雨勢變化與山嵐濃霧）</div>
       <div class="grid-3" id="drawer-times">
         <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
         <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
@@ -1353,22 +1373,22 @@
   </div>
 </div>
 
-<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Camera, Controls, Audio — NO mid-race car/route reset!) -->
+<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Mirrors, LHD/RHD, Wipers, Controls — NO mid-race car/route reset!) -->
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v26.0</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v27.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
     <div class="tab-bar" id="drawer-tabs">
-      <button class="tab-btn active" data-tab="seat">💺 坐姿與視角</button>
+      <button class="tab-btn active" data-tab="seat">💺 坐姿與後照鏡</button>
       <button class="tab-btn" data-tab="ctrl">🎮 操控與音效</button>
       <button class="tab-btn" data-tab="world">📸 紀錄與資訊</button>
     </div>
 
     <div class="drawer-body">
-      <!-- TAB 1: CAMERA & SEAT CUSTOMIZER (100% Non-Destructive!) -->
+      <!-- TAB 1: CAMERA, LHD/RHD, SEAT & MIRRORS (100% Non-Destructive!) -->
       <div class="tab-pane active" data-pane="seat">
         <div>
           <div class="sec-label">攝影機視角（快捷鍵 C · 即時切換不重來）</div>
@@ -1381,7 +1401,11 @@
         </div>
 
         <div class="seat-box">
-          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與視角微調（即時生效）</div>
+          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿、左右駕與後照鏡微調（即時生效）</div>
+          <div class="grid-2" id="p-drive-side" style="margin-bottom:2px;">
+            <button class="opt-btn sel" data-dside="1">🚗 左駕（LHD）</button>
+            <button class="opt-btn" data-dside="-1">🇯🇵 右駕（RHD）</button>
+          </div>
           <div class="seat-row">
             <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="p-seat-y-val">+7 cm</span></div>
             <input class="seat-slider" id="p-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
@@ -1395,11 +1419,25 @@
             <input class="seat-slider" id="p-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
           </div>
           <div class="seat-row">
-            <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="p-seat-f-val">68°</span></div>
+            <div class="seat-row-top"><span>視野廣角 FOV</span><span id="p-seat-f-val">68°</span></div>
             <input class="seat-slider" id="p-seat-f" type="range" min="54" max="84" step="1" value="68"/>
           </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>左後照鏡（左右 / 上下）</span><span id="p-mirl-val">0 / 0</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <input class="seat-slider" id="p-mirl-x" type="range" min="-15" max="15" step="1" value="0"/>
+              <input class="seat-slider" id="p-mirl-y" type="range" min="-15" max="15" step="1" value="0"/>
+            </div>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>右後照鏡（左右 / 上下）</span><span id="p-mirr-val">0 / 0</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <input class="seat-slider" id="p-mirr-x" type="range" min="-15" max="15" step="1" value="0"/>
+              <input class="seat-slider" id="p-mirr-y" type="range" min="-15" max="15" step="1" value="0"/>
+            </div>
+          </div>
           <div class="seat-actions">
-            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設坐姿</button>
+            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設</button>
           </div>
         </div>
 
@@ -1550,14 +1588,14 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v26.0 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v27.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20261230v28';
+  import { bootBeiyiGame } from './src/main.js?v=20261230v29';
   bootBeiyiGame();
 </script>
 </body>

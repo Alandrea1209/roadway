@@ -1050,6 +1050,8 @@
       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
       <span id="photo-badge">0</span>
     </button>
+    <button class="icon-btn" id="btn-horn" title="按住鳴喇叭 [H]" aria-label="喇叭" style="font-size:14px;">📢</button>
+    <button class="icon-btn" id="btn-wiper" title="切換雨刷（關/間歇/低速/高速）或擦拭安全帽面罩 [I]" aria-label="雨刷" style="font-size:11px;font-weight:900;width:auto;padding:0 7px;">雨刷關</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -1198,7 +1200,7 @@
     <div class="mm-brand">
       <div class="mm-brand-top">
         <span class="mm-shield">台9線</span>
-        <span class="mm-ver">v26.0 · 實景山道模擬</span>
+        <span class="mm-ver">v27.0 · 實景山道模擬</span>
       </div>
       <div class="mm-title">北宜公路 · 九彎十八拐</div>
       <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
@@ -1274,7 +1276,11 @@
     </div>
 
     <div class="seat-box">
-      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與角度客製（拖曳即時預覽路面與左右後照鏡）</div>
+      <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿、左右駕與後照鏡客製（拖曳即時預覽）</div>
+      <div class="grid-2" id="mm-drive-side" style="margin-bottom:2px;">
+        <button class="opt-btn sel" data-dside="1">🚗 左駕（台灣 LHD）</button>
+        <button class="opt-btn" data-dside="-1">🇯🇵 右駕（日規 RHD）</button>
+      </div>
       <div class="seat-row">
         <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="mm-seat-y-val">+7 cm</span></div>
         <input class="seat-slider" id="mm-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
@@ -1288,11 +1294,25 @@
         <input class="seat-slider" id="mm-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
       </div>
       <div class="seat-row">
-        <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="mm-seat-f-val">68°</span></div>
+        <div class="seat-row-top"><span>視野廣角 FOV</span><span id="mm-seat-f-val">68°</span></div>
         <input class="seat-slider" id="mm-seat-f" type="range" min="54" max="84" step="1" value="68"/>
       </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>左後照鏡（左右 / 上下）</span><span id="mm-mirl-val">0 / 0</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input class="seat-slider" id="mm-mirl-x" type="range" min="-15" max="15" step="1" value="0"/>
+          <input class="seat-slider" id="mm-mirl-y" type="range" min="-15" max="15" step="1" value="0"/>
+        </div>
+      </div>
+      <div class="seat-row">
+        <div class="seat-row-top"><span>右後照鏡（左右 / 上下）</span><span id="mm-mirr-val">0 / 0</span></div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+          <input class="seat-slider" id="mm-mirr-x" type="range" min="-15" max="15" step="1" value="0"/>
+          <input class="seat-slider" id="mm-mirr-y" type="range" min="-15" max="15" step="1" value="0"/>
+        </div>
+      </div>
       <div class="seat-actions">
-        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設坐姿</button>
+        <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設</button>
         <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:rgba(245,158,11,0.28);border-color:#f59e0b;color:#fde68a;">▶ 立即出賽</button>
       </div>
     </div>
@@ -1330,7 +1350,7 @@
       </div>
     </div>
     <div>
-      <div class="sec-label">時段與天氣（含雨天濕滑物理）</div>
+      <div class="sec-label">時段與天氣（含隨機雨勢變化與山嵐濃霧）</div>
       <div class="grid-3" id="drawer-times">
         <button class="opt-btn sel" data-time="0">🌅 晨曦日出</button>
         <button class="opt-btn" data-time="1">🌇 北宜夕陽</button>
@@ -1353,22 +1373,22 @@
   </div>
 </div>
 
-<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Camera, Controls, Audio — NO mid-race car/route reset!) -->
+<!-- Racing Pause Menu (Non-Destructive In-Drive Settings: Seat, Mirrors, LHD/RHD, Wipers, Controls — NO mid-race car/route reset!) -->
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v26.0</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v27.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
     <div class="tab-bar" id="drawer-tabs">
-      <button class="tab-btn active" data-tab="seat">💺 坐姿與視角</button>
+      <button class="tab-btn active" data-tab="seat">💺 坐姿與後照鏡</button>
       <button class="tab-btn" data-tab="ctrl">🎮 操控與音效</button>
       <button class="tab-btn" data-tab="world">📸 紀錄與資訊</button>
     </div>
 
     <div class="drawer-body">
-      <!-- TAB 1: CAMERA & SEAT CUSTOMIZER (100% Non-Destructive!) -->
+      <!-- TAB 1: CAMERA, LHD/RHD, SEAT & MIRRORS (100% Non-Destructive!) -->
       <div class="tab-pane active" data-pane="seat">
         <div>
           <div class="sec-label">攝影機視角（快捷鍵 C · 即時切換不重來）</div>
@@ -1381,7 +1401,11 @@
         </div>
 
         <div class="seat-box">
-          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿與視角微調（即時生效）</div>
+          <div class="sec-label" style="margin-bottom:2px;color:#7dd3fc;">💺 第一人稱坐姿、左右駕與後照鏡微調（即時生效）</div>
+          <div class="grid-2" id="p-drive-side" style="margin-bottom:2px;">
+            <button class="opt-btn sel" data-dside="1">🚗 左駕（LHD）</button>
+            <button class="opt-btn" data-dside="-1">🇯🇵 右駕（RHD）</button>
+          </div>
           <div class="seat-row">
             <div class="seat-row-top"><span>座椅高度（看清路面）</span><span id="p-seat-y-val">+7 cm</span></div>
             <input class="seat-slider" id="p-seat-y" type="range" min="-12" max="22" step="1" value="7"/>
@@ -1395,11 +1419,25 @@
             <input class="seat-slider" id="p-seat-p" type="range" min="-12" max="6" step="0.5" value="-4.5"/>
           </div>
           <div class="seat-row">
-            <div class="seat-row-top"><span>視野廣角 FOV（含雙後照鏡）</span><span id="p-seat-f-val">68°</span></div>
+            <div class="seat-row-top"><span>視野廣角 FOV</span><span id="p-seat-f-val">68°</span></div>
             <input class="seat-slider" id="p-seat-f" type="range" min="54" max="84" step="1" value="68"/>
           </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>左後照鏡（左右 / 上下）</span><span id="p-mirl-val">0 / 0</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <input class="seat-slider" id="p-mirl-x" type="range" min="-15" max="15" step="1" value="0"/>
+              <input class="seat-slider" id="p-mirl-y" type="range" min="-15" max="15" step="1" value="0"/>
+            </div>
+          </div>
+          <div class="seat-row">
+            <div class="seat-row-top"><span>右後照鏡（左右 / 上下）</span><span id="p-mirr-val">0 / 0</span></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px;">
+              <input class="seat-slider" id="p-mirr-x" type="range" min="-15" max="15" step="1" value="0"/>
+              <input class="seat-slider" id="p-mirr-y" type="range" min="-15" max="15" step="1" value="0"/>
+            </div>
+          </div>
           <div class="seat-actions">
-            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設坐姿</button>
+            <button class="seat-reset-btn" id="p-seat-reset" type="button">↺ 還原預設</button>
           </div>
         </div>
 
@@ -1550,7 +1588,7 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v26.0 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v27.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -3064,8 +3102,9 @@ uniform vec3 uFwd;      // cabin forward basis (world)
 uniform vec3 uRight;    // cabin right basis (world)
 uniform vec3 uUp;       // cabin up basis (world)
 uniform vec3 uPivot;    // local pivot for rotating wheel / moving shifter
-uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob)
+uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob / seat position)
 uniform vec4 uRot;      // x: roll around Z (steering wheel!), y: pitch around X, z: yaw around Y, w: unused
+uniform float uMirrorX; // +1.0 = LHD (左駕), -1.0 = RHD (右駕)
 out vec3 vWorld;
 out vec3 vLocal;
 out vec3 vNrm;
@@ -3084,8 +3123,11 @@ vec3 rotLocal(vec3 p, vec3 r) {
 }
 
 void main(){
-  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot + uOffset;
+  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot;
   vec3 ln = normalize(rotLocal(aNrm, uRot.xyz));
+  lp.x *= uMirrorX;
+  ln.x *= uMirrorX;
+  lp += uOffset;
   vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
   vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
   vWorld = wp;
@@ -3105,6 +3147,8 @@ uniform vec3 uFwd;
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform float uCabinOpen; // 0 = enclosed car/truck cabin (roof shadow), 1 = open motorcycle/scooter
+uniform float uMirrorX;   // +1.0 = LHD, -1.0 = RHD
+uniform vec4 uMirAdj;     // xy = physical Left mirror (pan, tilt), zw = physical Right mirror (pan, tilt)
 in vec3 vWorld;
 in vec3 vLocal;
 in vec3 vNrm;
@@ -3118,22 +3162,26 @@ void main(){
   float matId = vMeta.z;
   float ao = vCol.a;
 
-  // 1) Live Digital Instrument Cluster (recessed inside gauge hood behind steering wheel!)
+  // 1) Live Digital Instrument Cluster (always upright left-to-right in both LHD & RHD!)
   if (matId > 4.5 && matId < 5.5) {
-    vec4 ct = texture(uClusterTex, vMeta.xy);
+    vec2 cuv = (uMirrorX < 0.0) ? vec2(1.0 - vMeta.x, vMeta.y) : vMeta.xy;
+    vec4 ct = texture(uClusterTex, cuv);
     vec3 screenCol = pow(max(ct.rgb, vec3(0.005)), vec3(1.65)) * mix(1.35, 1.05, uAtmo.y);
-    // Subtle anti-glare glass sheen across the gauge cluster
     float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
     screenCol += (uSkyHorizon * 0.14 + vec3(0.04)) * fres * (1.0 - uAtmo.y * 0.7);
     o = vec4(screenCol, 1.0);
     return;
   }
 
-  // 2) Live Rearview / Side Mirror Glass (real-time backward road & traffic reflection!)
+  // 2) Live Rearview & Adjustable Left/Right Side Mirror Glass (6=center, 7=driver-side, 8=passenger-side)
   if (matId > 5.5) {
-    vec2 muv = vec2(1.0 - vMeta.x, 1.0 - vMeta.y); // horizontally flipped like a real mirror + FBO upright Y!
+    float mx = (uMirrorX < 0.0) ? vMeta.x : (1.0 - vMeta.x);
+    vec2 muv = vec2(mx, 1.0 - vMeta.y);
+    bool isPhysLeft  = (uMirrorX > 0.0) ? (matId > 6.5 && matId < 7.5) : (matId > 7.5);
+    bool isPhysRight = (uMirrorX > 0.0) ? (matId > 7.5) : (matId > 6.5 && matId < 7.5);
+    if (isPhysLeft)  muv += vec2(-uMirAdj.x * 0.015, uMirAdj.y * 0.014);
+    if (isPhysRight) muv += vec2(-uMirAdj.z * 0.015, uMirAdj.w * 0.014);
     vec3 mt = texture(uMirrorTex, clamp(muv, vec2(0.01), vec2(0.99))).rgb;
-    // Slight automotive blue-tint anti-dazzle mirror coating + subtle bevel darkening
     float edge = smoothstep(0.0, 0.07, vMeta.x) * smoothstep(1.0, 0.93, vMeta.x) *
                  smoothstep(0.0, 0.10, vMeta.y) * smoothstep(1.0, 0.90, vMeta.y);
     vec3 col = mt * vec3(0.92, 0.96, 1.0) * (0.72 + 0.28 * edge);
@@ -7206,6 +7254,74 @@ class JdmAudio {
     } catch {}
   }
 
+  // Realistic per-vehicle sustained horn:
+  // - jdm/suv: dual-tone Bosch disc horn (400 Hz + 500 Hz)
+  // - superbike/scooter: crisp high-pitch motorcycle beep (495 Hz + 990 Hz)
+  // - truck: Taiwan utility dual horn (360 Hz + 440 Hz)
+  // - diesel (dump/bigtruck): deep thunderous dual-trumpet air horn (185 Hz + 233 Hz)
+  setHorn(on, audioType = 'jdm') {
+    if (on) this.start();
+    if (!this.ready || !this.ctx || !this.master) return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      if (!this.hornGain) {
+        const hg = this.hornGain = ctx.createGain();
+        hg.gain.value = 0.0001;
+        const flt = this.hornFlt = ctx.createBiquadFilter();
+        flt.type = 'bandpass';
+        flt.frequency.value = 950;
+        flt.Q.value = 0.9;
+        const sh = ctx.createWaveShaper();
+        sh.curve = makeSoftClipCurve(2.2);
+        const o1 = this.hornO1 = ctx.createOscillator();
+        const o2 = this.hornO2 = ctx.createOscillator();
+        o1.type = 'sawtooth';
+        o2.type = 'sawtooth';
+        o1.connect(sh);
+        o2.connect(sh);
+        sh.connect(flt);
+        flt.connect(hg);
+        hg.connect(this.master);
+        o1.start();
+        o2.start();
+      }
+      if (on && !this.muted) {
+        let f1 = 400, f2 = 500, cut = 1150, lv = 0.24;
+        if (audioType === 'superbike') { f1 = 490; f2 = 515; cut = 1450; lv = 0.21; }
+        else if (audioType === 'scooter') { f1 = 525; f2 = 540; cut = 1650; lv = 0.19; }
+        else if (audioType === 'truck') { f1 = 365; f2 = 440; cut = 1050; lv = 0.23; }
+        else if (audioType === 'diesel') { f1 = 185; f2 = 233; cut = 680; lv = 0.34; }
+        this.hornO1.frequency.setTargetAtTime(f1, t, 0.012);
+        this.hornO2.frequency.setTargetAtTime(f2, t, 0.012);
+        this.hornFlt.frequency.setTargetAtTime(cut, t, 0.015);
+        this.hornGain.gain.setTargetAtTime(lv, t, 0.018);
+      } else {
+        this.hornGain.gain.setTargetAtTime(0.0001, t, 0.025);
+      }
+    } catch {}
+  }
+
+  playWiperSwish(wetness = 0.6) {
+    if (!this.ready || !this.ctx || !this.noiseBuf || this.muted || this.ctx.state !== 'running') return;
+    try {
+      const ctx = this.ctx, t = ctx.currentTime;
+      const src = ctx.createBufferSource();
+      src.buffer = this.noiseBuf;
+      const flt = ctx.createBiquadFilter();
+      flt.type = 'bandpass';
+      flt.frequency.setValueAtTime(520 + (1 - wetness) * 320, t);
+      flt.frequency.exponentialRampToValueAtTime(280, t + 0.18);
+      flt.Q.value = 1.6;
+      const g = ctx.createGain();
+      const peak = 0.032 + (1 - wetness) * 0.018;
+      g.gain.setValueAtTime(0.0008, t);
+      g.gain.linearRampToValueAtTime(peak, t + 0.045);
+      g.gain.exponentialRampToValueAtTime(0.0008, t + 0.20);
+      src.connect(flt); flt.connect(g); g.connect(this.master);
+      src.start(t, Math.random() * 1.1, 0.22);
+    } catch {}
+  }
+
   playStartBeep(isGo = false) {
     if (!this.ready || !this.ctx || this.muted || this.ctx.state !== 'running') return;
     try {
@@ -7938,11 +8054,14 @@ function buildCarCabin3D(gl, id) {
   const trimCol   = isJdm ? [0.72, 0.75, 0.80] : (isSuv ? [0.60, 0.48, 0.32] : [0.48, 0.52, 0.58]);
   const accentCol = isJdm ? [0.94, 0.14, 0.12] : (isSuv ? [0.95, 0.60, 0.10] : [0.16, 0.64, 0.96]);
 
-  const wheelX = -0.22;
+  // Driver-centered coordinate frame: steering wheel & gauge cluster sit dead-center at X = 0.00!
+  // (Mirrors cleanly across X = 0 via uMirrorX = -1.0 for Right-Hand Drive!)
+  const wheelX = 0.00;
   const wheelY = isHeavy ? -0.190 : -0.180;
-  const wheelZ = 0.45;
+  const wheelZ = 0.44;
   const wheelR = isHeavy ? 0.168 : (isBlue ? 0.155 : 0.144);
   const dY     = isHeavy ? -0.185 : -0.175;
+  const shiftX = 0.22; // cabin centerline offset relative to driver's left seat
 
   // --- PART 1: STATIC 3D CABIN SHELL ---
   const cab = makeCockpitBuilder();
@@ -7950,82 +8069,73 @@ function buildCarCabin3D(gl, id) {
   // 1) Painted Exterior Hood Lip visible right above windshield cowl (lowered cleanly so downhill road surface is visible!)
   if (isJdm || isSuv) {
     const hoodY = isSuv ? -0.078 : -0.092;
-    cab.box(0.10, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
+    cab.box(0.28, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.045, 0, 0);
     // Subtle sculpted fender-arch creases along left & right hood edges
-    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
-    cab.box( 0.56, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
+    cab.box(-0.16, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0, -0.08);
+    cab.box( 0.74, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.045, 0,  0.08);
   }
 
   // 2) Dark Roof Headliner + Swept Left & Right A-Pillars framing the panoramic mountain windshield
   const roofY = isHeavy ? 0.40 : 0.36;
-  const pillTopX_L = -0.49, pillTopX_R = 0.64;
-  const pillBotX_L = -0.66, pillBotX_R = 0.80;
-  cab.box(0.08, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
+  const pillTopX_L = -0.37, pillTopX_R = 0.72;
+  const pillBotX_L = -0.49, pillBotX_R = 0.88;
+  cab.box(0.20, roofY + 0.052, 0.30, 0.96, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
   const pilCol = isBlue ? [0.10, 0.28, 0.62] : [0.085, 0.09, 0.10];
-  cab.tube([pillBotX_L, -0.16, 0.78], [pillTopX_L, roofY, 0.42], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
-  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.040, 0.035, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
+  cab.tube([pillBotX_L, -0.16, 0.74], [pillTopX_L, roofY, 0.40], 0.036, 0.032, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
+  cab.tube([pillBotX_R, -0.16, 0.84], [pillTopX_R, roofY, 0.46], 0.038, 0.034, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
   // Side door upper sills + lower door cards (completely enclose left & right cabin edges!)
-  cab.box(pillBotX_L - 0.06, -0.21, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
+  cab.box(pillBotX_L - 0.06, -0.21, 0.44, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
   cab.box(pillBotX_R + 0.04, -0.21, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
-  cab.box(pillBotX_L - 0.08, -0.39, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_L - 0.08, -0.39, 0.40, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
   cab.box(pillBotX_R + 0.06, -0.39, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
 
-  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap, center rear UV slice!)
-  const mirX = -0.02, mirY = roofY - 0.078, mirZ = 0.54;
+  // 3) Hanging Center Rearview Mirror (matId = 6, mounted at windshield center!)
+  const mirX = 0.19, mirY = roofY - 0.078, mirZ = 0.54;
   cab.tube([mirX, roofY + 0.02, mirZ + 0.02], [mirX, mirY + 0.018, mirZ + 0.02], 0.010, 0.009, 6, 0.065, 0.07, 0.08, 0.5, 0);
   cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
-  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04, [0.22, 0.78, 0.04, 0.96]);
+  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.08, [0.24, 0.76, 0.08, 0.92]);
 
-  // 4) BOTH Left & Right Exterior Side Mirrors cleanly OUTSIDE A-pillars (0% A-pillar occlusion, 100% visible!)
-  // Left mirror at x/z=-1.12 (outside left A-pillar -0.89); Right mirror at x/z=+1.19 (outside right A-pillar +1.01)
+  // 4) BOTH Driver-Side (matId = 7) & Passenger-Side (matId = 8) Adjustable Exterior Wing Mirrors cleanly OUTSIDE A-pillars!
   const sideMirrors = [
-    { side: -1, baseX: pillBotX_L, mx: -0.76, my: isHeavy ? 0.02 : -0.030, mz: 0.68, yaw:  0.26, uv: [0.01, 0.46, 0.08, 0.96] },
-    { side:  1, baseX: pillBotX_R, mx:  0.88, my: isHeavy ? 0.02 : -0.030, mz: 0.73, yaw: -0.26, uv: [0.54, 0.99, 0.08, 0.96] },
+    { side: -1, matId: 7, baseX: pillBotX_L, mx: -0.60, my: isHeavy ? 0.02 : -0.030, mz: 0.64, yaw:  0.28, uv: [0.04, 0.48, 0.12, 0.90] },
+    { side:  1, matId: 8, baseX: pillBotX_R, mx:  0.97, my: isHeavy ? 0.02 : -0.030, mz: 0.80, yaw: -0.26, uv: [0.52, 0.96, 0.12, 0.90] },
   ];
   for (const sm of sideMirrors) {
     if (isHeavy) {
-      // Tall West-Coast chrome twin-bracket truck mirrors on BOTH left & right sides
       cab.tube([sm.baseX, sm.my + 0.105, sm.mz + 0.03], [sm.mx, sm.my + 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
       cab.tube([sm.baseX, sm.my - 0.105, sm.mz + 0.03], [sm.mx, sm.my - 0.105, sm.mz + 0.015], 0.008, 0.008, 6, 0.42, 0.46, 0.52, 0.88, 2);
       cab.box(sm.mx, sm.my, sm.mz + 0.014, 0.056, 0.122, 0.015, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, sm.yaw, 0);
-      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, 6, 0.0, sm.yaw, sm.uv);
+      cab.screenQuad(sm.mx - sm.side * 0.005, sm.my, sm.mz - 0.005, 0.098, 0.218, sm.matId, 0.0, sm.yaw, sm.uv);
     } else {
-      // Aerodynamic door stalk + body-colored mirror housing + matte black bezel + LIVE side mirror glass!
       cab.tube([sm.baseX - sm.side * 0.02, sm.my - 0.095, sm.mz - 0.01], [sm.mx - sm.side * 0.02, sm.my - 0.030, sm.mz + 0.005], 0.015, 0.011, 7, 0.07, 0.075, 0.085, 0.74, 0);
       cab.box(sm.mx, sm.my, sm.mz + 0.022, 0.084, 0.052, 0.020, 1, 1, 1, 0.96, 4, 0, 0, sm.yaw, 0);
       cab.box(sm.mx - sm.side * 0.003, sm.my, sm.mz + 0.004, 0.079, 0.048, 0.007, 0.055, 0.06, 0.07, 0.75, 0, 0, 0, sm.yaw, 0);
-      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, 6, 0.0, sm.yaw, sm.uv);
+      cab.screenQuad(sm.mx - sm.side * 0.006, sm.my, sm.mz - 0.005, 0.144, 0.084, sm.matId, 0.0, sm.yaw, sm.uv);
     }
   }
 
   // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
-  cab.box(0.10, -0.42, 0.73, 0.98, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
-  cab.box(0.10, -0.50, 0.42, 0.98, 0.05, 0.36, 0.028, 0.030, 0.036, 0.20, 0, 0);
+  cab.box(0.24, -0.42, 0.73, 1.05, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
+  cab.box(0.24, -0.50, 0.42, 1.05, 0.05, 0.36, 0.028, 0.030, 0.036, 0.20, 0, 0);
 
-  // 6) Multi-Tier Sculpted Matte Soft-Touch Dashboard (lowered for wide windshield + clear hood view!)
-  // Upper sloped cowl deck sweeping forward to windshield glass base
-  cab.box(0.12, dY + 0.026, 0.84, 0.88, 0.020, 0.14, dashCol[0] * 1.06, dashCol[1] * 1.06, dashCol[2] * 1.06, 0.94, 0, 0, -0.09, 0, 0);
-  // Passenger-side sculpted upper tier & mid face (leaves driver binnacle & center stack completely unobstructed!)
-  cab.box(0.49, dY - 0.032, 0.72, 0.36, 0.050, 0.075, dashCol[0], dashCol[1], dashCol[2], 0.86, 0, 0);
-  // Lower dashboard knee bolster tucked behind center stack & below steering column (never blocks infotainment/climate dials!)
-  cab.box(0.12, dY - 0.145, 0.73, 0.88, 0.052, 0.075, lowerCol[0], lowerCol[1], lowerCol[2], 0.58, 0, 0, 0.06, 0, 0);
-  // GR86 Iconic Satin-Silver Horizontal Dash Trim Bar!
-  cab.box(0.48, dY - 0.018, 0.635, 0.25, 0.006, 0.010, trimCol[0], trimCol[1], trimCol[2], 0.96, 2, 0);
+  // 6) Multi-Tier Sculpted Matte Soft-Touch Dashboard
+  cab.box(0.24, dY + 0.026, 0.84, 0.95, 0.020, 0.14, dashCol[0] * 1.06, dashCol[1] * 1.06, dashCol[2] * 1.06, 0.94, 0, 0, -0.09, 0, 0);
+  cab.box(0.68, dY - 0.032, 0.72, 0.34, 0.050, 0.075, dashCol[0], dashCol[1], dashCol[2], 0.86, 0, 0);
+  cab.box(0.24, dY - 0.145, 0.73, 0.95, 0.052, 0.075, lowerCol[0], lowerCol[1], lowerCol[2], 0.58, 0, 0, 0.06, 0, 0);
+  cab.box(0.66, dY - 0.018, 0.635, 0.24, 0.006, 0.010, trimCol[0], trimCol[1], trimCol[2], 0.96, 2, 0);
   if (isSuv) {
-    cab.tube([0.36, dY - 0.038, 0.60], [0.62, dY - 0.038, 0.60], 0.013, 0.013, 8, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+    cab.tube([0.55, dY - 0.038, 0.60], [0.80, dY - 0.038, 0.60], 0.013, 0.013, 8, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
   }
 
-  // 7) Deep Recessed Instrument Binnacle Hood + 100% UNOBSTRUCTED LIVE TFT DIGITAL CLUSTER (mat = 5)!
+  // 7) Deep Recessed Instrument Binnacle Hood + 100% UNOBSTRUCTED LIVE TFT DIGITAL CLUSTER (centered at wheelX = 0!)
   cab.box(wheelX, dY + 0.118, 0.680, 0.154, 0.014, 0.082, dashCol[0] * 1.08, dashCol[1] * 1.08, dashCol[2] * 1.08, 0.94, 0, 0, -0.05, 0, 0);
   cab.box(wheelX - 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0, -0.15);
   cab.box(wheelX + 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0,  0.15);
-  // Dark recessed backing behind cluster at z = 0.720
   cab.box(wheelX, dY + 0.064, 0.720, 0.142, 0.058, 0.010, 0.015, 0.018, 0.025, 0.35, 0, 0);
-  // LIVE TFT DIGITAL CLUSTER SCREEN at z = 0.665 (entire RPM bar, yellow gear & speed shine cleanly through wheel!)
   cab.screenQuad(wheelX, dY + 0.068, 0.665, 0.248, 0.104, 5, -0.06, 0.0);
 
   // 8) Iconic Left & Right Round Turbine Air Vents with Satin Metallic Bezel Rings
-  for (const vx of [0.64, -0.56]) {
+  for (const vx of [0.80, -0.34]) {
     cab.torusZ(vx, dY - 0.015, 0.638, 0.042, 0.0075, 16, 8, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
     cab.tube([vx, dY - 0.015, 0.642], [vx, dY - 0.015, 0.692], 0.036, 0.032, 12, 0.025, 0.03, 0.035, 0.35, 0);
     for (let s = -1; s <= 1; s++) {
@@ -8034,26 +8144,21 @@ function buildCarCabin3D(gl, id) {
   }
 
   // 9) Center Stack (Twin Horizontal A/C Vents + 8-Inch Glossy Infotainment Screen + Red Push-Start + 3 Glowing Climate Dials!)
-  const cx = 0.135;
-  // Solid sculpted center console tower backing behind vents, screen & dials
+  const cx = 0.135 + shiftX;
   cab.box(cx, dY - 0.060, 0.662, 0.162, 0.105, 0.035, dashCol[0] * 0.85, dashCol[1] * 0.85, dashCol[2] * 0.85, 0.72, 0, 0);
-  // Twin horizontal A/C vents + glowing red hazard triangle switch
   cab.box(cx, dY + 0.024, 0.625, 0.155, 0.019, 0.014, 0.04, 0.045, 0.055, 0.58, 0, 0);
   cab.box(cx - 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
   cab.box(cx + 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
   cab.box(cx, dY + 0.024, 0.612, 0.013, 0.010, 0.005, 0.92, 0.12, 0.10, 0.95, 0, 0.60);
 
-  // 8-Inch Center Infotainment Bezel + Glossy Screen + UI Accent Bars + Metallic Volume/Tune Knobs
   cab.box(cx, dY - 0.040, 0.622, 0.142, 0.044, 0.014, 0.065, 0.07, 0.082, 0.78, 0, 0);
   cab.box(cx, dY - 0.040, 0.610, 0.104, 0.036, 0.005, 0.08, 0.16, 0.26, 0.95, 3, 0.24);
-  // Subtle glowing infotainment map/status accent bars on screen
   cab.box(cx - 0.054, dY - 0.030, 0.606, 0.034, 0.014, 0.002, 0.18, 0.72, 0.98, 1.0, 0, 0.55);
   cab.box(cx + 0.024, dY - 0.030, 0.606, 0.040, 0.014, 0.002, 0.16, 0.76, 0.52, 1.0, 0, 0.45);
   cab.box(cx, dY - 0.056, 0.606, 0.088, 0.005, 0.002, 0.90, 0.92, 0.96, 0.92, 0, 0.35);
   cab.torusZ(cx - 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
   cab.torusZ(cx + 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
 
-  // Red Engine Start/Stop Push Button + 3 Circular Climate Dials with Glowing LED Rings (100% visible above shifter!)
   const dialY = dY - 0.106;
   cab.torusZ(cx - 0.145, dialY, 0.605, 0.015, 0.0035, 14, 6, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
   cab.tube([cx - 0.145, dialY, 0.603], [cx - 0.145, dialY, 0.614], 0.012, 0.012, 12, accentCol[0], accentCol[1], accentCol[2], 0.96, 0, 0.72);
@@ -8075,14 +8180,12 @@ function buildCarCabin3D(gl, id) {
   const wh = makeCockpitBuilder();
   const stripe = isJdm ? [0.96, 0.78, 0.06] : (isSuv ? [0.92, 0.38, 0.08] : null);
   wh.torusZ(wheelX, wheelY, wheelZ, wheelR, 0.0185, 32, 10, 0.085, 0.09, 0.102, 0.90, 1, stripe);
-  // 3 Sculpted Spokes (Left, Right, Bottom) with brushed satin-silver inlays!
   wh.box(wheelX - wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
   wh.box(wheelX + wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
   wh.box(wheelX, wheelY - wheelR * 0.50, wheelZ + 0.006, 0.022, wheelR * 0.44, 0.012, 0.115, 0.12, 0.135, 0.82, 0);
   wh.box(wheelX - wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
   wh.box(wheelX + wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
   wh.box(wheelX, wheelY - wheelR * 0.62, wheelZ - 0.005, 0.014, 0.026, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
-  // Central Airbag Horn Pad + Chrome Emblem Ring (compact so upper gauge opening stays wide!)
   wh.tube([wheelX, wheelY - 0.004, wheelZ - 0.016], [wheelX, wheelY - 0.004, wheelZ + 0.020], 0.048, 0.055, 18, 0.075, 0.08, 0.09, 0.88, 0);
   wh.torusZ(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.019, 0.0034, 16, 6, 0.84, 0.87, 0.92, 1.0, 2);
   wh.box(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.014, 0.0035, 0.003, 0.84, 0.87, 0.92, 1.0, 2);
@@ -8116,6 +8219,13 @@ function buildCarCabin3D(gl, id) {
     shifter: sh.upload(gl),
     wheelPivot: [wheelX, wheelY, wheelZ],
     shifterPivot: [shX, -0.30, shZ],
+    // Exact 3D windshield glass corners in local LHD cabin coordinates (projected to screen for clipped rain & wipers!)
+    windshield: {
+      tl: [pillTopX_L + 0.02, roofY - 0.01, 0.42],
+      tr: [pillTopX_R - 0.02, roofY - 0.01, 0.48],
+      br: [pillBotX_R - 0.02, dY + 0.095, 0.84],
+      bl: [pillBotX_L + 0.02, dY + 0.095, 0.76],
+    },
   };
 }
 
@@ -8155,11 +8265,11 @@ function buildMotoCabin3D(gl, id) {
     cab.box(0.0, -0.132, 0.638, 0.115, 0.054, 0.011, 0.055, 0.06, 0.07, 0.82, 0, 0, -0.24, 0, 0);
     cab.screenQuad(0.0, -0.128, 0.616, 0.208, 0.092, 5, -0.24, 0.0);
 
-    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6, distinct L/R rear slices!)
+    // Twin Stalked Superbike Side Mirrors (matId 7=left, 8=right — adjustable!)
     for (const s of [-1, 1]) {
       cab.tube([s * 0.225, -0.075, 0.64], [s * 0.355, 0.025, 0.60], 0.0085, 0.007, 7, 0.065, 0.07, 0.08, 0.82, 0);
       cab.box(s * 0.415, 0.042, 0.605, 0.074, 0.032, 0.012, 0.055, 0.06, 0.07, 0.86, 0, 0, 0, -s * 0.18, 0);
-      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
+      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, s < 0 ? 7 : 8, 0, -s * 0.18, s < 0 ? [0.04, 0.48, 0.12, 0.90] : [0.52, 0.96, 0.12, 0.90]);
     }
 
     // --- STEERING BAR + CNC BILLET TRIPLE CLAMP + GOLD OHLINS FORKS + BLUE PRELOAD CAPS + BOTH GLOVES ---
@@ -8192,7 +8302,7 @@ function buildMotoCabin3D(gl, id) {
     for (const s of [-1, 1]) {
       bar.tube([s * 0.165, -0.14, 0.54], [s * 0.295, 0.035, 0.54], 0.0055, 0.0055, 6, 0.78, 0.82, 0.86, 0.95, 2);
       bar.tube([s * 0.305, 0.055, 0.552], [s * 0.305, 0.055, 0.538], 0.050, 0.052, 14, 0.075, 0.08, 0.09, 0.88, 0);
-      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14, s < 0 ? [0.01, 0.48, 0.08, 0.96] : [0.52, 0.99, 0.08, 0.96]);
+      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, s < 0 ? 7 : 8, 0, -s * 0.14, s < 0 ? [0.04, 0.48, 0.12, 0.90] : [0.52, 0.96, 0.12, 0.90]);
       bar.tube([s * 0.175, -0.195, 0.52], [s * 0.355, -0.205, 0.46], 0.015, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
       bar.tube([s * 0.215, -0.195, 0.55], [s * 0.355, -0.202, 0.50], 0.0055, 0.0045, 6, 0.74, 0.78, 0.82, 0.94, 2);
       bar.addGlove(
@@ -8472,7 +8582,7 @@ function bootBeiyiGame() {
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
   const tShadow = makeShadowTarget(gl, 1024);
-  const tMirror = makeTarget(gl, 384, 128, useHDR, true);
+  const tMirror = makeTarget(gl, 512, 160, useHDR, true);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
   const routeCache = { shipei: BEIYI_DATA };
@@ -8526,31 +8636,369 @@ function bootBeiyiGame() {
   let forceLandscape = false;
   let isForcedRot = false;
 
-  const RAIN_DROPS = [];
-  for (let i = 0; i < 96; i++) {
-    RAIN_DROPS.push({
-      x: Math.random(),
-      y: Math.random(),
-      len: 14 + Math.random() * 24,
-      spd: 1.05 + Math.random() * 0.85,
-      a: 0.22 + Math.random() * 0.34,
+  // ===== REALISTIC WINDSHIELD / HELMET-VISOR RAIN, WIPERS & DYNAMIC WEATHER ENGINE (v27.0) =====
+  let wiperMode = 2; // 0=OFF, 1=INT, 2=LO, 3=HI (auto-starts on LO in rain; user can toggle anytime!)
+  let wiperPhase = 0; // 0..1 sweep position (0=parked, 1=full sweep)
+  let wiperDir = 1;
+  let wiperWait = 0;
+  let visorWipeAnim = 0; // 0..1 motorcycle glove visor wipe animation
+  let hornHeldKey = false;
+  let hornHeldBtn = false;
+  let wxTime = Math.random() * 100;
+  let dynRain = 0.65;      // 0.22 (毛毛雨) .. 1.0 (豪雨)
+  let dynFogDensity = 0.00011;
+  let dynFogLabel = '';
+  let dynRainLabel = '';
+  let lastWindshieldPoly = null; // projected 2D screen-space [tl, tr, br, bl] for exact glass clipping!
+
+  const RAIN_STREAKS = [];
+  for (let i = 0; i < 90; i++) {
+    RAIN_STREAKS.push({ x: Math.random(), y: Math.random(), len: 14 + Math.random() * 24, spd: 1.05 + Math.random() * 0.85, a: 0.20 + Math.random() * 0.30 });
+  }
+  const GLASS_DROPS = [];
+  for (let i = 0; i < 190; i++) {
+    GLASS_DROPS.push({
+      x: Math.random(), y: Math.random(),
+      r: 1.6 + Math.random() * 3.8,
+      vy: 0, vx: 0,
+      stuck: Math.random() < 0.65,
+      age: Math.random() * 6,
+      alpha: 0.45 + Math.random() * 0.45,
+      trailLen: 0,
     });
   }
-  function drawRain(dt, rainLevel) {
+
+  function stepDynamicWeather(dt, tm) {
+    wxTime += dt;
+    // 1) Organic random rain intensity waves (light drizzle <-> steady rain <-> heavy mountain downpour!)
+    if ((tm.rain || 0) > 0.05) {
+      const wave = 0.52
+        + 0.28 * Math.sin(wxTime * 0.17 + 0.8)
+        + 0.16 * Math.sin(wxTime * 0.41 + 2.1)
+        + 0.10 * Math.cos(wxTime * 0.073);
+      dynRain = Math.max(0.20, Math.min(1.0, wave));
+      dynRainLabel = dynRain > 0.78 ? '豪雨' : (dynRain > 0.48 ? '中雨' : '毛毛雨');
+    } else {
+      dynRain = 0;
+      dynRainLabel = '';
+    }
+
+    // 2) Authentic Beiyi Mountain Fog Banks (heavy pulsing fog in Fog/Rain + drifting high-altitude mountain mist!)
+    const alt = phys.pos[1] || 0;
+    const ridgeFactor = Math.max(0, Math.min(1, (alt - 340) / 180));
+    const fogWave = 0.5 + 0.5 * Math.sin(wxTime * 0.11 + 1.3) * Math.cos(wxTime * 0.047 + 0.4);
+    let targetFog = tm.fogDensity;
+    if (timeIdx === 3) {
+      // 山嵐濃霧: dense pulsing white-out fog banks!
+      targetFog = 0.00052 + fogWave * 0.00088;
+    } else if (timeIdx === 5) {
+      // 北宜雨天: heavy rain brings low mountain cloud & mist
+      targetFog = 0.00032 + dynRain * 0.00042 + fogWave * 0.00024;
+    } else if (ridgeFactor > 0.15) {
+      // Random drifting Beiyi mountain mist near Shipei County Line & upper ridge!
+      const mistPatch = Math.max(0, Math.sin(wxTime * 0.095 + phys.s * 0.0008) - 0.35) / 0.65;
+      targetFog = tm.fogDensity + ridgeFactor * mistPatch * 0.00048;
+    }
+    dynFogDensity += (targetFog - dynFogDensity) * Math.min(1, dt * 1.4);
+    dynFogLabel = dynFogDensity > 0.00072 ? '濃霧' : (dynFogDensity > 0.00036 ? '山嵐薄霧' : '');
+  }
+
+  function stepWipers(dt, rainLevel, isMoto) {
+    if (visorWipeAnim > 0) {
+      visorWipeAnim = Math.max(0, visorWipeAnim - dt * 1.85);
+    }
+    if (isMoto) return;
+    if (wiperMode === 0) {
+      // Smoothly return blades to parked position
+      if (wiperPhase > 0.001) wiperPhase = Math.max(0, wiperPhase - dt * 2.2);
+      wiperDir = 1;
+      return;
+    }
+    if (wiperMode === 1 && wiperWait > 0) {
+      wiperWait -= dt;
+      return;
+    }
+    const spd = wiperMode === 3 ? 2.85 : (wiperMode === 2 ? 1.85 : 1.55);
+    const prevPhase = wiperPhase;
+    wiperPhase += wiperDir * dt * spd;
+    if (wiperPhase >= 1.0) {
+      wiperPhase = 1.0;
+      wiperDir = -1;
+      if (gamePhase === 'playing') audio.playWiperSwish(Math.min(1, rainLevel));
+    } else if (wiperPhase <= 0.0) {
+      wiperPhase = 0.0;
+      wiperDir = 1;
+      if (wiperMode === 1) wiperWait = 2.1; // intermittent pause
+      if (prevPhase > 0.05 && gamePhase === 'playing') audio.playWiperSwish(Math.min(1, rainLevel));
+    }
+  }
+
+  function drawGlassBead(ctx, x, y, r, alpha, trailLen, vx, vy) {
+    // 1) Wet glistening streak trail behind moving drop
+    if (trailLen > 2.5) {
+      const sp = Math.hypot(vx, vy) || 1;
+      const tx = x - (vx / sp) * trailLen;
+      const ty = y - (vy / sp) * trailLen;
+      const tg = ctx.createLinearGradient(x, y, tx, ty);
+      tg.addColorStop(0, `rgba(215,235,255,${(alpha * 0.42).toFixed(2)})`);
+      tg.addColorStop(1, 'rgba(215,235,255,0)');
+      ctx.strokeStyle = tg;
+      ctx.lineWidth = Math.max(1.0, r * 0.62);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+    // 2) Optical refractive droplet body: dark lower meniscus + bright upper refraction + crisp specular glint!
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 0.88, r * (1.05 + Math.min(0.45, trailLen * 0.015)), 0, 0, Math.PI * 2);
+    const rg = ctx.createRadialGradient(x - r * 0.28, y - r * 0.30, r * 0.08, x, y, r * 1.15);
+    rg.addColorStop(0.0, `rgba(245,252,255,${(alpha * 0.85).toFixed(2)})`);
+    rg.addColorStop(0.45, `rgba(175,205,235,${(alpha * 0.30).toFixed(2)})`);
+    rg.addColorStop(0.82, `rgba(35,55,82,${(alpha * 0.42).toFixed(2)})`);
+    rg.addColorStop(1.0, `rgba(210,232,255,${(alpha * 0.25).toFixed(2)})`);
+    ctx.fillStyle = rg;
+    ctx.fill();
+    // Crisp top-left pinpoint highlight
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.92, alpha * 1.05).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.26, y - r * 0.28, Math.max(0.65, r * 0.26), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawRain(dt, rainLevel, isFirstPerson, isMoto) {
     if (!rainCanvas || !rainCtx) return;
-    if (rainLevel <= 0.02) {
+    const showHelmetFrame = isFirstPerson && isMoto && gamePhase === 'playing';
+    if (rainLevel <= 0.02 && !showHelmetFrame && wiperPhase <= 0.001) {
       if (rainCanvas.style.display !== 'none') rainCanvas.style.display = 'none';
       return;
     }
     if (rainCanvas.style.display !== 'block') rainCanvas.style.display = 'block';
     const w = rainCanvas.width, h = rainCanvas.height;
     rainCtx.clearRect(0, 0, w, h);
+    const speedKmh = Math.abs(phys.v) * 3.6;
+
+    // ===== MODE A: ENCLOSED CAR / SUV / TRUCK FIRST-PERSON (STRICTLY CLIPPED TO WINDSHIELD GLASS!) =====
+    if (isFirstPerson && !isMoto && lastWindshieldPoly) {
+      const [tl, tr, br, bl] = lastWindshieldPoly;
+      rainCtx.save();
+      rainCtx.beginPath();
+      rainCtx.moveTo(tl[0], tl[1]);
+      rainCtx.lineTo(tr[0], tr[1]);
+      rainCtx.lineTo(br[0], br[1]);
+      rainCtx.lineTo(bl[0], bl[1]);
+      rainCtx.closePath();
+      rainCtx.clip();
+
+      const minX = Math.min(tl[0], bl[0]), maxX = Math.max(tr[0], br[0]);
+      const minY = Math.min(tl[1], tr[1]), maxY = Math.max(bl[1], br[1]);
+      const gw = Math.max(60, maxX - minX), gh = Math.max(40, maxY - minY);
+
+      // Subtle wet windshield glass reflection & rain mist sheen
+      if (rainLevel > 0.02) {
+        const mistA = (0.04 + rainLevel * 0.08) * (wiperMode === 0 ? 1.45 : 0.85);
+        const mg = rainCtx.createLinearGradient(0, minY, 0, maxY);
+        mg.addColorStop(0, `rgba(185,212,240,${(mistA * 1.15).toFixed(3)})`);
+        mg.addColorStop(0.55, `rgba(155,185,220,${(mistA * 0.45).toFixed(3)})`);
+        mg.addColorStop(1, `rgba(195,220,248,${(mistA * 1.25).toFixed(3)})`);
+        rainCtx.fillStyle = mg;
+        rainCtx.fillRect(minX, minY, gw, gh);
+      }
+
+      // Compute twin wiper pivots along bottom cowl edge (mirrors with LHD/RHD!)
+      const dSide = seatCfg.driveSide || 1;
+      const p1t = dSide > 0 ? 0.24 : 0.76;
+      const p2t = dSide > 0 ? 0.68 : 0.32;
+      const piv1 = [bl[0] + (br[0] - bl[0]) * p1t, bl[1] + (br[1] - bl[1]) * p1t + 6];
+      const piv2 = [bl[0] + (br[0] - bl[0]) * p2t, bl[1] + (br[1] - bl[1]) * p2t + 6];
+      const bladeLen = Math.min(gw * 0.46, gh * 0.92);
+      const startAng = dSide > 0 ? (-Math.PI * 0.06) : (-Math.PI * 0.94);
+      const sweepSpan = dSide > 0 ? (-Math.PI * 0.72) : (Math.PI * 0.72);
+      const curAng = startAng + sweepSpan * wiperPhase;
+      const wipeActive = wiperMode > 0 || wiperPhase > 0.01;
+
+      // Update & draw refractive water beads strictly on the windshield glass
+      const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
+      for (let i = 0; i < activeCount; i++) {
+        const d = GLASS_DROPS[i];
+        d.age += dt;
+        const px = minX + d.x * gw;
+        const py = minY + d.y * gh;
+
+        // Physically clear droplets swept by either wiper blade!
+        if (wipeActive) {
+          let wiped = false;
+          for (const pv of [piv1, piv2]) {
+            const dx = px - pv[0], dy = py - pv[1];
+            const dist = Math.hypot(dx, dy);
+            if (dist < bladeLen * 1.03 && dist > bladeLen * 0.14) {
+              const ang = Math.atan2(dy, dx);
+              if (Math.abs(ang - curAng) < 0.16) { wiped = true; break; }
+            }
+          }
+          if (wiped) {
+            d.x = Math.random();
+            d.y = Math.random();
+            d.r = 1.4 + Math.random() * 2.8 * (0.6 + rainLevel * 0.6);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = true; d.age = 0;
+            continue;
+          }
+        }
+
+        // Droplet growth & slip physics: heavy drops slide down at low speed, blow UPWARD with airflow at highway speed!
+        if (rainLevel > 0.02) {
+          d.r = Math.min(5.2, d.r + dt * (0.18 + rainLevel * 0.42));
+          if (d.stuck && (d.r > 3.1 || speedKmh > 55 || Math.random() < dt * (0.15 + rainLevel * 0.35))) {
+            d.stuck = false;
+          }
+          if (!d.stuck) {
+            const aeroUp = Math.max(0, (speedKmh - 38) / 85);
+            const targetVy = (0.16 + d.r * 0.05) - aeroUp * 0.58;
+            const targetVx = (-phys.steer * 0.14) + (d.x - 0.5) * aeroUp * 0.22;
+            d.vy += (targetVy - d.vy) * Math.min(1, dt * 4.5);
+            d.vx += (targetVx - d.vx) * Math.min(1, dt * 4.5);
+            d.y += d.vy * dt;
+            d.x += d.vx * dt;
+            d.trailLen = Math.min(34, d.trailLen + Math.hypot(d.vx * gw, d.vy * gh) * dt * 0.65);
+          } else {
+            d.trailLen *= Math.max(0, 1 - dt * 2.0);
+          }
+          if (d.y > 1.04 || d.y < -0.04 || d.x < -0.04 || d.x > 1.04 || d.age > 9.5) {
+            d.x = Math.random(); d.y = Math.random();
+            d.r = 1.4 + Math.random() * 2.6 * (0.55 + rainLevel * 0.65);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = Math.random() < 0.72; d.age = 0;
+          }
+          drawGlassBead(rainCtx, px, py, d.r, d.alpha * (0.45 + rainLevel * 0.55), d.trailLen, d.vx * gw, d.vy * gh);
+        }
+      }
+
+      // Draw articulated twin windshield wiper arms & rubber blades!
+      if (wipeActive || rainLevel > 0.02) {
+        for (const pv of [piv1, piv2]) {
+          const tipX = pv[0] + Math.cos(curAng) * bladeLen;
+          const tipY = pv[1] + Math.sin(curAng) * bladeLen;
+          const midX = pv[0] + Math.cos(curAng) * (bladeLen * 0.36);
+          const midY = pv[1] + Math.sin(curAng) * (bladeLen * 0.36);
+          // Subtle wiped wet arc sheen behind moving blade
+          if (wipeActive && wiperPhase > 0.03 && wiperPhase < 0.97) {
+            rainCtx.strokeStyle = 'rgba(205,230,255,0.16)';
+            rainCtx.lineWidth = 4;
+            rainCtx.beginPath();
+            rainCtx.moveTo(midX, midY);
+            rainCtx.lineTo(tipX, tipY);
+            rainCtx.stroke();
+          }
+          // Matte black metal wiper arm
+          rainCtx.strokeStyle = 'rgba(18,22,28,0.92)';
+          rainCtx.lineWidth = 4.2;
+          rainCtx.lineCap = 'round';
+          rainCtx.beginPath();
+          rainCtx.moveTo(pv[0], pv[1]);
+          rainCtx.lineTo(midX, midY);
+          rainCtx.stroke();
+          // Flexible rubber wiper blade
+          rainCtx.strokeStyle = 'rgba(10,12,16,0.95)';
+          rainCtx.lineWidth = 3.0;
+          rainCtx.beginPath();
+          rainCtx.moveTo(midX, midY);
+          rainCtx.lineTo(tipX, tipY);
+          rainCtx.stroke();
+          // Thin metallic spine highlight
+          rainCtx.strokeStyle = 'rgba(160,175,195,0.38)';
+          rainCtx.lineWidth = 1.0;
+          rainCtx.beginPath();
+          rainCtx.moveTo(midX, midY);
+          rainCtx.lineTo(tipX, tipY);
+          rainCtx.stroke();
+        }
+      }
+
+      rainCtx.restore();
+      return;
+    }
+
+    // ===== MODE B: MOTORCYCLE / SCOOTER FIRST-PERSON (FULL-FACE HELMET VISOR + RADIAL WINDBLAST RAINDROPS!) =====
+    if (isFirstPerson && isMoto) {
+      // 1) Realistic curved Full-Face Helmet viewport vignette (top brow + bottom chin-bar + polycarbonate visor sheen)
+      const vig = rainCtx.createRadialGradient(w * 0.5, h * 0.50, Math.min(w, h) * 0.36, w * 0.5, h * 0.52, Math.max(w, h) * 0.64);
+      vig.addColorStop(0.0, 'rgba(0,0,0,0)');
+      vig.addColorStop(0.74, 'rgba(4,8,15,0.12)');
+      vig.addColorStop(0.92, 'rgba(3,6,12,0.52)');
+      vig.addColorStop(1.0, 'rgba(2,4,8,0.82)');
+      rainCtx.fillStyle = vig;
+      rainCtx.fillRect(0, 0, w, h);
+
+      // Subtle visor upper seal & polycarbonate curved reflection highlight
+      rainCtx.strokeStyle = 'rgba(210,232,255,0.10)';
+      rainCtx.lineWidth = 2;
+      rainCtx.beginPath();
+      rainCtx.ellipse(w * 0.5, h * 0.52, w * 0.49, h * 0.48, 0, Math.PI * 1.12, Math.PI * 1.88);
+      rainCtx.stroke();
+
+      if (rainLevel > 0.02) {
+        // Visor mist around outer helmet perimeter
+        const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
+        const windBlast = 0.08 + Math.min(1.5, speedKmh / 65);
+        const wipeX = visorWipeAnim > 0 ? (1.15 - visorWipeAnim * 1.3) : -2;
+
+        for (let i = 0; i < activeCount; i++) {
+          const d = GLASS_DROPS[i];
+          d.age += dt;
+          if (visorWipeAnim > 0 && Math.abs(d.x - wipeX) < 0.14) {
+            d.x = Math.random(); d.y = Math.random(); d.r = 1.2 + Math.random() * 2.2;
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = true;
+            continue;
+          }
+          // Radial airflow pushes raindrops outward from the curved center of the helmet visor!
+          const rx = d.x - 0.5, ry = d.y - 0.46;
+          const rDist = Math.hypot(rx, ry) || 0.01;
+          d.r = Math.min(5.0, d.r + dt * (0.16 + rainLevel * 0.36));
+          if (d.stuck && (d.r > 2.8 || speedKmh > 42 || Math.random() < dt * (0.2 + rainLevel * 0.4))) d.stuck = false;
+          if (!d.stuck) {
+            const tvx = (rx / rDist) * windBlast * (0.22 + rDist * 0.55) - phys.steer * 0.18;
+            const tvy = (ry / rDist) * windBlast * (0.16 + rDist * 0.38) + (speedKmh < 30 ? 0.16 : 0.02);
+            d.vx += (tvx - d.vx) * Math.min(1, dt * 4.0);
+            d.vy += (tvy - d.vy) * Math.min(1, dt * 4.0);
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.trailLen = Math.min(42, d.trailLen + Math.hypot(d.vx * w, d.vy * h) * dt * 0.72);
+          } else {
+            d.trailLen *= Math.max(0, 1 - dt * 2.2);
+          }
+          if (d.x < -0.04 || d.x > 1.04 || d.y < -0.04 || d.y > 1.04 || d.age > 7.5) {
+            d.x = 0.08 + Math.random() * 0.84;
+            d.y = 0.08 + Math.random() * 0.82;
+            d.r = 1.4 + Math.random() * 2.8 * (0.55 + rainLevel * 0.6);
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = Math.random() < 0.6;
+          }
+          drawGlassBead(rainCtx, d.x * w, d.y * h, d.r, d.alpha * (0.48 + rainLevel * 0.52), d.trailLen, d.vx * w, d.vy * h);
+        }
+
+        // Glove visor-wipe sweeping bar effect
+        if (visorWipeAnim > 0) {
+          const gx = wipeX * w;
+          const wg = rainCtx.createLinearGradient(gx - 36, 0, gx + 28, 0);
+          wg.addColorStop(0, 'rgba(200,225,255,0)');
+          wg.addColorStop(0.5, 'rgba(20,26,38,0.68)');
+          wg.addColorStop(0.85, 'rgba(220,240,255,0.28)');
+          wg.addColorStop(1, 'rgba(220,240,255,0)');
+          rainCtx.fillStyle = wg;
+          rainCtx.fillRect(gx - 36, 0, 64, h);
+        }
+      }
+      return;
+    }
+
+    // ===== MODE C: CHASE / EXTERIOR CAMERAS (ATMOSPHERIC FALLING RAIN STREAKS) =====
+    if (rainLevel <= 0.02) return;
     const speedFactor = 1.0 + Math.min(1.6, Math.abs(phys.v) * 0.045);
     const windSlant = -0.16 - phys.steer * 0.22;
     rainCtx.lineWidth = 1.25;
     rainCtx.lineCap = 'round';
-    for (let i = 0; i < RAIN_DROPS.length; i++) {
-      const d = RAIN_DROPS[i];
+    const streakCount = Math.floor(RAIN_STREAKS.length * Math.min(1, 0.35 + rainLevel * 0.75));
+    for (let i = 0; i < streakCount; i++) {
+      const d = RAIN_STREAKS[i];
       d.y += d.spd * speedFactor * dt * 1.15;
       d.x += windSlant * d.spd * dt * 0.45;
       if (d.y > 1.05) { d.y = -0.06; d.x = Math.random(); }
@@ -8630,20 +9078,24 @@ function bootBeiyiGame() {
   let activeTab = 'seat';
   let resetConfirmArmed = false;
 
-  // First-person Seat & Cockpit Camera Customization (persisted in localStorage)
-  const DEFAULT_SEAT = { yCm: 7, zCm: 4, pitchDeg: -4.5, fov: 68 };
+  // First-person Seat, LHD/RHD & Side Mirror Customization (persisted in localStorage)
+  const DEFAULT_SEAT = { yCm: 7, zCm: 4, pitchDeg: -4.5, fov: 68, driveSide: 1, mirLX: 0, mirLY: 0, mirRX: 0, mirRY: 0 };
   const seatCfg = { ...DEFAULT_SEAT };
   try {
-    const savedSeat = JSON.parse(localStorage.getItem('beiyi_seat_v1') || 'null');
+    const savedSeat = JSON.parse(localStorage.getItem('beiyi_seat_v2') || 'null');
     if (savedSeat && typeof savedSeat === 'object') {
       if (Number.isFinite(savedSeat.yCm)) seatCfg.yCm = Math.max(-12, Math.min(22, savedSeat.yCm));
       if (Number.isFinite(savedSeat.zCm)) seatCfg.zCm = Math.max(-16, Math.min(18, savedSeat.zCm));
       if (Number.isFinite(savedSeat.pitchDeg)) seatCfg.pitchDeg = Math.max(-12, Math.min(6, savedSeat.pitchDeg));
       if (Number.isFinite(savedSeat.fov)) seatCfg.fov = Math.max(54, Math.min(84, savedSeat.fov));
+      if (savedSeat.driveSide === 1 || savedSeat.driveSide === -1) seatCfg.driveSide = savedSeat.driveSide;
+      for (const k of ['mirLX', 'mirLY', 'mirRX', 'mirRY']) {
+        if (Number.isFinite(savedSeat[k])) seatCfg[k] = Math.max(-15, Math.min(15, savedSeat[k]));
+      }
     }
   } catch {}
   function saveSeatCfg() {
-    try { localStorage.setItem('beiyi_seat_v1', JSON.stringify(seatCfg)); } catch {}
+    try { localStorage.setItem('beiyi_seat_v2', JSON.stringify(seatCfg)); } catch {}
   }
 
   // ===== STRICT NON-OVERLAPPING, NO-OVERTAKING NPC TRAFFIC + RANDOM TAIWAN CONVOYS =====
@@ -10086,7 +10538,8 @@ function bootBeiyiGame() {
       return;
     }
     routeSwitching = true;
-    if (elBtnRoute) elBtnRoute.textContent = '⏳';
+    const pingBtn = document.querySelector('#drawer-routes button[data-route="pinglin"]');
+    if (id === 'pinglin' && pingBtn) pingBtn.style.opacity = '0.65';
     try {
       let data = routeCache[id];
       if (!data && id === 'pinglin') {
@@ -10122,6 +10575,7 @@ function bootBeiyiGame() {
       console.error('switchRoute failed:', err);
     } finally {
       routeSwitching = false;
+      if (pingBtn) pingBtn.style.opacity = '';
       sceneDirty = true;
       syncUI();
     }
@@ -10167,6 +10621,7 @@ function bootBeiyiGame() {
     setBar('sp-brk', brkPct, `${sp.brakeDecel.toFixed(1)} m/s²`);
   }
 
+  const WIPER_LABELS = ['雨刷關', '雨刷間', '雨刷低', '雨刷高'];
   function syncSeatUI() {
     const fmtCm = (v) => `${v >= 0 ? '+' : ''}${v} cm`;
     const fmtDeg = (v) => `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}°`;
@@ -10185,6 +10640,38 @@ function bootBeiyiGame() {
       const out = document.getElementById(valId);
       if (inp && Number(inp.value) !== val) inp.value = String(val);
       if (out) out.textContent = fmt(val);
+    }
+    const mirPairs = [
+      ['mm-mirl-x', seatCfg.mirLX], ['mm-mirl-y', seatCfg.mirLY],
+      ['mm-mirr-x', seatCfg.mirRX], ['mm-mirr-y', seatCfg.mirRY],
+      ['p-mirl-x',  seatCfg.mirLX], ['p-mirl-y',  seatCfg.mirLY],
+      ['p-mirr-x',  seatCfg.mirRX], ['p-mirr-y',  seatCfg.mirRY],
+    ];
+    for (const [id, val] of mirPairs) {
+      const inp = document.getElementById(id);
+      if (inp && Number(inp.value) !== val) inp.value = String(val);
+    }
+    const fmtM = (x, y) => `${x >= 0 ? '+' : ''}${x} / ${y >= 0 ? '+' : ''}${y}`;
+    for (const id of ['mm-mirl-val', 'p-mirl-val']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = fmtM(seatCfg.mirLX, seatCfg.mirLY);
+    }
+    for (const id of ['mm-mirr-val', 'p-mirr-val']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = fmtM(seatCfg.mirRX, seatCfg.mirRY);
+    }
+    document.querySelectorAll('#mm-drive-side .opt-btn, #p-drive-side .opt-btn').forEach(b => {
+      b.classList.toggle('sel', +b.dataset.dside === seatCfg.driveSide);
+    });
+    const elWip = document.getElementById('btn-wiper');
+    if (elWip) {
+      if (phys.spec.isMoto) {
+        elWip.textContent = '擦面罩';
+        elWip.classList.toggle('active', visorWipeAnim > 0);
+      } else {
+        elWip.textContent = WIPER_LABELS[wiperMode] || '雨刷關';
+        elWip.classList.toggle('active', wiperMode > 0);
+      }
     }
   }
 
@@ -10326,10 +10813,28 @@ function bootBeiyiGame() {
   bindSeatSlider('mm-seat-z', 'zCm', true);
   bindSeatSlider('mm-seat-p', 'pitchDeg', true);
   bindSeatSlider('mm-seat-f', 'fov', true);
+  bindSeatSlider('mm-mirl-x', 'mirLX', true);
+  bindSeatSlider('mm-mirl-y', 'mirLY', true);
+  bindSeatSlider('mm-mirr-x', 'mirRX', true);
+  bindSeatSlider('mm-mirr-y', 'mirRY', true);
   bindSeatSlider('p-seat-y',  'yCm', false);
   bindSeatSlider('p-seat-z',  'zCm', false);
   bindSeatSlider('p-seat-p',  'pitchDeg', false);
   bindSeatSlider('p-seat-f',  'fov', false);
+  bindSeatSlider('p-mirl-x',  'mirLX', false);
+  bindSeatSlider('p-mirl-y',  'mirLY', false);
+  bindSeatSlider('p-mirr-x',  'mirRX', false);
+  bindSeatSlider('p-mirr-y',  'mirRY', false);
+  document.querySelectorAll('#mm-drive-side .opt-btn, #p-drive-side .opt-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      seatCfg.driveSide = +btn.dataset.dside < 0 ? -1 : 1;
+      saveSeatCfg();
+      if (gamePhase === 'menu' && menuSub === 'garage') garagePreview = 'cockpit';
+      sceneDirty = true;
+      syncUI();
+    });
+  });
   const resetSeat = (e) => {
     e.stopPropagation();
     Object.assign(seatCfg, DEFAULT_SEAT);
@@ -10339,6 +10844,36 @@ function bootBeiyiGame() {
   };
   document.getElementById('mm-seat-reset')?.addEventListener('click', resetSeat);
   document.getElementById('p-seat-reset')?.addEventListener('click', resetSeat);
+
+  // Horn & Wiper HUD Controls (100% Non-Destructive!)
+  const elBtnHorn  = document.getElementById('btn-horn');
+  const elBtnWiper = document.getElementById('btn-wiper');
+  const setHornBtn = (on) => {
+    hornHeldBtn = on;
+    elBtnHorn?.classList.toggle('active', on || hornHeldKey);
+    audio.setHorn(hornHeldKey || hornHeldBtn, phys.spec.audioType);
+  };
+  if (elBtnHorn) {
+    elBtnHorn.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); setHornBtn(true); });
+    elBtnHorn.addEventListener('pointerup',   (e) => { e.stopPropagation(); setHornBtn(false); });
+    elBtnHorn.addEventListener('pointerleave', () => setHornBtn(false));
+    elBtnHorn.addEventListener('pointercancel', () => setHornBtn(false));
+    elBtnHorn.addEventListener('touchstart',  (e) => { e.stopPropagation(); e.preventDefault(); setHornBtn(true); }, { passive: false });
+    elBtnHorn.addEventListener('touchend',    (e) => { e.stopPropagation(); setHornBtn(false); });
+    elBtnHorn.addEventListener('touchcancel', () => setHornBtn(false));
+  }
+  const toggleWiper = () => {
+    audio.start();
+    if (phys.spec.isMoto) {
+      visorWipeAnim = 1.0;
+      audio.playWiperSwish(0.8);
+    } else {
+      wiperMode = (wiperMode + 1) % 4;
+      wiperWait = 0;
+    }
+    syncUI();
+  };
+  elBtnWiper?.addEventListener('click', (e) => { e.stopPropagation(); toggleWiper(); });
 
   // Top bar, Photo Gallery & Non-Destructive Pause Menu interactions
   elBtnPhotos?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
@@ -10445,6 +10980,11 @@ function bootBeiyiGame() {
     if (gamePhase === 'playing' && !menuOpen && ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) {
       takeManual();
     }
+    if (k === 'KeyH' && gamePhase === 'playing' && !menuOpen) {
+      hornHeldKey = true;
+      elBtnHorn?.classList.add('active');
+      audio.setHorn(true, phys.spec.audioType);
+    }
     if (!e.repeat) {
       if (k === 'Escape') {
         if (lightboxOpen) closeLightbox();
@@ -10455,6 +10995,7 @@ function bootBeiyiGame() {
       }
       if (gamePhase === 'playing' && !menuOpen) {
         if (k === 'KeyC') { setCam(camMode + 1); }
+        if (k === 'KeyI') { toggleWiper(); }
         if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
         if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
       } else if (gamePhase === 'menu') {
@@ -10465,8 +11006,20 @@ function bootBeiyiGame() {
       }
     }
   });
-  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; clearAllTouchState(); });
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    if (e.code === 'KeyH') {
+      hornHeldKey = false;
+      elBtnHorn?.classList.toggle('active', hornHeldBtn);
+      audio.setHorn(hornHeldBtn, phys.spec.audioType);
+    }
+  });
+  window.addEventListener('blur', () => {
+    for (const k in keys) keys[k] = false;
+    hornHeldKey = false; hornHeldBtn = false;
+    audio.setHorn(false, phys.spec.audioType);
+    clearAllTouchState();
+  });
 
   // ===== STATELESS HARDWARE MULTI-TOUCH ENGINE (Raw e.touches Scanner + Strict Non-Touch PointerId Fallback) =====
   // On touchscreens, EVERY touchstart/touchmove/touchend/touchcancel rebuilds control state directly from
@@ -11056,7 +11609,8 @@ function bootBeiyiGame() {
     const tStr = ticketCount > 0 ? ` · 📸${ticketCount}` : '';
     const gradePct = phys.rf.grade * pDir * 100;
     const gradeStr = `${gradePct >= 0 ? '+' : ''}${gradePct.toFixed(1)}%`;
-    elSub.textContent = `${Math.round(phys.pos[1])}m · ${gradeStr} · ${String(mm).padStart(2, '0')}:${ss}${tStr}`;
+    const wxTag = dynRainLabel ? ` · 🌧${dynRainLabel}` : (dynFogLabel ? ` · 🌫${dynFogLabel}` : '');
+    elSub.textContent = `${Math.round(phys.pos[1])}m · ${gradeStr} · ${String(mm).padStart(2, '0')}:${ss}${tStr}${wxTag}`;
 
     const sp = phys.spec;
     elSpeed.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
@@ -11141,7 +11695,7 @@ function bootBeiyiGame() {
     prog.set('uSkyZenith', tm.skyZenith[0], tm.skyZenith[1], tm.skyZenith[2]);
     prog.set('uSkyHorizon', tm.skyHorizon[0], tm.skyHorizon[1], tm.skyHorizon[2]);
     prog.set('uFogCol', tm.fogCol[0], tm.fogCol[1], tm.fogCol[2]);
-    prog.set('uAtmo', tm.fogDensity, tm.night, tm.wet, tSec);
+    prog.set('uAtmo', dynFogDensity, tm.night, Math.max(tm.wet, dynRain * 0.95), tSec);
     prog.set('uCarPos', phys.pos[0], phys.pos[1], phys.pos[2]);
     prog.set('uCarFwd', phys.fwd[0], phys.fwd[1], phys.fwd[2]);
     prog.set('uCarRight', phys.right[0], phys.right[1], phys.right[2]);
@@ -11179,10 +11733,12 @@ function bootBeiyiGame() {
     getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
-    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg } }; },
+    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity }; },
     openMainMenu(sub = 'home') { openMainMenu(sub); },
     setGaragePreview(mode) { garagePreview = mode === 'cockpit' ? 'cockpit' : 'ext'; sceneDirty = true; syncUI(); },
     setSeat(patch) { Object.assign(seatCfg, patch); saveSeatCfg(); sceneDirty = true; syncUI(); },
+    setWiper(m) { wiperMode = ((m % 4) + 4) % 4; wiperWait = 0; syncUI(); },
+    setHorn(on) { audio.setHorn(!!on, phys.spec.audioType); },
     startDrive() { startDriveFromMenu(); },
   };
 
@@ -11220,7 +11776,7 @@ function bootBeiyiGame() {
       mEye[1] - phys.fwd[1] * 32 - 0.65,
       mEye[2] - phys.fwd[2] * 32,
     ];
-    perspective(mirProjM, (48 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
+    perspective(mirProjM, (54 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
     lookAt(mirViewM, mEye, mTgt, [0, 1, 0]);
     mul4(mirVpM, mirProjM, mirViewM);
     invert4(mirInvM, mirVpM);
@@ -11537,6 +12093,29 @@ function bootBeiyiGame() {
         // Seat height (+Y) shifts cabin DOWN relative to driver eye; Seat forward (+Z) shifts cabin BACK toward eye!
         const seatOffY = -(seatCfg.yCm * 0.01);
         const seatOffZ = -(seatCfg.zCm * 0.01);
+        const mirrorX = ck.isMoto ? 1.0 : (seatCfg.driveSide || 1);
+
+        // Project exact 3D windshield corners into rain-canvas screen coordinates for 100% dry-cabin rain & wiper clipping!
+        if (!ck.isMoto && ck.windshield && rainCanvas) {
+          const rw = rainCanvas.width, rh = rainCanvas.height;
+          const projPt = (p) => {
+            const lx = p[0] * mirrorX + gLat;
+            const ly = p[1] + vibY + seatOffY;
+            const lz = p[2] - gLong + seatOffZ;
+            const wx = eye[0] + rx * lx + ux * ly + fx * lz;
+            const wy = eye[1] + ry * lx + uy * ly + fy * lz;
+            const wz = eye[2] + rz * lx + uz * ly + fz * lz;
+            const cx0 = ckVpM[0]*wx + ckVpM[4]*wy + ckVpM[8]*wz + ckVpM[12];
+            const cy0 = ckVpM[1]*wx + ckVpM[5]*wy + ckVpM[9]*wz + ckVpM[13];
+            const cw0 = Math.max(0.05, ckVpM[3]*wx + ckVpM[7]*wy + ckVpM[11]*wz + ckVpM[15]);
+            return [(cx0 / cw0 * 0.5 + 0.5) * rw, (0.5 - cy0 / cw0 * 0.5) * rh];
+          };
+          const pTL = projPt(ck.windshield.tl), pTR = projPt(ck.windshield.tr);
+          const pBR = projPt(ck.windshield.br), pBL = projPt(ck.windshield.bl);
+          lastWindshieldPoly = mirrorX > 0 ? [pTL, pTR, pBR, pBL] : [pTR, pTL, pBL, pBR];
+        } else {
+          lastWindshieldPoly = null;
+        }
 
         P.cockpit.use()
           .set('uViewProj', ckVpM)
@@ -11548,6 +12127,8 @@ function bootBeiyiGame() {
           .set('uClusterTex', 6)
           .set('uMirrorTex', 7)
           .set('uCabinOpen', ck.isMoto ? 1.0 : 0.0)
+          .set('uMirrorX', mirrorX)
+          .set('uMirAdj', seatCfg.mirLX, seatCfg.mirLY, seatCfg.mirRX, seatCfg.mirRY)
           .set('uPivot', 0, 0, 0)
           .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
           .set('uRot', 0, 0, 0, 0);
@@ -11562,7 +12143,7 @@ function bootBeiyiGame() {
         P.cockpit
           .set('uPivot', wp[0], wp[1], wp[2])
           .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
-          .set('uRot', ck.isMoto ? 0 : -phys.steer * 2.15, 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
+          .set('uRot', ck.isMoto ? 0 : (-phys.steer * 2.15 * mirrorX), 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
         gl.bindVertexArray(ck.wheel.vao);
         gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
 
@@ -11637,9 +12218,11 @@ function bootBeiyiGame() {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
     const tm = TIME_MODES[timeIdx];
-    const rainLevel = tm.rain || 0;
+    stepDynamicWeather(rawDt, tm);
+    const effRain = dynRain;
     const inMenuShowroom = (gamePhase === 'menu' || gamePhase === 'loading');
     const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen);
+    stepWipers(isPaused ? 0 : rawDt, effRain, phys.spec.isMoto);
 
     if (inMenuShowroom) {
       tSec += rawDt;
@@ -11657,7 +12240,7 @@ function bootBeiyiGame() {
       accum += rawDt;
       const input = readInput();
       while (accum >= DT) {
-        phys.step(input, DT, rainLevel);
+        phys.step(input, DT, effRain);
         accum -= DT;
       }
       if (phys.gear !== lastShiftGear) {
@@ -11668,11 +12251,10 @@ function bootBeiyiGame() {
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
-      audio.update(phys, rainLevel);
+      audio.update(phys, effRain);
       updateHUD(rawDt);
       ensureTargets();
     }
-    drawRain(isPaused ? 0.001 : rawDt, rainLevel);
 
     const aspect = curW / curH;
     const portrait = aspect < 0.95;
@@ -11732,11 +12314,11 @@ function bootBeiyiGame() {
         camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
       }
     } else if (useCockpitCam) {
-      // True 3D First-Person Helmet-Cam POV with FULL Seat Height / Fore-Aft / Pitch / FOV Customization!
+      // True Driver-Aligned First-Person POV (LHD = -0.36m left seat, RHD = +0.36m right seat, steering wheel dead-center!)
       const seatY = seatCfg.yCm * 0.01;
       const seatZ = seatCfg.zCm * 0.01;
       const fwdOff = (sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28)) + seatZ;
-      const sideOff = sp.isMoto ? 0.0 : -0.28;
+      const sideOff = sp.isMoto ? 0.0 : (-0.36 * (seatCfg.driveSide || 1));
       const eyeH = (sp.eyeY || 1.32) + seatY;
       camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
       camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
@@ -11893,6 +12475,8 @@ function bootBeiyiGame() {
     }
     const drawPlayer = (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
+    // Draw windshield-clipped rain + wipers / helmet-visor rain AFTER cockpit projection is updated!
+    drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
     // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up
     if (gamePhase === 'loading') {

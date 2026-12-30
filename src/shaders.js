@@ -1317,8 +1317,9 @@ uniform vec3 uFwd;      // cabin forward basis (world)
 uniform vec3 uRight;    // cabin right basis (world)
 uniform vec3 uUp;       // cabin up basis (world)
 uniform vec3 uPivot;    // local pivot for rotating wheel / moving shifter
-uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob)
+uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob / seat position)
 uniform vec4 uRot;      // x: roll around Z (steering wheel!), y: pitch around X, z: yaw around Y, w: unused
+uniform float uMirrorX; // +1.0 = LHD (左駕), -1.0 = RHD (右駕)
 out vec3 vWorld;
 out vec3 vLocal;
 out vec3 vNrm;
@@ -1337,8 +1338,11 @@ vec3 rotLocal(vec3 p, vec3 r) {
 }
 
 void main(){
-  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot + uOffset;
+  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot;
   vec3 ln = normalize(rotLocal(aNrm, uRot.xyz));
+  lp.x *= uMirrorX;
+  ln.x *= uMirrorX;
+  lp += uOffset;
   vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
   vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
   vWorld = wp;
@@ -1358,6 +1362,8 @@ uniform vec3 uFwd;
 uniform vec3 uRight;
 uniform vec3 uUp;
 uniform float uCabinOpen; // 0 = enclosed car/truck cabin (roof shadow), 1 = open motorcycle/scooter
+uniform float uMirrorX;   // +1.0 = LHD, -1.0 = RHD
+uniform vec4 uMirAdj;     // xy = physical Left mirror (pan, tilt), zw = physical Right mirror (pan, tilt)
 in vec3 vWorld;
 in vec3 vLocal;
 in vec3 vNrm;
@@ -1371,22 +1377,26 @@ void main(){
   float matId = vMeta.z;
   float ao = vCol.a;
 
-  // 1) Live Digital Instrument Cluster (recessed inside gauge hood behind steering wheel!)
+  // 1) Live Digital Instrument Cluster (always upright left-to-right in both LHD & RHD!)
   if (matId > 4.5 && matId < 5.5) {
-    vec4 ct = texture(uClusterTex, vMeta.xy);
+    vec2 cuv = (uMirrorX < 0.0) ? vec2(1.0 - vMeta.x, vMeta.y) : vMeta.xy;
+    vec4 ct = texture(uClusterTex, cuv);
     vec3 screenCol = pow(max(ct.rgb, vec3(0.005)), vec3(1.65)) * mix(1.35, 1.05, uAtmo.y);
-    // Subtle anti-glare glass sheen across the gauge cluster
     float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
     screenCol += (uSkyHorizon * 0.14 + vec3(0.04)) * fres * (1.0 - uAtmo.y * 0.7);
     o = vec4(screenCol, 1.0);
     return;
   }
 
-  // 2) Live Rearview / Side Mirror Glass (real-time backward road & traffic reflection!)
+  // 2) Live Rearview & Adjustable Left/Right Side Mirror Glass (6=center, 7=driver-side, 8=passenger-side)
   if (matId > 5.5) {
-    vec2 muv = vec2(1.0 - vMeta.x, 1.0 - vMeta.y); // horizontally flipped like a real mirror + FBO upright Y!
+    float mx = (uMirrorX < 0.0) ? vMeta.x : (1.0 - vMeta.x);
+    vec2 muv = vec2(mx, 1.0 - vMeta.y);
+    bool isPhysLeft  = (uMirrorX > 0.0) ? (matId > 6.5 && matId < 7.5) : (matId > 7.5);
+    bool isPhysRight = (uMirrorX > 0.0) ? (matId > 7.5) : (matId > 6.5 && matId < 7.5);
+    if (isPhysLeft)  muv += vec2(-uMirAdj.x * 0.015, uMirAdj.y * 0.014);
+    if (isPhysRight) muv += vec2(-uMirAdj.z * 0.015, uMirAdj.w * 0.014);
     vec3 mt = texture(uMirrorTex, clamp(muv, vec2(0.01), vec2(0.99))).rgb;
-    // Slight automotive blue-tint anti-dazzle mirror coating + subtle bevel darkening
     float edge = smoothstep(0.0, 0.07, vMeta.x) * smoothstep(1.0, 0.93, vMeta.x) *
                  smoothstep(0.0, 0.10, vMeta.y) * smoothstep(1.0, 0.90, vMeta.y);
     vec3 col = mt * vec3(0.92, 0.96, 1.0) * (0.72 + 0.28 * edge);

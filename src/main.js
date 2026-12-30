@@ -176,7 +176,7 @@ export function bootBeiyiGame() {
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
   const tShadow = makeShadowTarget(gl, 1024);
-  const tMirror = makeTarget(gl, 384, 128, useHDR, true);
+  const tMirror = makeTarget(gl, 512, 160, useHDR, true);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
   const routeCache = { shipei: BEIYI_DATA };
@@ -230,31 +230,369 @@ export function bootBeiyiGame() {
   let forceLandscape = false;
   let isForcedRot = false;
 
-  const RAIN_DROPS = [];
-  for (let i = 0; i < 96; i++) {
-    RAIN_DROPS.push({
-      x: Math.random(),
-      y: Math.random(),
-      len: 14 + Math.random() * 24,
-      spd: 1.05 + Math.random() * 0.85,
-      a: 0.22 + Math.random() * 0.34,
+  // ===== REALISTIC WINDSHIELD / HELMET-VISOR RAIN, WIPERS & DYNAMIC WEATHER ENGINE (v27.0) =====
+  let wiperMode = 2; // 0=OFF, 1=INT, 2=LO, 3=HI (auto-starts on LO in rain; user can toggle anytime!)
+  let wiperPhase = 0; // 0..1 sweep position (0=parked, 1=full sweep)
+  let wiperDir = 1;
+  let wiperWait = 0;
+  let visorWipeAnim = 0; // 0..1 motorcycle glove visor wipe animation
+  let hornHeldKey = false;
+  let hornHeldBtn = false;
+  let wxTime = Math.random() * 100;
+  let dynRain = 0.65;      // 0.22 (毛毛雨) .. 1.0 (豪雨)
+  let dynFogDensity = 0.00011;
+  let dynFogLabel = '';
+  let dynRainLabel = '';
+  let lastWindshieldPoly = null; // projected 2D screen-space [tl, tr, br, bl] for exact glass clipping!
+
+  const RAIN_STREAKS = [];
+  for (let i = 0; i < 90; i++) {
+    RAIN_STREAKS.push({ x: Math.random(), y: Math.random(), len: 14 + Math.random() * 24, spd: 1.05 + Math.random() * 0.85, a: 0.20 + Math.random() * 0.30 });
+  }
+  const GLASS_DROPS = [];
+  for (let i = 0; i < 190; i++) {
+    GLASS_DROPS.push({
+      x: Math.random(), y: Math.random(),
+      r: 1.6 + Math.random() * 3.8,
+      vy: 0, vx: 0,
+      stuck: Math.random() < 0.65,
+      age: Math.random() * 6,
+      alpha: 0.45 + Math.random() * 0.45,
+      trailLen: 0,
     });
   }
-  function drawRain(dt, rainLevel) {
+
+  function stepDynamicWeather(dt, tm) {
+    wxTime += dt;
+    // 1) Organic random rain intensity waves (light drizzle <-> steady rain <-> heavy mountain downpour!)
+    if ((tm.rain || 0) > 0.05) {
+      const wave = 0.52
+        + 0.28 * Math.sin(wxTime * 0.17 + 0.8)
+        + 0.16 * Math.sin(wxTime * 0.41 + 2.1)
+        + 0.10 * Math.cos(wxTime * 0.073);
+      dynRain = Math.max(0.20, Math.min(1.0, wave));
+      dynRainLabel = dynRain > 0.78 ? '豪雨' : (dynRain > 0.48 ? '中雨' : '毛毛雨');
+    } else {
+      dynRain = 0;
+      dynRainLabel = '';
+    }
+
+    // 2) Authentic Beiyi Mountain Fog Banks (heavy pulsing fog in Fog/Rain + drifting high-altitude mountain mist!)
+    const alt = phys.pos[1] || 0;
+    const ridgeFactor = Math.max(0, Math.min(1, (alt - 340) / 180));
+    const fogWave = 0.5 + 0.5 * Math.sin(wxTime * 0.11 + 1.3) * Math.cos(wxTime * 0.047 + 0.4);
+    let targetFog = tm.fogDensity;
+    if (timeIdx === 3) {
+      // 山嵐濃霧: dense pulsing white-out fog banks!
+      targetFog = 0.00052 + fogWave * 0.00088;
+    } else if (timeIdx === 5) {
+      // 北宜雨天: heavy rain brings low mountain cloud & mist
+      targetFog = 0.00032 + dynRain * 0.00042 + fogWave * 0.00024;
+    } else if (ridgeFactor > 0.15) {
+      // Random drifting Beiyi mountain mist near Shipei County Line & upper ridge!
+      const mistPatch = Math.max(0, Math.sin(wxTime * 0.095 + phys.s * 0.0008) - 0.35) / 0.65;
+      targetFog = tm.fogDensity + ridgeFactor * mistPatch * 0.00048;
+    }
+    dynFogDensity += (targetFog - dynFogDensity) * Math.min(1, dt * 1.4);
+    dynFogLabel = dynFogDensity > 0.00072 ? '濃霧' : (dynFogDensity > 0.00036 ? '山嵐薄霧' : '');
+  }
+
+  function stepWipers(dt, rainLevel, isMoto) {
+    if (visorWipeAnim > 0) {
+      visorWipeAnim = Math.max(0, visorWipeAnim - dt * 1.85);
+    }
+    if (isMoto) return;
+    if (wiperMode === 0) {
+      // Smoothly return blades to parked position
+      if (wiperPhase > 0.001) wiperPhase = Math.max(0, wiperPhase - dt * 2.2);
+      wiperDir = 1;
+      return;
+    }
+    if (wiperMode === 1 && wiperWait > 0) {
+      wiperWait -= dt;
+      return;
+    }
+    const spd = wiperMode === 3 ? 2.85 : (wiperMode === 2 ? 1.85 : 1.55);
+    const prevPhase = wiperPhase;
+    wiperPhase += wiperDir * dt * spd;
+    if (wiperPhase >= 1.0) {
+      wiperPhase = 1.0;
+      wiperDir = -1;
+      if (gamePhase === 'playing') audio.playWiperSwish(Math.min(1, rainLevel));
+    } else if (wiperPhase <= 0.0) {
+      wiperPhase = 0.0;
+      wiperDir = 1;
+      if (wiperMode === 1) wiperWait = 2.1; // intermittent pause
+      if (prevPhase > 0.05 && gamePhase === 'playing') audio.playWiperSwish(Math.min(1, rainLevel));
+    }
+  }
+
+  function drawGlassBead(ctx, x, y, r, alpha, trailLen, vx, vy) {
+    // 1) Wet glistening streak trail behind moving drop
+    if (trailLen > 2.5) {
+      const sp = Math.hypot(vx, vy) || 1;
+      const tx = x - (vx / sp) * trailLen;
+      const ty = y - (vy / sp) * trailLen;
+      const tg = ctx.createLinearGradient(x, y, tx, ty);
+      tg.addColorStop(0, `rgba(215,235,255,${(alpha * 0.42).toFixed(2)})`);
+      tg.addColorStop(1, 'rgba(215,235,255,0)');
+      ctx.strokeStyle = tg;
+      ctx.lineWidth = Math.max(1.0, r * 0.62);
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(x, y);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+    }
+    // 2) Optical refractive droplet body: dark lower meniscus + bright upper refraction + crisp specular glint!
+    ctx.beginPath();
+    ctx.ellipse(x, y, r * 0.88, r * (1.05 + Math.min(0.45, trailLen * 0.015)), 0, 0, Math.PI * 2);
+    const rg = ctx.createRadialGradient(x - r * 0.28, y - r * 0.30, r * 0.08, x, y, r * 1.15);
+    rg.addColorStop(0.0, `rgba(245,252,255,${(alpha * 0.85).toFixed(2)})`);
+    rg.addColorStop(0.45, `rgba(175,205,235,${(alpha * 0.30).toFixed(2)})`);
+    rg.addColorStop(0.82, `rgba(35,55,82,${(alpha * 0.42).toFixed(2)})`);
+    rg.addColorStop(1.0, `rgba(210,232,255,${(alpha * 0.25).toFixed(2)})`);
+    ctx.fillStyle = rg;
+    ctx.fill();
+    // Crisp top-left pinpoint highlight
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.92, alpha * 1.05).toFixed(2)})`;
+    ctx.beginPath();
+    ctx.arc(x - r * 0.26, y - r * 0.28, Math.max(0.65, r * 0.26), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  function drawRain(dt, rainLevel, isFirstPerson, isMoto) {
     if (!rainCanvas || !rainCtx) return;
-    if (rainLevel <= 0.02) {
+    const showHelmetFrame = isFirstPerson && isMoto && gamePhase === 'playing';
+    if (rainLevel <= 0.02 && !showHelmetFrame && wiperPhase <= 0.001) {
       if (rainCanvas.style.display !== 'none') rainCanvas.style.display = 'none';
       return;
     }
     if (rainCanvas.style.display !== 'block') rainCanvas.style.display = 'block';
     const w = rainCanvas.width, h = rainCanvas.height;
     rainCtx.clearRect(0, 0, w, h);
+    const speedKmh = Math.abs(phys.v) * 3.6;
+
+    // ===== MODE A: ENCLOSED CAR / SUV / TRUCK FIRST-PERSON (STRICTLY CLIPPED TO WINDSHIELD GLASS!) =====
+    if (isFirstPerson && !isMoto && lastWindshieldPoly) {
+      const [tl, tr, br, bl] = lastWindshieldPoly;
+      rainCtx.save();
+      rainCtx.beginPath();
+      rainCtx.moveTo(tl[0], tl[1]);
+      rainCtx.lineTo(tr[0], tr[1]);
+      rainCtx.lineTo(br[0], br[1]);
+      rainCtx.lineTo(bl[0], bl[1]);
+      rainCtx.closePath();
+      rainCtx.clip();
+
+      const minX = Math.min(tl[0], bl[0]), maxX = Math.max(tr[0], br[0]);
+      const minY = Math.min(tl[1], tr[1]), maxY = Math.max(bl[1], br[1]);
+      const gw = Math.max(60, maxX - minX), gh = Math.max(40, maxY - minY);
+
+      // Subtle wet windshield glass reflection & rain mist sheen
+      if (rainLevel > 0.02) {
+        const mistA = (0.04 + rainLevel * 0.08) * (wiperMode === 0 ? 1.45 : 0.85);
+        const mg = rainCtx.createLinearGradient(0, minY, 0, maxY);
+        mg.addColorStop(0, `rgba(185,212,240,${(mistA * 1.15).toFixed(3)})`);
+        mg.addColorStop(0.55, `rgba(155,185,220,${(mistA * 0.45).toFixed(3)})`);
+        mg.addColorStop(1, `rgba(195,220,248,${(mistA * 1.25).toFixed(3)})`);
+        rainCtx.fillStyle = mg;
+        rainCtx.fillRect(minX, minY, gw, gh);
+      }
+
+      // Compute twin wiper pivots along bottom cowl edge (mirrors with LHD/RHD!)
+      const dSide = seatCfg.driveSide || 1;
+      const p1t = dSide > 0 ? 0.24 : 0.76;
+      const p2t = dSide > 0 ? 0.68 : 0.32;
+      const piv1 = [bl[0] + (br[0] - bl[0]) * p1t, bl[1] + (br[1] - bl[1]) * p1t + 6];
+      const piv2 = [bl[0] + (br[0] - bl[0]) * p2t, bl[1] + (br[1] - bl[1]) * p2t + 6];
+      const bladeLen = Math.min(gw * 0.46, gh * 0.92);
+      const startAng = dSide > 0 ? (-Math.PI * 0.06) : (-Math.PI * 0.94);
+      const sweepSpan = dSide > 0 ? (-Math.PI * 0.72) : (Math.PI * 0.72);
+      const curAng = startAng + sweepSpan * wiperPhase;
+      const wipeActive = wiperMode > 0 || wiperPhase > 0.01;
+
+      // Update & draw refractive water beads strictly on the windshield glass
+      const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
+      for (let i = 0; i < activeCount; i++) {
+        const d = GLASS_DROPS[i];
+        d.age += dt;
+        const px = minX + d.x * gw;
+        const py = minY + d.y * gh;
+
+        // Physically clear droplets swept by either wiper blade!
+        if (wipeActive) {
+          let wiped = false;
+          for (const pv of [piv1, piv2]) {
+            const dx = px - pv[0], dy = py - pv[1];
+            const dist = Math.hypot(dx, dy);
+            if (dist < bladeLen * 1.03 && dist > bladeLen * 0.14) {
+              const ang = Math.atan2(dy, dx);
+              if (Math.abs(ang - curAng) < 0.16) { wiped = true; break; }
+            }
+          }
+          if (wiped) {
+            d.x = Math.random();
+            d.y = Math.random();
+            d.r = 1.4 + Math.random() * 2.8 * (0.6 + rainLevel * 0.6);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = true; d.age = 0;
+            continue;
+          }
+        }
+
+        // Droplet growth & slip physics: heavy drops slide down at low speed, blow UPWARD with airflow at highway speed!
+        if (rainLevel > 0.02) {
+          d.r = Math.min(5.2, d.r + dt * (0.18 + rainLevel * 0.42));
+          if (d.stuck && (d.r > 3.1 || speedKmh > 55 || Math.random() < dt * (0.15 + rainLevel * 0.35))) {
+            d.stuck = false;
+          }
+          if (!d.stuck) {
+            const aeroUp = Math.max(0, (speedKmh - 38) / 85);
+            const targetVy = (0.16 + d.r * 0.05) - aeroUp * 0.58;
+            const targetVx = (-phys.steer * 0.14) + (d.x - 0.5) * aeroUp * 0.22;
+            d.vy += (targetVy - d.vy) * Math.min(1, dt * 4.5);
+            d.vx += (targetVx - d.vx) * Math.min(1, dt * 4.5);
+            d.y += d.vy * dt;
+            d.x += d.vx * dt;
+            d.trailLen = Math.min(34, d.trailLen + Math.hypot(d.vx * gw, d.vy * gh) * dt * 0.65);
+          } else {
+            d.trailLen *= Math.max(0, 1 - dt * 2.0);
+          }
+          if (d.y > 1.04 || d.y < -0.04 || d.x < -0.04 || d.x > 1.04 || d.age > 9.5) {
+            d.x = Math.random(); d.y = Math.random();
+            d.r = 1.4 + Math.random() * 2.6 * (0.55 + rainLevel * 0.65);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = Math.random() < 0.72; d.age = 0;
+          }
+          drawGlassBead(rainCtx, px, py, d.r, d.alpha * (0.45 + rainLevel * 0.55), d.trailLen, d.vx * gw, d.vy * gh);
+        }
+      }
+
+      // Draw articulated twin windshield wiper arms & rubber blades!
+      if (wipeActive || rainLevel > 0.02) {
+        for (const pv of [piv1, piv2]) {
+          const tipX = pv[0] + Math.cos(curAng) * bladeLen;
+          const tipY = pv[1] + Math.sin(curAng) * bladeLen;
+          const midX = pv[0] + Math.cos(curAng) * (bladeLen * 0.36);
+          const midY = pv[1] + Math.sin(curAng) * (bladeLen * 0.36);
+          // Subtle wiped wet arc sheen behind moving blade
+          if (wipeActive && wiperPhase > 0.03 && wiperPhase < 0.97) {
+            rainCtx.strokeStyle = 'rgba(205,230,255,0.16)';
+            rainCtx.lineWidth = 4;
+            rainCtx.beginPath();
+            rainCtx.moveTo(midX, midY);
+            rainCtx.lineTo(tipX, tipY);
+            rainCtx.stroke();
+          }
+          // Matte black metal wiper arm
+          rainCtx.strokeStyle = 'rgba(18,22,28,0.92)';
+          rainCtx.lineWidth = 4.2;
+          rainCtx.lineCap = 'round';
+          rainCtx.beginPath();
+          rainCtx.moveTo(pv[0], pv[1]);
+          rainCtx.lineTo(midX, midY);
+          rainCtx.stroke();
+          // Flexible rubber wiper blade
+          rainCtx.strokeStyle = 'rgba(10,12,16,0.95)';
+          rainCtx.lineWidth = 3.0;
+          rainCtx.beginPath();
+          rainCtx.moveTo(midX, midY);
+          rainCtx.lineTo(tipX, tipY);
+          rainCtx.stroke();
+          // Thin metallic spine highlight
+          rainCtx.strokeStyle = 'rgba(160,175,195,0.38)';
+          rainCtx.lineWidth = 1.0;
+          rainCtx.beginPath();
+          rainCtx.moveTo(midX, midY);
+          rainCtx.lineTo(tipX, tipY);
+          rainCtx.stroke();
+        }
+      }
+
+      rainCtx.restore();
+      return;
+    }
+
+    // ===== MODE B: MOTORCYCLE / SCOOTER FIRST-PERSON (FULL-FACE HELMET VISOR + RADIAL WINDBLAST RAINDROPS!) =====
+    if (isFirstPerson && isMoto) {
+      // 1) Realistic curved Full-Face Helmet viewport vignette (top brow + bottom chin-bar + polycarbonate visor sheen)
+      const vig = rainCtx.createRadialGradient(w * 0.5, h * 0.50, Math.min(w, h) * 0.36, w * 0.5, h * 0.52, Math.max(w, h) * 0.64);
+      vig.addColorStop(0.0, 'rgba(0,0,0,0)');
+      vig.addColorStop(0.74, 'rgba(4,8,15,0.12)');
+      vig.addColorStop(0.92, 'rgba(3,6,12,0.52)');
+      vig.addColorStop(1.0, 'rgba(2,4,8,0.82)');
+      rainCtx.fillStyle = vig;
+      rainCtx.fillRect(0, 0, w, h);
+
+      // Subtle visor upper seal & polycarbonate curved reflection highlight
+      rainCtx.strokeStyle = 'rgba(210,232,255,0.10)';
+      rainCtx.lineWidth = 2;
+      rainCtx.beginPath();
+      rainCtx.ellipse(w * 0.5, h * 0.52, w * 0.49, h * 0.48, 0, Math.PI * 1.12, Math.PI * 1.88);
+      rainCtx.stroke();
+
+      if (rainLevel > 0.02) {
+        // Visor mist around outer helmet perimeter
+        const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
+        const windBlast = 0.08 + Math.min(1.5, speedKmh / 65);
+        const wipeX = visorWipeAnim > 0 ? (1.15 - visorWipeAnim * 1.3) : -2;
+
+        for (let i = 0; i < activeCount; i++) {
+          const d = GLASS_DROPS[i];
+          d.age += dt;
+          if (visorWipeAnim > 0 && Math.abs(d.x - wipeX) < 0.14) {
+            d.x = Math.random(); d.y = Math.random(); d.r = 1.2 + Math.random() * 2.2;
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = true;
+            continue;
+          }
+          // Radial airflow pushes raindrops outward from the curved center of the helmet visor!
+          const rx = d.x - 0.5, ry = d.y - 0.46;
+          const rDist = Math.hypot(rx, ry) || 0.01;
+          d.r = Math.min(5.0, d.r + dt * (0.16 + rainLevel * 0.36));
+          if (d.stuck && (d.r > 2.8 || speedKmh > 42 || Math.random() < dt * (0.2 + rainLevel * 0.4))) d.stuck = false;
+          if (!d.stuck) {
+            const tvx = (rx / rDist) * windBlast * (0.22 + rDist * 0.55) - phys.steer * 0.18;
+            const tvy = (ry / rDist) * windBlast * (0.16 + rDist * 0.38) + (speedKmh < 30 ? 0.16 : 0.02);
+            d.vx += (tvx - d.vx) * Math.min(1, dt * 4.0);
+            d.vy += (tvy - d.vy) * Math.min(1, dt * 4.0);
+            d.x += d.vx * dt;
+            d.y += d.vy * dt;
+            d.trailLen = Math.min(42, d.trailLen + Math.hypot(d.vx * w, d.vy * h) * dt * 0.72);
+          } else {
+            d.trailLen *= Math.max(0, 1 - dt * 2.2);
+          }
+          if (d.x < -0.04 || d.x > 1.04 || d.y < -0.04 || d.y > 1.04 || d.age > 7.5) {
+            d.x = 0.08 + Math.random() * 0.84;
+            d.y = 0.08 + Math.random() * 0.82;
+            d.r = 1.4 + Math.random() * 2.8 * (0.55 + rainLevel * 0.6);
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = Math.random() < 0.6;
+          }
+          drawGlassBead(rainCtx, d.x * w, d.y * h, d.r, d.alpha * (0.48 + rainLevel * 0.52), d.trailLen, d.vx * w, d.vy * h);
+        }
+
+        // Glove visor-wipe sweeping bar effect
+        if (visorWipeAnim > 0) {
+          const gx = wipeX * w;
+          const wg = rainCtx.createLinearGradient(gx - 36, 0, gx + 28, 0);
+          wg.addColorStop(0, 'rgba(200,225,255,0)');
+          wg.addColorStop(0.5, 'rgba(20,26,38,0.68)');
+          wg.addColorStop(0.85, 'rgba(220,240,255,0.28)');
+          wg.addColorStop(1, 'rgba(220,240,255,0)');
+          rainCtx.fillStyle = wg;
+          rainCtx.fillRect(gx - 36, 0, 64, h);
+        }
+      }
+      return;
+    }
+
+    // ===== MODE C: CHASE / EXTERIOR CAMERAS (ATMOSPHERIC FALLING RAIN STREAKS) =====
+    if (rainLevel <= 0.02) return;
     const speedFactor = 1.0 + Math.min(1.6, Math.abs(phys.v) * 0.045);
     const windSlant = -0.16 - phys.steer * 0.22;
     rainCtx.lineWidth = 1.25;
     rainCtx.lineCap = 'round';
-    for (let i = 0; i < RAIN_DROPS.length; i++) {
-      const d = RAIN_DROPS[i];
+    const streakCount = Math.floor(RAIN_STREAKS.length * Math.min(1, 0.35 + rainLevel * 0.75));
+    for (let i = 0; i < streakCount; i++) {
+      const d = RAIN_STREAKS[i];
       d.y += d.spd * speedFactor * dt * 1.15;
       d.x += windSlant * d.spd * dt * 0.45;
       if (d.y > 1.05) { d.y = -0.06; d.x = Math.random(); }
@@ -334,20 +672,24 @@ export function bootBeiyiGame() {
   let activeTab = 'seat';
   let resetConfirmArmed = false;
 
-  // First-person Seat & Cockpit Camera Customization (persisted in localStorage)
-  const DEFAULT_SEAT = { yCm: 7, zCm: 4, pitchDeg: -4.5, fov: 68 };
+  // First-person Seat, LHD/RHD & Side Mirror Customization (persisted in localStorage)
+  const DEFAULT_SEAT = { yCm: 7, zCm: 4, pitchDeg: -4.5, fov: 68, driveSide: 1, mirLX: 0, mirLY: 0, mirRX: 0, mirRY: 0 };
   const seatCfg = { ...DEFAULT_SEAT };
   try {
-    const savedSeat = JSON.parse(localStorage.getItem('beiyi_seat_v1') || 'null');
+    const savedSeat = JSON.parse(localStorage.getItem('beiyi_seat_v2') || 'null');
     if (savedSeat && typeof savedSeat === 'object') {
       if (Number.isFinite(savedSeat.yCm)) seatCfg.yCm = Math.max(-12, Math.min(22, savedSeat.yCm));
       if (Number.isFinite(savedSeat.zCm)) seatCfg.zCm = Math.max(-16, Math.min(18, savedSeat.zCm));
       if (Number.isFinite(savedSeat.pitchDeg)) seatCfg.pitchDeg = Math.max(-12, Math.min(6, savedSeat.pitchDeg));
       if (Number.isFinite(savedSeat.fov)) seatCfg.fov = Math.max(54, Math.min(84, savedSeat.fov));
+      if (savedSeat.driveSide === 1 || savedSeat.driveSide === -1) seatCfg.driveSide = savedSeat.driveSide;
+      for (const k of ['mirLX', 'mirLY', 'mirRX', 'mirRY']) {
+        if (Number.isFinite(savedSeat[k])) seatCfg[k] = Math.max(-15, Math.min(15, savedSeat[k]));
+      }
     }
   } catch {}
   function saveSeatCfg() {
-    try { localStorage.setItem('beiyi_seat_v1', JSON.stringify(seatCfg)); } catch {}
+    try { localStorage.setItem('beiyi_seat_v2', JSON.stringify(seatCfg)); } catch {}
   }
 
   // ===== STRICT NON-OVERLAPPING, NO-OVERTAKING NPC TRAFFIC + RANDOM TAIWAN CONVOYS =====
@@ -1790,7 +2132,8 @@ export function bootBeiyiGame() {
       return;
     }
     routeSwitching = true;
-    if (elBtnRoute) elBtnRoute.textContent = '⏳';
+    const pingBtn = document.querySelector('#drawer-routes button[data-route="pinglin"]');
+    if (id === 'pinglin' && pingBtn) pingBtn.style.opacity = '0.65';
     try {
       let data = routeCache[id];
       if (!data && id === 'pinglin') {
@@ -1826,6 +2169,7 @@ export function bootBeiyiGame() {
       console.error('switchRoute failed:', err);
     } finally {
       routeSwitching = false;
+      if (pingBtn) pingBtn.style.opacity = '';
       sceneDirty = true;
       syncUI();
     }
@@ -1871,6 +2215,7 @@ export function bootBeiyiGame() {
     setBar('sp-brk', brkPct, `${sp.brakeDecel.toFixed(1)} m/s²`);
   }
 
+  const WIPER_LABELS = ['雨刷關', '雨刷間', '雨刷低', '雨刷高'];
   function syncSeatUI() {
     const fmtCm = (v) => `${v >= 0 ? '+' : ''}${v} cm`;
     const fmtDeg = (v) => `${v >= 0 ? '+' : ''}${Number(v).toFixed(1)}°`;
@@ -1889,6 +2234,38 @@ export function bootBeiyiGame() {
       const out = document.getElementById(valId);
       if (inp && Number(inp.value) !== val) inp.value = String(val);
       if (out) out.textContent = fmt(val);
+    }
+    const mirPairs = [
+      ['mm-mirl-x', seatCfg.mirLX], ['mm-mirl-y', seatCfg.mirLY],
+      ['mm-mirr-x', seatCfg.mirRX], ['mm-mirr-y', seatCfg.mirRY],
+      ['p-mirl-x',  seatCfg.mirLX], ['p-mirl-y',  seatCfg.mirLY],
+      ['p-mirr-x',  seatCfg.mirRX], ['p-mirr-y',  seatCfg.mirRY],
+    ];
+    for (const [id, val] of mirPairs) {
+      const inp = document.getElementById(id);
+      if (inp && Number(inp.value) !== val) inp.value = String(val);
+    }
+    const fmtM = (x, y) => `${x >= 0 ? '+' : ''}${x} / ${y >= 0 ? '+' : ''}${y}`;
+    for (const id of ['mm-mirl-val', 'p-mirl-val']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = fmtM(seatCfg.mirLX, seatCfg.mirLY);
+    }
+    for (const id of ['mm-mirr-val', 'p-mirr-val']) {
+      const el = document.getElementById(id);
+      if (el) el.textContent = fmtM(seatCfg.mirRX, seatCfg.mirRY);
+    }
+    document.querySelectorAll('#mm-drive-side .opt-btn, #p-drive-side .opt-btn').forEach(b => {
+      b.classList.toggle('sel', +b.dataset.dside === seatCfg.driveSide);
+    });
+    const elWip = document.getElementById('btn-wiper');
+    if (elWip) {
+      if (phys.spec.isMoto) {
+        elWip.textContent = '擦面罩';
+        elWip.classList.toggle('active', visorWipeAnim > 0);
+      } else {
+        elWip.textContent = WIPER_LABELS[wiperMode] || '雨刷關';
+        elWip.classList.toggle('active', wiperMode > 0);
+      }
     }
   }
 
@@ -2030,10 +2407,28 @@ export function bootBeiyiGame() {
   bindSeatSlider('mm-seat-z', 'zCm', true);
   bindSeatSlider('mm-seat-p', 'pitchDeg', true);
   bindSeatSlider('mm-seat-f', 'fov', true);
+  bindSeatSlider('mm-mirl-x', 'mirLX', true);
+  bindSeatSlider('mm-mirl-y', 'mirLY', true);
+  bindSeatSlider('mm-mirr-x', 'mirRX', true);
+  bindSeatSlider('mm-mirr-y', 'mirRY', true);
   bindSeatSlider('p-seat-y',  'yCm', false);
   bindSeatSlider('p-seat-z',  'zCm', false);
   bindSeatSlider('p-seat-p',  'pitchDeg', false);
   bindSeatSlider('p-seat-f',  'fov', false);
+  bindSeatSlider('p-mirl-x',  'mirLX', false);
+  bindSeatSlider('p-mirl-y',  'mirLY', false);
+  bindSeatSlider('p-mirr-x',  'mirRX', false);
+  bindSeatSlider('p-mirr-y',  'mirRY', false);
+  document.querySelectorAll('#mm-drive-side .opt-btn, #p-drive-side .opt-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      seatCfg.driveSide = +btn.dataset.dside < 0 ? -1 : 1;
+      saveSeatCfg();
+      if (gamePhase === 'menu' && menuSub === 'garage') garagePreview = 'cockpit';
+      sceneDirty = true;
+      syncUI();
+    });
+  });
   const resetSeat = (e) => {
     e.stopPropagation();
     Object.assign(seatCfg, DEFAULT_SEAT);
@@ -2043,6 +2438,36 @@ export function bootBeiyiGame() {
   };
   document.getElementById('mm-seat-reset')?.addEventListener('click', resetSeat);
   document.getElementById('p-seat-reset')?.addEventListener('click', resetSeat);
+
+  // Horn & Wiper HUD Controls (100% Non-Destructive!)
+  const elBtnHorn  = document.getElementById('btn-horn');
+  const elBtnWiper = document.getElementById('btn-wiper');
+  const setHornBtn = (on) => {
+    hornHeldBtn = on;
+    elBtnHorn?.classList.toggle('active', on || hornHeldKey);
+    audio.setHorn(hornHeldKey || hornHeldBtn, phys.spec.audioType);
+  };
+  if (elBtnHorn) {
+    elBtnHorn.addEventListener('pointerdown', (e) => { e.stopPropagation(); e.preventDefault(); setHornBtn(true); });
+    elBtnHorn.addEventListener('pointerup',   (e) => { e.stopPropagation(); setHornBtn(false); });
+    elBtnHorn.addEventListener('pointerleave', () => setHornBtn(false));
+    elBtnHorn.addEventListener('pointercancel', () => setHornBtn(false));
+    elBtnHorn.addEventListener('touchstart',  (e) => { e.stopPropagation(); e.preventDefault(); setHornBtn(true); }, { passive: false });
+    elBtnHorn.addEventListener('touchend',    (e) => { e.stopPropagation(); setHornBtn(false); });
+    elBtnHorn.addEventListener('touchcancel', () => setHornBtn(false));
+  }
+  const toggleWiper = () => {
+    audio.start();
+    if (phys.spec.isMoto) {
+      visorWipeAnim = 1.0;
+      audio.playWiperSwish(0.8);
+    } else {
+      wiperMode = (wiperMode + 1) % 4;
+      wiperWait = 0;
+    }
+    syncUI();
+  };
+  elBtnWiper?.addEventListener('click', (e) => { e.stopPropagation(); toggleWiper(); });
 
   // Top bar, Photo Gallery & Non-Destructive Pause Menu interactions
   elBtnPhotos?.addEventListener('click', (e) => { e.stopPropagation(); openPhotoModal(); });
@@ -2149,6 +2574,11 @@ export function bootBeiyiGame() {
     if (gamePhase === 'playing' && !menuOpen && ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(k)) {
       takeManual();
     }
+    if (k === 'KeyH' && gamePhase === 'playing' && !menuOpen) {
+      hornHeldKey = true;
+      elBtnHorn?.classList.add('active');
+      audio.setHorn(true, phys.spec.audioType);
+    }
     if (!e.repeat) {
       if (k === 'Escape') {
         if (lightboxOpen) closeLightbox();
@@ -2159,6 +2589,7 @@ export function bootBeiyiGame() {
       }
       if (gamePhase === 'playing' && !menuOpen) {
         if (k === 'KeyC') { setCam(camMode + 1); }
+        if (k === 'KeyI') { toggleWiper(); }
         if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
         if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
       } else if (gamePhase === 'menu') {
@@ -2169,8 +2600,20 @@ export function bootBeiyiGame() {
       }
     }
   });
-  window.addEventListener('keyup', (e) => { keys[e.code] = false; });
-  window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; clearAllTouchState(); });
+  window.addEventListener('keyup', (e) => {
+    keys[e.code] = false;
+    if (e.code === 'KeyH') {
+      hornHeldKey = false;
+      elBtnHorn?.classList.toggle('active', hornHeldBtn);
+      audio.setHorn(hornHeldBtn, phys.spec.audioType);
+    }
+  });
+  window.addEventListener('blur', () => {
+    for (const k in keys) keys[k] = false;
+    hornHeldKey = false; hornHeldBtn = false;
+    audio.setHorn(false, phys.spec.audioType);
+    clearAllTouchState();
+  });
 
   // ===== STATELESS HARDWARE MULTI-TOUCH ENGINE (Raw e.touches Scanner + Strict Non-Touch PointerId Fallback) =====
   // On touchscreens, EVERY touchstart/touchmove/touchend/touchcancel rebuilds control state directly from
@@ -2760,7 +3203,8 @@ export function bootBeiyiGame() {
     const tStr = ticketCount > 0 ? ` · 📸${ticketCount}` : '';
     const gradePct = phys.rf.grade * pDir * 100;
     const gradeStr = `${gradePct >= 0 ? '+' : ''}${gradePct.toFixed(1)}%`;
-    elSub.textContent = `${Math.round(phys.pos[1])}m · ${gradeStr} · ${String(mm).padStart(2, '0')}:${ss}${tStr}`;
+    const wxTag = dynRainLabel ? ` · 🌧${dynRainLabel}` : (dynFogLabel ? ` · 🌫${dynFogLabel}` : '');
+    elSub.textContent = `${Math.round(phys.pos[1])}m · ${gradeStr} · ${String(mm).padStart(2, '0')}:${ss}${tStr}${wxTag}`;
 
     const sp = phys.spec;
     elSpeed.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
@@ -2845,7 +3289,7 @@ export function bootBeiyiGame() {
     prog.set('uSkyZenith', tm.skyZenith[0], tm.skyZenith[1], tm.skyZenith[2]);
     prog.set('uSkyHorizon', tm.skyHorizon[0], tm.skyHorizon[1], tm.skyHorizon[2]);
     prog.set('uFogCol', tm.fogCol[0], tm.fogCol[1], tm.fogCol[2]);
-    prog.set('uAtmo', tm.fogDensity, tm.night, tm.wet, tSec);
+    prog.set('uAtmo', dynFogDensity, tm.night, Math.max(tm.wet, dynRain * 0.95), tSec);
     prog.set('uCarPos', phys.pos[0], phys.pos[1], phys.pos[2]);
     prog.set('uCarFwd', phys.fwd[0], phys.fwd[1], phys.fwd[2]);
     prog.set('uCarRight', phys.right[0], phys.right[1], phys.right[2]);
@@ -2883,10 +3327,12 @@ export function bootBeiyiGame() {
     getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
-    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg } }; },
+    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity }; },
     openMainMenu(sub = 'home') { openMainMenu(sub); },
     setGaragePreview(mode) { garagePreview = mode === 'cockpit' ? 'cockpit' : 'ext'; sceneDirty = true; syncUI(); },
     setSeat(patch) { Object.assign(seatCfg, patch); saveSeatCfg(); sceneDirty = true; syncUI(); },
+    setWiper(m) { wiperMode = ((m % 4) + 4) % 4; wiperWait = 0; syncUI(); },
+    setHorn(on) { audio.setHorn(!!on, phys.spec.audioType); },
     startDrive() { startDriveFromMenu(); },
   };
 
@@ -2924,7 +3370,7 @@ export function bootBeiyiGame() {
       mEye[1] - phys.fwd[1] * 32 - 0.65,
       mEye[2] - phys.fwd[2] * 32,
     ];
-    perspective(mirProjM, (48 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
+    perspective(mirProjM, (54 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
     lookAt(mirViewM, mEye, mTgt, [0, 1, 0]);
     mul4(mirVpM, mirProjM, mirViewM);
     invert4(mirInvM, mirVpM);
@@ -3241,6 +3687,29 @@ export function bootBeiyiGame() {
         // Seat height (+Y) shifts cabin DOWN relative to driver eye; Seat forward (+Z) shifts cabin BACK toward eye!
         const seatOffY = -(seatCfg.yCm * 0.01);
         const seatOffZ = -(seatCfg.zCm * 0.01);
+        const mirrorX = ck.isMoto ? 1.0 : (seatCfg.driveSide || 1);
+
+        // Project exact 3D windshield corners into rain-canvas screen coordinates for 100% dry-cabin rain & wiper clipping!
+        if (!ck.isMoto && ck.windshield && rainCanvas) {
+          const rw = rainCanvas.width, rh = rainCanvas.height;
+          const projPt = (p) => {
+            const lx = p[0] * mirrorX + gLat;
+            const ly = p[1] + vibY + seatOffY;
+            const lz = p[2] - gLong + seatOffZ;
+            const wx = eye[0] + rx * lx + ux * ly + fx * lz;
+            const wy = eye[1] + ry * lx + uy * ly + fy * lz;
+            const wz = eye[2] + rz * lx + uz * ly + fz * lz;
+            const cx0 = ckVpM[0]*wx + ckVpM[4]*wy + ckVpM[8]*wz + ckVpM[12];
+            const cy0 = ckVpM[1]*wx + ckVpM[5]*wy + ckVpM[9]*wz + ckVpM[13];
+            const cw0 = Math.max(0.05, ckVpM[3]*wx + ckVpM[7]*wy + ckVpM[11]*wz + ckVpM[15]);
+            return [(cx0 / cw0 * 0.5 + 0.5) * rw, (0.5 - cy0 / cw0 * 0.5) * rh];
+          };
+          const pTL = projPt(ck.windshield.tl), pTR = projPt(ck.windshield.tr);
+          const pBR = projPt(ck.windshield.br), pBL = projPt(ck.windshield.bl);
+          lastWindshieldPoly = mirrorX > 0 ? [pTL, pTR, pBR, pBL] : [pTR, pTL, pBL, pBR];
+        } else {
+          lastWindshieldPoly = null;
+        }
 
         P.cockpit.use()
           .set('uViewProj', ckVpM)
@@ -3252,6 +3721,8 @@ export function bootBeiyiGame() {
           .set('uClusterTex', 6)
           .set('uMirrorTex', 7)
           .set('uCabinOpen', ck.isMoto ? 1.0 : 0.0)
+          .set('uMirrorX', mirrorX)
+          .set('uMirAdj', seatCfg.mirLX, seatCfg.mirLY, seatCfg.mirRX, seatCfg.mirRY)
           .set('uPivot', 0, 0, 0)
           .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
           .set('uRot', 0, 0, 0, 0);
@@ -3266,7 +3737,7 @@ export function bootBeiyiGame() {
         P.cockpit
           .set('uPivot', wp[0], wp[1], wp[2])
           .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
-          .set('uRot', ck.isMoto ? 0 : -phys.steer * 2.15, 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
+          .set('uRot', ck.isMoto ? 0 : (-phys.steer * 2.15 * mirrorX), 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
         gl.bindVertexArray(ck.wheel.vao);
         gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
 
@@ -3341,9 +3812,11 @@ export function bootBeiyiGame() {
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
     const tm = TIME_MODES[timeIdx];
-    const rainLevel = tm.rain || 0;
+    stepDynamicWeather(rawDt, tm);
+    const effRain = dynRain;
     const inMenuShowroom = (gamePhase === 'menu' || gamePhase === 'loading');
     const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen);
+    stepWipers(isPaused ? 0 : rawDt, effRain, phys.spec.isMoto);
 
     if (inMenuShowroom) {
       tSec += rawDt;
@@ -3361,7 +3834,7 @@ export function bootBeiyiGame() {
       accum += rawDt;
       const input = readInput();
       while (accum >= DT) {
-        phys.step(input, DT, rainLevel);
+        phys.step(input, DT, effRain);
         accum -= DT;
       }
       if (phys.gear !== lastShiftGear) {
@@ -3372,11 +3845,10 @@ export function bootBeiyiGame() {
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
-      audio.update(phys, rainLevel);
+      audio.update(phys, effRain);
       updateHUD(rawDt);
       ensureTargets();
     }
-    drawRain(isPaused ? 0.001 : rawDt, rainLevel);
 
     const aspect = curW / curH;
     const portrait = aspect < 0.95;
@@ -3436,11 +3908,11 @@ export function bootBeiyiGame() {
         camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
       }
     } else if (useCockpitCam) {
-      // True 3D First-Person Helmet-Cam POV with FULL Seat Height / Fore-Aft / Pitch / FOV Customization!
+      // True Driver-Aligned First-Person POV (LHD = -0.36m left seat, RHD = +0.36m right seat, steering wheel dead-center!)
       const seatY = seatCfg.yCm * 0.01;
       const seatZ = seatCfg.zCm * 0.01;
       const fwdOff = (sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28)) + seatZ;
-      const sideOff = sp.isMoto ? 0.0 : -0.28;
+      const sideOff = sp.isMoto ? 0.0 : (-0.36 * (seatCfg.driveSide || 1));
       const eyeH = (sp.eyeY || 1.32) + seatY;
       camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
       camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
@@ -3597,6 +4069,8 @@ export function bootBeiyiGame() {
     }
     const drawPlayer = (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
+    // Draw windshield-clipped rain + wipers / helmet-visor rain AFTER cockpit projection is updated!
+    drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
     // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up
     if (gamePhase === 'loading') {
