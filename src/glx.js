@@ -116,6 +116,47 @@ export function makeShadowTarget(gl, size = 1024) {
   return { fb, tex, size, ok };
 }
 
+// 6 cubemap face look directions (target offset, up vector) for live environment reflection probe
+export const ENV_CUBE_FACES = [
+  { t: [ 1, 0, 0], u: [0, -1, 0] }, // +X
+  { t: [-1, 0, 0], u: [0, -1, 0] }, // -X
+  { t: [ 0, 1, 0], u: [0,  0, 1] }, // +Y
+  { t: [ 0,-1, 0], u: [0,  0,-1] }, // -Y
+  { t: [ 0, 0, 1], u: [0, -1, 0] }, // +Z
+  { t: [ 0, 0,-1], u: [0, -1, 0] }, // -Z
+];
+
+export function makeEnvCube(gl, size = 128, hdr = true) {
+  const levels = Math.floor(Math.log2(size)) + 1;
+  const tex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, tex);
+  const internal = hdr ? gl.RGBA16F : gl.RGBA8;
+  gl.texStorage2D(gl.TEXTURE_CUBE_MAP, levels, internal, size, size);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_WRAP_R, gl.CLAMP_TO_EDGE);
+
+  const rb = gl.createRenderbuffer();
+  gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
+  gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, size, size);
+
+  const fbs = [];
+  let ok = true;
+  for (let i = 0; i < 6; i++) {
+    const fb = gl.createFramebuffer();
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_CUBE_MAP_POSITIVE_X + i, tex, 0);
+    gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.RENDERBUFFER, rb);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE) ok = false;
+    fbs.push(fb);
+  }
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+  gl.bindTexture(gl.TEXTURE_CUBE_MAP, null);
+  return { tex, fbs, rb, size, ok };
+}
+
 export function perspective(out, fovy, aspect, near, far) {
   const f = 1 / Math.tan(fovy * 0.5);
   const nf = 1 / (near - far);

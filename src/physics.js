@@ -412,6 +412,9 @@ export class JdmPhysics {
     if (this.driftActive && Math.random() < 0.72) {
       this._emitTireSmoke();
     }
+    if (rainLevel > 0.08 && Math.abs(this.v) > 5.5 && Math.random() < Math.min(0.95, rainLevel * (0.28 + Math.abs(this.v) * 0.028))) {
+      this._emitRainSpray(rainLevel);
+    }
     this._stepParticles(dt);
   }
 
@@ -479,7 +482,7 @@ export class JdmPhysics {
     const xs = sp.isMoto ? [0] : [-sp.halfW * 0.78, sp.halfW * 0.78];
     const rearZ = sp.halfL * 0.56;
     for (const sx of xs) {
-      if (this.particles.length >= 160) this.particles.shift();
+      if (this.particles.length >= 260) this.particles.shift();
       this.particles.push({
         x: this.pos[0] - this.fwd[0] * rearZ + this.right[0] * sx,
         y: this.pos[1] + 0.22,
@@ -496,10 +499,59 @@ export class JdmPhysics {
     }
   }
 
+  _emitRainSpray(rainLevel) {
+    const sp = this.spec;
+    const spd = Math.abs(this.v);
+    const spdK = Math.min(1.4, spd / 28);
+    const xs = sp.isMoto ? [0] : [-sp.halfW * 0.84, sp.halfW * 0.84];
+    const rearZ = sp.halfL * 0.68;
+    for (const sx of xs) {
+      if (this.particles.length >= 260) this.particles.shift();
+      const sgn = Math.sign(sx) || (Math.random() < 0.5 ? -1 : 1);
+      this.particles.push({
+        x: this.pos[0] - this.fwd[0] * rearZ + this.right[0] * sx + (Math.random() - 0.5) * 0.18,
+        y: this.pos[1] + 0.10 + Math.random() * 0.12,
+        z: this.pos[2] - this.fwd[2] * rearZ + this.right[2] * sx + (Math.random() - 0.5) * 0.18,
+        vx: -this.fwd[0] * (spd * 0.14 + 1.2) + this.right[0] * sgn * (0.55 + Math.random() * 0.95),
+        vy: 0.32 + spdK * 0.65 + Math.random() * 0.42,
+        vz: -this.fwd[2] * (spd * 0.14 + 1.2) + this.right[2] * sgn * (0.55 + Math.random() * 0.95),
+        size: 0.22 + spdK * 0.24 + Math.random() * 0.16,
+        grow: 0.95 + spdK * 0.55,
+        life: 0,
+        maxLife: 0.32 + Math.random() * 0.24,
+        r: 0.52, g: 0.58, b: 0.66, a: Math.min(0.14, (0.045 + rainLevel * 0.085) * (0.45 + spdK * 0.55)),
+      });
+    }
+  }
+
+  emitTrafficSpray(px, py, pz, fx, fy, fz, rx, ry, rz, halfW, halfL, speed, rainLevel) {
+    if (rainLevel <= 0.08 || speed < 5) return;
+    const spdK = Math.min(1.4, speed / 26);
+    const rearZ = halfL * 0.78;
+    const isHeavy = halfL > 3.0;
+    const xs = halfW < 0.55 ? [0] : [-halfW * 0.78, halfW * 0.78];
+    for (const sx of xs) {
+      if (this.particles.length >= 260) this.particles.shift();
+      this.particles.push({
+        x: px - fx * rearZ + rx * sx + (Math.random() - 0.5) * 0.30,
+        y: py + 0.14 + Math.random() * (isHeavy ? 0.40 : 0.20),
+        z: pz - fz * rearZ + rz * sx + (Math.random() - 0.5) * 0.30,
+        vx: -fx * (speed * 0.14 + 1.2) + rx * Math.sign(sx) * (0.5 + Math.random() * 1.0),
+        vy: 0.42 + spdK * (isHeavy ? 1.3 : 0.75) + Math.random() * 0.45,
+        vz: -fz * (speed * 0.14 + 1.2) + rz * Math.sign(sx) * (0.5 + Math.random() * 1.0),
+        size: (isHeavy ? 0.52 : 0.28) + spdK * 0.28,
+        grow: isHeavy ? 1.8 : 1.1,
+        life: 0,
+        maxLife: (isHeavy ? 0.62 : 0.38) + Math.random() * 0.26,
+        r: 0.52, g: 0.58, b: 0.66, a: Math.min(0.18, (0.06 + rainLevel * 0.10) * (isHeavy ? 1.15 : 0.85)),
+      });
+    }
+  }
+
   _emitSparks(side) {
     const hw = this.spec.halfW * 0.9;
     for (let i = 0; i < 4; i++) {
-      if (this.particles.length >= 160) this.particles.shift();
+      if (this.particles.length >= 260) this.particles.shift();
       this.particles.push({
         x: this.pos[0] + this.right[0] * side * hw + this.fwd[0] * (Math.random() * 2 - 1),
         y: this.pos[1] + 0.55,

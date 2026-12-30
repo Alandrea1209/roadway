@@ -809,47 +809,190 @@ export class BeiyiWorld {
     gantryM.box(-2.0, 5.45, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
     gantryM.box( 2.0, 5.45, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
 
-    // 9) Taiwan Real OSM Buildings (透天厝白牆 + 台灣藍綠鐵皮屋頂)
+    // 9) Taiwan Real OSM Buildings (4 Authentic Detailed Archetypes shaded by BUILDING_FS procedural Taiwan facade shader!)
+    // Alpha tag convention for BUILDING_FS: 0.0=tile facade, 0.15=corrugated tin, 0.30=concrete trim, 0.45=steel/tank/AC, 0.60=glass, 0.85=illuminated sign
+    const addWaterTank = (m, tx, ty, tz) => {
+      // Classic Taiwan rooftop cylindrical stainless-steel water tower (屋頂不鏽鋼水塔 + 腳架)
+      m.cyl(tx, ty + 0.04, tz, 0.055, 0.055, 0.14, 10, 0.82, 0.84, 0.87, 0.45);
+      m.dome(tx, ty + 0.18, tz, 0.055, 0.025, 0.055, 0.84, 0.86, 0.90, 0.45);
+      for (const [lx, lz] of [[-0.038,-0.038],[0.038,-0.038],[-0.038,0.038],[0.038,0.038]]) {
+        m.box(tx + lx, ty + 0.02, tz + lz, 0.008, 0.024, 0.008, 0.50, 0.52, 0.55, 0.45);
+      }
+    };
+    const addAcUnits = (m, zFace, signZ) => {
+      // Wall-mounted AC outdoor compressor boxes (冷氣室外機 + 支架)
+      for (const [ax, ay] of [[-0.36, 0.44], [0.36, 0.44], [-0.36, 0.76]]) {
+        m.box(ax, ay, zFace + signZ * 0.026, 0.048, 0.042, 0.026, 0.82, 0.82, 0.78, 0.45);
+        m.box(ax - 0.014, ay, zFace + signZ * 0.054, 0.024, 0.028, 0.004, 0.16, 0.18, 0.20, 0.45); // fan grille
+      }
+    };
+
+    // Archetype 0: 台灣透天厝 (Concrete/二丁掛 Tile Townhouse + Protruding Balconies + Rooftop 鐵皮加蓋 + 不鏽鋼水塔 + 冷氣室外機!)
     const bldHouseM = makeMesh();
-    bldHouseM.box(0, 0.5, 0, 0.5, 0.5, 0.5, 0.72, 0.70, 0.66, 0); // concrete walls
-    bldHouseM.box(0, 1.03, 0, 0.53, 0.06, 0.53, 0.18, 0.34, 0.26, 0); // Taiwan green tin roof!
-    bldHouseM.box(0, 0.55, 0.505, 0.34, 0.16, 0.01, 0.85, 0.75, 0.45, 0.45); // warm lit windows at night!
+    bldHouseM.box(0, 0.50, 0, 0.49, 0.50, 0.49, 0.74, 0.71, 0.65, 0.0);    // main facade volume (procedural tiles/windows/grilles/shutters!)
+    // Protruding concrete floor cornice & front/back balcony slabs + railings
+    for (const by of [0.36, 0.68]) {
+      bldHouseM.box(0, by, 0.52, 0.46, 0.022, 0.06, 0.62, 0.60, 0.58, 0.30);     // balcony slab
+      bldHouseM.box(0, by + 0.055, 0.57, 0.45, 0.042, 0.012, 0.56, 0.55, 0.53, 0.30); // front parapet
+      bldHouseM.box(-0.45, by + 0.055, 0.52, 0.012, 0.042, 0.055, 0.56, 0.55, 0.53, 0.30);
+      bldHouseM.box( 0.45, by + 0.055, 0.52, 0.012, 0.042, 0.055, 0.56, 0.55, 0.53, 0.30);
+    }
+    // Roof concrete parapet wall
+    bldHouseM.box(0, 1.03,  0.48, 0.50, 0.035, 0.02, 0.58, 0.57, 0.55, 0.30);
+    bldHouseM.box(0, 1.03, -0.48, 0.50, 0.035, 0.02, 0.58, 0.57, 0.55, 0.30);
+    bldHouseM.box(-0.48, 1.03, 0, 0.02, 0.035, 0.48, 0.58, 0.57, 0.55, 0.30);
+    bldHouseM.box( 0.48, 1.03, 0, 0.02, 0.035, 0.48, 0.58, 0.57, 0.55, 0.30);
+    // Iconic Taiwan Rooftop 鐵皮加蓋 (corrugated green tin roof shed covering 70% of roof!)
+    bldHouseM.box(0, 1.13, -0.05, 0.44, 0.10, 0.38, 0.48, 0.52, 0.50, 0.15);   // corrugated sheet walls
+    bldHouseM.box(0, 1.24, -0.05, 0.52, 0.028, 0.46, 0.16, 0.34, 0.25, 0.15);  // Taiwan green tin roof!
+    for (const px of [-0.45, 0.45]) {
+      bldHouseM.box(px, 1.12, 0.36, 0.016, 0.11, 0.016, 0.36, 0.38, 0.40, 0.45); // steel roof posts
+    }
+    addWaterTank(bldHouseM, 0.30, 1.00, 0.34);
+    addAcUnits(bldHouseM, 0.49, 1);
 
+    // Archetype 1: 台灣山區鐵皮屋 / 茶廠 / 農舍 (Corrugated Tin Siding + Pitched Gabled Tin Roof + Awning + Exhaust Vent!)
     const bldShedM = makeMesh();
-    bldShedM.box(0, 0.5, 0, 0.5, 0.5, 0.5, 0.42, 0.46, 0.48, 0); // corrugated metal walls
-    bldShedM.box(0, 1.04, 0, 0.54, 0.07, 0.54, 0.12, 0.28, 0.46, 0); // classic Taiwan blue tin roof!
+    bldShedM.box(0, 0.46, 0, 0.48, 0.46, 0.48, 0.56, 0.58, 0.60, 0.15);        // corrugated galvanized siding
+    bldShedM.box(0, 0.08, 0, 0.50, 0.08, 0.50, 0.42, 0.42, 0.40, 0.30);        // concrete foundation plinth
+    // Pitched two-slope corrugated blue-green tin roof (stepped gable profile, zero z-fighting!)
+    bldShedM.box(0, 0.96, 0, 0.55, 0.032, 0.54, 0.14, 0.30, 0.48, 0.15);       // lower eave roof plate
+    bldShedM.box(0, 1.03, 0, 0.40, 0.040, 0.53, 0.14, 0.30, 0.48, 0.15);       // mid pitch rise
+    bldShedM.box(0, 1.10, 0, 0.22, 0.038, 0.52, 0.14, 0.30, 0.48, 0.15);       // upper pitch rise
+    bldShedM.box(0, 1.14, 0, 0.06, 0.020, 0.53, 0.72, 0.74, 0.76, 0.45);       // galvanized ridge cap
+    // Front corrugated awning canopy & sliding metal door frame
+    bldShedM.box(0, 0.58, 0.56, 0.44, 0.020, 0.10, 0.16, 0.34, 0.50, 0.15);    // rain awning
+    bldShedM.box(-0.40, 0.28, 0.64, 0.015, 0.28, 0.015, 0.42, 0.44, 0.46, 0.45);
+    bldShedM.box( 0.40, 0.28, 0.64, 0.015, 0.28, 0.015, 0.42, 0.44, 0.46, 0.45);
+    bldShedM.box(0, 0.26, 0.49, 0.22, 0.24, 0.015, 0.26, 0.30, 0.34, 0.45);    // sliding corrugated door
+    // Roof turbine ventilator (通風球) & water tank
+    bldShedM.dome(-0.22, 1.15, 0.12, 0.045, 0.045, 0.045, 0.80, 0.82, 0.85, 0.45);
+    bldShedM.dome( 0.22, 1.15, -0.14, 0.045, 0.045, 0.045, 0.80, 0.82, 0.85, 0.45);
 
-    // 10) Taipower High-Voltage Steel Lattice Tower (台電高壓輸電鐵塔)
+    // Archetype 2: 坪林 / 頭城街屋騎樓透天 (Recessed 騎樓 Arcade + 突出發光直橫招牌 + 採光罩雨棚 + 鐵皮加蓋 + 水塔!)
+    const bldShopM = makeMesh();
+    // Recessed ground floor core behind arcade pillars
+    bldShopM.box(0, 0.18, -0.04, 0.48, 0.18, 0.40, 0.72, 0.68, 0.62, 0.0);
+    // Upper stories overhanging arcade (騎樓!)
+    bldShopM.box(0, 0.68, 0.0, 0.49, 0.32, 0.49, 0.76, 0.72, 0.65, 0.0);
+    // Front 騎樓 concrete arcade columns
+    for (const cx of [-0.45, 0.0, 0.45]) {
+      bldShopM.box(cx, 0.18, 0.45, 0.045, 0.18, 0.045, 0.64, 0.62, 0.58, 0.30);
+    }
+    // Horizontal illuminated Taiwan storefront signboard (橫式店面招牌) + awning!
+    bldShopM.box(0, 0.38, 0.52, 0.47, 0.068, 0.032, 0.14, 0.54, 0.28, 0.85);   // emerald green Taiwan tea-shop / grocer sign!
+    bldShopM.box(0, 0.30, 0.56, 0.48, 0.015, 0.08, 0.18, 0.42, 0.66, 0.15);    // sloped blue polycarbonate canopy
+    // Iconic Taiwan Vertical Protruding Illuminated Signboard (突出直式招牌 + 鐵架!)
+    bldShopM.box(0.55, 0.68, 0.46, 0.07, 0.22, 0.025, 0.92, 0.72, 0.12, 0.85); // yellow/red glowing vertical sign!
+    bldShopM.box(0.50, 0.82, 0.46, 0.03, 0.012, 0.012, 0.35, 0.36, 0.38, 0.45);
+    bldShopM.box(0.50, 0.54, 0.46, 0.03, 0.012, 0.012, 0.35, 0.36, 0.38, 0.45);
+    // Rooftop red-maroon Taiwan tin addition + twin water tanks + AC units
+    bldShopM.box(0, 1.09, -0.02, 0.44, 0.09, 0.40, 0.52, 0.52, 0.50, 0.15);
+    bldShopM.box(0, 1.19, -0.02, 0.51, 0.026, 0.46, 0.46, 0.16, 0.14, 0.15);   // maroon-red tin roof!
+    addWaterTank(bldShopM, -0.28, 1.00, 0.36);
+    addWaterTank(bldShopM,  0.28, 1.00, 0.36);
+    addAcUnits(bldShopM, 0.49, 1);
+
+    // Archetype 3: 現代山景農舍 / 民宿別墅 (Terraced Hilltop Residence + Ceramic Pitched Roof + Glass Balcony!)
+    const bldVillaM = makeMesh();
+    bldVillaM.box(0, 0.08, 0, 0.51, 0.08, 0.51, 0.38, 0.37, 0.35, 0.30);       // stone plinth
+    bldVillaM.box(0, 0.52, 0, 0.48, 0.42, 0.48, 0.82, 0.80, 0.76, 0.0);        // clean light stucco facade
+    // Wrap-around modern viewing balcony with dark glass balustrade
+    bldVillaM.box(0, 0.48, 0.54, 0.48, 0.024, 0.07, 0.52, 0.50, 0.48, 0.30);
+    bldVillaM.box(0, 0.56, 0.60, 0.46, 0.055, 0.008, 0.14, 0.22, 0.28, 0.60);  // glass railing
+    // Sloped dark slate/ceramic hip roof with wide overhangs
+    bldVillaM.box(0, 0.96, 0, 0.56, 0.036, 0.56, 0.22, 0.21, 0.22, 0.15);
+    bldVillaM.box(0, 1.03, 0, 0.42, 0.045, 0.42, 0.24, 0.22, 0.23, 0.15);
+    bldVillaM.box(0, 1.10, 0, 0.24, 0.042, 0.24, 0.26, 0.23, 0.24, 0.15);
+    addWaterTank(bldVillaM, -0.34, 0.94, -0.34);
+
+    // 10) Taipower High-Voltage Steel Lattice Tower (台電高壓輸電鐵塔: 錐形塔身 + 交叉鋼構斜撐 + 雙迴路礙子串!)
     const towerM = makeMesh();
-    towerM.box(-1.8, 10, -1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
-    towerM.box( 1.8, 10, -1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
-    towerM.box(-1.8, 10,  1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
-    towerM.box( 1.8, 10,  1.8, 0.22, 10, 0.22, 0.42, 0.45, 0.48, 0);
-    towerM.box(0, 25, 0, 1.1, 6.0, 1.1, 0.46, 0.48, 0.50, 0);
-    towerM.box(0, 22, 0, 6.2, 0.35, 0.5, 0.46, 0.48, 0.50, 0); // lower cable arm
-    towerM.box(0, 27, 0, 4.8, 0.35, 0.5, 0.46, 0.48, 0.50, 0); // upper cable arm
-    towerM.box(0, 31.2, 0, 0.22, 0.22, 0.22, 1.6, 0.12, 0.08, 0.95); // aviation red beacon!
+    const tLegs = [
+      [[-2.2, 0, -2.2], [-1.2, 14, -1.2], [-0.7, 29, -0.7]],
+      [[ 2.2, 0, -2.2], [ 1.2, 14, -1.2], [ 0.7, 29, -0.7]],
+      [[-2.2, 0,  2.2], [-1.2, 14,  1.2], [-0.7, 29,  0.7]],
+      [[ 2.2, 0,  2.2], [ 1.2, 14,  1.2], [ 0.7, 29,  0.7]],
+    ];
+    for (const leg of tLegs) {
+      towerM.tube(leg[0][0], leg[0][1], leg[0][2], leg[1][0], leg[1][1], leg[1][2], 0.16, 0.13, 6, 0.44, 0.47, 0.50, 0);
+      towerM.tube(leg[1][0], leg[1][1], leg[1][2], leg[2][0], leg[2][1], leg[2][2], 0.13, 0.10, 6, 0.46, 0.49, 0.52, 0);
+    }
+    // Horizontal girts & diagonal X-bracing bays
+    const tLevels = [0, 5, 10, 14, 19, 24, 29];
+    const legAt = (y) => y <= 14 ? (2.2 - (y / 14) * 1.0) : (1.2 - ((y - 14) / 15) * 0.5);
+    for (let li = 0; li < tLevels.length - 1; li++) {
+      const y0 = tLevels[li], y1 = tLevels[li + 1];
+      const w0 = legAt(y0), w1 = legAt(y1);
+      // X-braces on all 4 tower faces
+      for (const s of [-1, 1]) {
+        towerM.tube(-w0, y0, s * w0,  w1, y1, s * w1, 0.06, 0.06, 4, 0.45, 0.48, 0.50, 0);
+        towerM.tube( w0, y0, s * w0, -w1, y1, s * w1, 0.06, 0.06, 4, 0.45, 0.48, 0.50, 0);
+        towerM.tube(s * w0, y0, -w0, s * w1, y1,  w1, 0.06, 0.06, 4, 0.45, 0.48, 0.50, 0);
+        towerM.tube(s * w0, y0,  w0, s * w1, y1, -w1, 0.06, 0.06, 4, 0.45, 0.48, 0.50, 0);
+        towerM.tube(-w1, y1, s * w1,  w1, y1, s * w1, 0.07, 0.07, 4, 0.46, 0.49, 0.52, 0);
+        towerM.tube(s * w1, y1, -w1, s * w1, y1,  w1, 0.07, 0.07, 4, 0.46, 0.49, 0.52, 0);
+      }
+    }
+    // 3-tier tapered truss crossarms + hanging ceramic insulator strings
+    for (const [ay, span] of [[18.5, 5.4], [23.2, 6.4], [27.8, 4.8]]) {
+      const tw = legAt(ay);
+      towerM.tube(-span, ay, 0, span, ay, 0, 0.14, 0.14, 5, 0.46, 0.49, 0.52, 0);
+      towerM.tube(-tw, ay + 1.6, 0, -span, ay, 0, 0.09, 0.08, 4, 0.46, 0.49, 0.52, 0);
+      towerM.tube( tw, ay + 1.6, 0,  span, ay, 0, 0.09, 0.08, 4, 0.46, 0.49, 0.52, 0);
+      for (const side of [-1, 1]) {
+        towerM.cyl(side * (span - 0.35), ay - 1.35, 0, 0.11, 0.11, 1.35, 6, 0.68, 0.76, 0.78, 0.1);
+      }
+    }
+    towerM.cone(0, 29.0, 0, 0.9, 2.4, 4, 0.46, 0.49, 0.52, 0); // lightning peak spire
+    towerM.box(0, 31.6, 0, 0.24, 0.24, 0.24, 1.6, 0.12, 0.08, 0.95); // aviation red beacon!
 
-    // 11) Shipei County Line Park Landmark Complex (石牌縣界公園：金面棧台木造涼亭 + 茶葉蛋攤棚 + 停車場平台 + 繡球花叢 + 紀念碑)
+    // 11) Shipei County Line Park Landmark Complex (石牌縣界公園：雙層金面棧台木造涼亭 + 細緻茶葉蛋攤棚 + 觀景木欄杆 + 紀念碑 + 繡球花海)
     const shipeiM = makeMesh();
-    // Wide roadside asphalt rest-area apron
+    // Wide roadside asphalt rest-area apron + curb border
     shipeiM.box(0, -0.04, 0, 14.0, 0.12, 22.0, 0.14, 0.14, 0.15, 0);
-    // Wooden Jinmian Overlook Pavilion (金面棧台涼亭)
-    shipeiM.box(5.0, 0.4, 6.0, 4.8, 0.4, 4.8, 0.42, 0.28, 0.16, 0); // timber deck
+    shipeiM.box(13.8, 0.08, 0, 0.35, 0.14, 22.0, 0.54, 0.54, 0.52, 0);
+    // Wooden Jinmian Overlook Pavilion (金面棧台雙層涼亭: 圓柱 + 木欄杆 + 階梯 + 雙層斜瓦頂!)
+    shipeiM.box(5.0, 0.36, 6.0, 5.2, 0.36, 5.2, 0.42, 0.28, 0.16, 0); // elevated timber deck
+    shipeiM.box(5.0, 0.18, 0.5, 2.4, 0.18, 0.55, 0.38, 0.26, 0.15, 0); // front steps
+    // Timber deck perimeter railings
+    shipeiM.box(5.0, 1.15, 11.0, 5.1, 0.06, 0.08, 0.38, 0.24, 0.13, 0);
+    shipeiM.box(10.0, 1.15, 6.0, 0.08, 0.06, 5.1, 0.38, 0.24, 0.13, 0);
+    shipeiM.box(0.0, 1.15, 6.0, 0.08, 0.06, 5.1, 0.38, 0.24, 0.13, 0);
+    for (let rk = -4; rk <= 4; rk += 2) {
+      shipeiM.box(5.0 + rk, 0.78, 11.0, 0.06, 0.38, 0.06, 0.36, 0.22, 0.12, 0);
+      shipeiM.box(10.0, 0.78, 6.0 + rk, 0.06, 0.38, 0.06, 0.36, 0.22, 0.12, 0);
+    }
     for (const [px, pz] of [[1.4,2.4],[8.6,2.4],[1.4,9.6],[8.6,9.6]]) {
-      shipeiM.box(px, 2.3, pz, 0.18, 1.9, 0.18, 0.36, 0.22, 0.12, 0);
+      shipeiM.cyl(px, 0.72, pz, 0.20, 0.18, 3.55, 10, 0.38, 0.22, 0.12, 0); // round timber columns
     }
-    shipeiM.cone(5.0, 4.1, 6.0, 5.8, 1.9, 4, 0.24, 0.14, 0.10, 0); // dark tiled pavilion roof
-    // Iconic Shipei vendor stall canopies (茶葉蛋／香腸攤紅藍遮雨棚)
+    // Lower + upper double-tier pavilion roof with eaves beams
+    shipeiM.box(5.0, 4.18, 6.0, 4.2, 0.14, 4.2, 0.34, 0.20, 0.11, 0);
+    shipeiM.cone(5.0, 4.25, 6.0, 6.2, 1.35, 4, 0.22, 0.14, 0.11, 0); // lower wide eaves roof
+    shipeiM.box(5.0, 5.45, 6.0, 2.2, 0.28, 2.2, 0.32, 0.20, 0.12, 0); // upper clerestory neck
+    shipeiM.cone(5.0, 5.70, 6.0, 3.4, 1.15, 4, 0.20, 0.12, 0.10, 0); // upper finial roof
+    // Iconic Shipei vendor stalls (茶葉蛋 / 香腸攤: 鋼管支架 + 攤車櫃檯 + 紅藍遮雨棚 + 暖黃燈管 + 招牌!)
     for (let k = 0; k < 3; k++) {
-      const zs = -12.0 + k * 5.2;
-      shipeiM.box(-4.2, 1.4, zs, 2.2, 1.4, 1.9, 0.80, 0.80, 0.78, 0);
-      shipeiM.box(-4.2, 2.95, zs, 2.5, 0.14, 2.2, k % 2 ? 0.12 : 0.72, k % 2 ? 0.34 : 0.14, k % 2 ? 0.72 : 0.14, 0);
-      shipeiM.box(-2.0, 2.45, zs, 0.08, 0.25, 1.6, 1.0, 0.88, 0.55, 0.65); // warm stall light!
+      const zs = -12.0 + k * 5.4;
+      const isBlue = k % 2 === 1;
+      // 4 steel canopy legs
+      for (const [lx, lz] of [[-6.2, zs - 1.9], [-2.2, zs - 1.9], [-6.2, zs + 1.9], [-2.2, zs + 1.9]]) {
+        shipeiM.cyl(lx, 0, lz, 0.045, 0.045, 2.85, 6, 0.56, 0.58, 0.60, 0);
+      }
+      // Vendor counter & back wall + hanging menu signboard
+      shipeiM.box(-5.6, 1.35, zs, 0.55, 1.35, 1.85, 0.72, 0.72, 0.70, 0); // back storage wall
+      shipeiM.box(-2.8, 0.55, zs, 0.48, 0.55, 1.75, 0.68, 0.66, 0.62, 0); // serving counter
+      shipeiM.box(-2.8, 1.12, zs, 0.54, 0.04, 1.82, 0.76, 0.78, 0.80, 0); // stainless steel counter top
+      shipeiM.box(-4.2, 2.95, zs, 2.55, 0.10, 2.25, isBlue ? 0.12 : 0.74, isBlue ? 0.34 : 0.15, isBlue ? 0.72 : 0.15, 0);
+      shipeiM.cone(-4.2, 3.05, zs, 2.60, 0.68, 4, isBlue ? 0.12 : 0.74, isBlue ? 0.34 : 0.15, isBlue ? 0.72 : 0.15, 0); // pitched canopy tent!
+      shipeiM.box(-1.95, 2.55, zs, 0.06, 0.24, 1.70, 0.98, 0.82, 0.22, 0.55); // illuminated stall sign!
+      shipeiM.box(-2.85, 2.62, zs, 0.08, 0.06, 1.40, 1.1, 0.94, 0.62, 0.85);  // warm stall fluorescent light!
     }
-    // White Beiyi Memorial Monument (北宜殉職先靈紀念碑)
-    shipeiM.box(5.5, 0.6, -9.0, 1.8, 0.6, 1.8, 0.72, 0.72, 0.70, 0);
-    shipeiM.box(5.5, 3.2, -9.0, 0.52, 2.4, 0.52, 0.86, 0.86, 0.84, 0);
+    // White Beiyi Memorial Monument (北宜殉職先靈紀念碑: 雙層石基座 + 錐形紀念碑!)
+    shipeiM.box(5.5, 0.25, -9.0, 2.4, 0.25, 2.4, 0.58, 0.58, 0.56, 0);
+    shipeiM.box(5.5, 0.75, -9.0, 1.6, 0.35, 1.6, 0.72, 0.72, 0.70, 0);
+    shipeiM.cyl(5.5, 1.10, -9.0, 0.56, 0.36, 4.4, 4, 0.88, 0.88, 0.86, 0);
+    shipeiM.cone(5.5, 5.50, -9.0, 0.38, 0.65, 4, 0.88, 0.88, 0.86, 0);
     // Shipei Hydrangea flower beds (紫藍繡球花海!)
     for (let k = 0; k < 5; k++) {
       shipeiM.dome(9.5, 0.8, -14.0 + k * 3.8, 1.5, 0.85, 1.5, 0.34, 0.42, 0.85, 0);
@@ -885,7 +1028,7 @@ export class BeiyiWorld {
 
     const rng = mulberry32(202609);
     const chevs = [], bollards = [], lamps = [], mirrors = [], kms = [], gantries = [];
-    const houses = [], sheds = [], towers = [], shipeis = [], refls = [], warns = [], gates = [];
+    const houses = [], sheds = [], shops = [], villas = [], towers = [], shipeis = [], refls = [], warns = [], gates = [];
     const rf = {};
 
     // Place Shipei County Line Park Landmark at 56.5K (start on Shipei->Toucheng, finish on Pinglin->Shipei!)
@@ -1032,12 +1175,33 @@ export class BeiyiWorld {
       finishLines.push(rf.x, rf.y, rf.z, fyaw, 1, 1, 1, 0.5);
     }
 
-    // Real OSM Buildings along the active route!
+    // Real OSM Buildings along the active route — mapped to 4 authentic Taiwan archetypes using real footprint & elevation!
     for (const b of (this.data.buildings || [])) {
       const [bx, by, bz, bw, bh, bd, byaw, style] = b;
       const th = this.sampleLocalHeight(bx, bz) || by;
-      const arr = style === 1 ? sheds : houses;
-      arr.push(bx, th - 0.6, bz, byaw, bw, bh, bd, rng());
+      const seed = rng();
+      // Preserve real OSM height when explicitly tagged (!= default 6.8); otherwise diversify 2F–4F naturally for Taiwan towns!
+      const isDefaultH = Math.abs(bh - 6.8) < 0.08;
+      let realH = bh;
+      let target = houses;
+      if (style === 1 || (isDefaultH && Math.max(bw, bd) > 16.5 && seed < 0.55)) {
+        target = sheds;
+        realH = isDefaultH ? (4.4 + seed * 2.4) : bh;
+      } else if (seed < 0.34) {
+        // Pinglin/Toucheng roadside 騎樓街屋 (2F–4F shophouse with vertical signboards!)
+        target = shops;
+        realH = isDefaultH ? (6.6 + Math.floor(seed * 9) % 3 * 3.15) : bh;
+      } else if (seed > 0.78 && Math.max(bw, bd) < 16.0) {
+        // Modern hilltop farmstead / B&B villa (山景民宿農舍)
+        target = villas;
+        realH = isDefaultH ? (6.4 + (seed - 0.78) * 14.0) : bh;
+      } else {
+        // Classic Taiwan 透天厝 with rooftop 鐵皮加蓋 & stainless-steel water tank
+        target = houses;
+        realH = isDefaultH ? (6.5 + Math.floor(seed * 11) % 3 * 3.1) : bh;
+      }
+      // Sink foundation slightly (-0.85m) so hillside buildings never float on steep mountain slopes!
+      target.push(bx, th - 0.85, bz, byaw, bw, realH, bd, seed);
     }
 
     // Real Taipower High-Voltage Steel Towers!
@@ -1074,6 +1238,7 @@ export class BeiyiWorld {
       speedCamInst.push(rf.x + rf.rx * 5.25, rf.y + rf.ry * 5.25, rf.z + rf.rz * 5.25, yaw, 1, 1, 1, 0.5);
     }
 
+    const markBld = (b) => { b.isBuilding = true; return b; };
     return [
       uploadInstanced(chevM, chevs),
       uploadInstanced(bollardM, bollards),
@@ -1084,8 +1249,10 @@ export class BeiyiWorld {
       uploadInstanced(gantryM, gantries),
       uploadInstanced(bridgeM, bridgeInst),
       uploadInstanced(checkeredM, finishLines),
-      uploadInstanced(bldHouseM, houses),
-      uploadInstanced(bldShedM, sheds),
+      markBld(uploadInstanced(bldHouseM, houses)),
+      markBld(uploadInstanced(bldShedM, sheds)),
+      markBld(uploadInstanced(bldShopM, shops)),
+      markBld(uploadInstanced(bldVillaM, villas)),
       uploadInstanced(towerM, towers),
       uploadInstanced(shipeiM, shipeis),
       uploadInstanced(reflM, refls),

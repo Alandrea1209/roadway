@@ -179,18 +179,31 @@ export class JdmAudio {
       this.windGain.connect(master);
       windSrc.start();
 
-      // Mountain rain ambience
+      // Mountain rain ambience (roof/windshield/visor patter — cutoff adapts dynamically to cabin vs open helmet!)
       const rainSrc = ctx.createBufferSource();
       rainSrc.buffer = noiseBuf; rainSrc.loop = true;
       this.rainFilter = ctx.createBiquadFilter();
       this.rainFilter.type = 'bandpass';
-      this.rainFilter.frequency.value = 2100;
-      this.rainFilter.Q.value = 0.55;
+      this.rainFilter.frequency.value = 1650;
+      this.rainFilter.Q.value = 0.48;
       this.rainGain = ctx.createGain(); this.rainGain.gain.value = 0;
       rainSrc.connect(this.rainFilter);
       this.rainFilter.connect(this.rainGain);
       this.rainGain.connect(master);
       rainSrc.start();
+
+      // Continuous wet-asphalt tire spray hiss (speed * rainLevel dependent!)
+      const spraySrc = ctx.createBufferSource();
+      spraySrc.buffer = noiseBuf; spraySrc.loop = true;
+      this.sprayFilter = ctx.createBiquadFilter();
+      this.sprayFilter.type = 'bandpass';
+      this.sprayFilter.frequency.value = 920;
+      this.sprayFilter.Q.value = 0.65;
+      this.sprayGain = ctx.createGain(); this.sprayGain.gain.value = 0;
+      spraySrc.connect(this.sprayFilter);
+      this.sprayFilter.connect(this.sprayGain);
+      this.sprayGain.connect(master);
+      spraySrc.start();
 
       this.ready = true;
     } catch {
@@ -369,6 +382,7 @@ export class JdmAudio {
 
   update(phys, rainLevel = 0) {
     if (!this.ready || !this.ctx || this.ctx.state !== 'running') return;
+    if (!Number.isFinite(phys.rpm) || !Number.isFinite(phys.v)) return;
     const t = this.ctx.currentTime;
     const sp = phys.spec || { audioType: 'jdm', redline: 8400, hasTurbo: true };
     const at = sp.audioType || 'jdm';
@@ -483,12 +497,22 @@ export class JdmAudio {
     this.screechFilter.frequency.setTargetAtTime(1180 + Math.abs(phys.slip) * 620, t, 0.04);
     this.screechGain.gain.setTargetAtTime(screech * 0.20 + phys.scrape * 0.22, t, 0.03);
 
-    // Wind rush + mountain rain patter
+    // Wind rush + cabin-adaptive mountain rain patter + wet-asphalt tire spray hiss!
     const spdK = Math.min(1, Math.abs(phys.v) / 60);
+    const rainK = Math.max(0, Math.min(1, rainLevel));
     this.windFilter.frequency.setTargetAtTime(260 + spdK * 580, t, 0.05);
     this.windGain.gain.setTargetAtTime(spdK * spdK * (sp.isMoto ? 0.26 : 0.18), t, 0.05);
-    if (this.rainGain) {
-      this.rainGain.gain.setTargetAtTime(Math.max(0, rainLevel) * (0.14 + spdK * 0.09), t, 0.08);
+    if (this.rainGain && this.rainFilter) {
+      // Enclosed cabins muffle high-frequency patter; open motorcycles/helmets have sharper raindrop impact!
+      const rainHz = (sp.isMoto ? 2400 : 1280) + rainK * 650 + spdK * 380;
+      this.rainFilter.frequency.setTargetAtTime(rainHz, t, 0.08);
+      this.rainGain.gain.setTargetAtTime(rainK * (0.15 + spdK * 0.08 + rainK * 0.06), t, 0.08);
+    }
+    if (this.sprayGain && this.sprayFilter) {
+      const wetSpd = Math.min(1, Math.abs(phys.v) / 36);
+      const sprayLv = rainK * wetSpd * (0.28 + 0.72 * wetSpd) * (sp.isMoto ? 0.18 : 0.24);
+      this.sprayFilter.frequency.setTargetAtTime(640 + wetSpd * 1450, t, 0.06);
+      this.sprayGain.gain.setTargetAtTime(sprayLv, t, 0.06);
     }
   }
 }

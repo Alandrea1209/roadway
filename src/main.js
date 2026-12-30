@@ -1,21 +1,21 @@
 // Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
 // pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
 
-import { Program, makeTarget, freeTarget, makeShadowTarget, perspective, ortho, lookAt, mul4 } from './glx.js';
+import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20261230v31';
 import {
   SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
-  ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
+  ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, BUILDING_VS, BUILDING_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
   SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20261230v27';
+} from './shaders.js?v=20261230v31';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
-import { BeiyiWorld } from './road_world.js?v=20261230v27';
-import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js';
-import { JdmPhysics } from './physics.js';
-import { JdmAudio } from './audio.js';
+import { BeiyiWorld } from './road_world.js?v=20261230v31';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20261230v31';
+import { JdmPhysics } from './physics.js?v=20261230v31';
+import { JdmAudio } from './audio.js?v=20261230v31';
 import { buildCockpitMarkup } from './cockpits.js';
-import { createCockpitFleet3D } from './cockpit3d.js';
+import { createCockpitFleet3D } from './cockpit3d.js?v=20261230v31';
 
 function invert4(out, m) {
   const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
@@ -163,6 +163,7 @@ export function bootBeiyiGame() {
     terrain:  new Program(gl, TERRAIN_VS, TERRAIN_FS, 'terrain'),
     road:     new Program(gl, ROAD_VS, ROAD_FS, 'road'),
     prop:     new Program(gl, PROP_VS, PROP_FS, 'prop'),
+    building: new Program(gl, BUILDING_VS, BUILDING_FS, 'building'),
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
     sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
     decal:    new Program(gl, DECAL_VS, DECAL_FS, 'decal'),
@@ -177,6 +178,7 @@ export function bootBeiyiGame() {
   };
   const tShadow = makeShadowTarget(gl, 1024);
   const tMirror = makeTarget(gl, 512, 160, useHDR, true);
+  const tEnvCube = makeEnvCube(gl, 64, useHDR);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
   const routeCache = { shipei: BEIYI_DATA };
@@ -191,7 +193,7 @@ export function bootBeiyiGame() {
   const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
   const audio = new JdmAudio();
 
-  const MAX_FX = 160;
+  const MAX_FX = 260;
   const fxData = new Float32Array(MAX_FX * 8);
   const fxVao = gl.createVertexArray();
   gl.bindVertexArray(fxVao);
@@ -246,19 +248,32 @@ export function bootBeiyiGame() {
   let lastWindshieldPoly = null; // projected 2D screen-space [tl, tr, br, bl] for exact glass clipping!
 
   const RAIN_STREAKS = [];
-  for (let i = 0; i < 90; i++) {
-    RAIN_STREAKS.push({ x: Math.random(), y: Math.random(), len: 14 + Math.random() * 24, spd: 1.05 + Math.random() * 0.85, a: 0.20 + Math.random() * 0.30 });
+  for (let i = 0; i < 150; i++) {
+    const layer = i < 45 ? 0 : (i < 110 ? 1 : 2); // 0=far misty, 1=mid varied, 2=near fast camera drops
+    RAIN_STREAKS.push({
+      x: Math.random(), y: Math.random(),
+      layer,
+      len: (layer === 0 ? 9 : layer === 1 ? 16 : 28) + Math.random() * (layer === 2 ? 26 : 16),
+      w: layer === 0 ? 0.65 : (layer === 1 ? (0.85 + Math.random() * 0.5) : (1.15 + Math.random() * 0.85)),
+      spd: (layer === 0 ? 0.68 : layer === 1 ? 1.12 : 1.75) + Math.random() * 0.55,
+      a: (layer === 0 ? 0.08 : layer === 1 ? 0.14 : 0.22) + Math.random() * 0.18,
+      angJitter: (Math.random() - 0.5) * 0.11,
+      phase: Math.random() * 6.28,
+    });
   }
   const GLASS_DROPS = [];
-  for (let i = 0; i < 190; i++) {
+  for (let i = 0; i < 230; i++) {
     GLASS_DROPS.push({
       x: Math.random(), y: Math.random(),
-      r: 1.6 + Math.random() * 3.8,
+      r: 1.2 + Math.random() * 3.4,
       vy: 0, vx: 0,
-      stuck: Math.random() < 0.65,
+      stuck: Math.random() < 0.68,
       age: Math.random() * 6,
-      alpha: 0.45 + Math.random() * 0.45,
+      splash: 0, // >0 briefly on fresh droplet impact for realistic splash micro-ring!
+      wobble: Math.random() * 6.28,
+      alpha: 0.42 + Math.random() * 0.48,
       trailLen: 0,
+      hist: [], // recent [x, y] points for organic non-straight meandering rivulet trail!
     });
   }
 
@@ -335,38 +350,71 @@ export function bootBeiyiGame() {
     }
   }
 
-  function drawGlassBead(ctx, x, y, r, alpha, trailLen, vx, vy) {
-    // 1) Wet glistening streak trail behind moving drop
-    if (trailLen > 2.5) {
+  function drawGlassBead(ctx, x, y, r, alpha, trailLen, vx, vy, hist, splash = 0) {
+    // 0) Brief impact splash micro-ring when a raindrop first hits glass
+    if (splash > 0.05) {
+      const sr = r * (1.2 + (1 - splash) * 2.1);
+      ctx.strokeStyle = `rgba(225,242,255,${(splash * alpha * 0.42).toFixed(2)})`;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.arc(x, y, sr, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    // 1) Organic meandering glistening water rivulet trail behind sliding droplet!
+    if (hist && hist.length >= 2) {
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      for (let k = 1; k < hist.length; k++) {
+        const frac = k / hist.length;
+        ctx.strokeStyle = `rgba(210,232,252,${(alpha * 0.34 * frac).toFixed(2)})`;
+        ctx.lineWidth = Math.max(0.75, r * (0.28 + 0.34 * frac));
+        ctx.beginPath();
+        ctx.moveTo(hist[k - 1][0], hist[k - 1][1]);
+        ctx.lineTo(hist[k][0], hist[k][1]);
+        ctx.stroke();
+      }
+    } else if (trailLen > 2.5) {
       const sp = Math.hypot(vx, vy) || 1;
       const tx = x - (vx / sp) * trailLen;
       const ty = y - (vy / sp) * trailLen;
       const tg = ctx.createLinearGradient(x, y, tx, ty);
-      tg.addColorStop(0, `rgba(215,235,255,${(alpha * 0.42).toFixed(2)})`);
+      tg.addColorStop(0, `rgba(215,235,255,${(alpha * 0.40).toFixed(2)})`);
       tg.addColorStop(1, 'rgba(215,235,255,0)');
       ctx.strokeStyle = tg;
-      ctx.lineWidth = Math.max(1.0, r * 0.62);
+      ctx.lineWidth = Math.max(0.9, r * 0.54);
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(x, y);
       ctx.lineTo(tx, ty);
       ctx.stroke();
     }
-    // 2) Optical refractive droplet body: dark lower meniscus + bright upper refraction + crisp specular glint!
+    // 2) Optical convex lens refraction: inverted sky-bright lower crescent + dark upper rim + crisp specular pinpoint!
+    const stretch = 1.0 + Math.min(0.42, trailLen * 0.014);
+    const rot = Math.hypot(vx, vy) > 12 ? Math.atan2(vy, vx) - Math.PI * 0.5 : 0;
+    ctx.save();
+    ctx.translate(x, y);
+    if (rot) ctx.rotate(rot);
+    // Subtle outer dark refraction shadow rim
     ctx.beginPath();
-    ctx.ellipse(x, y, r * 0.88, r * (1.05 + Math.min(0.45, trailLen * 0.015)), 0, 0, Math.PI * 2);
-    const rg = ctx.createRadialGradient(x - r * 0.28, y - r * 0.30, r * 0.08, x, y, r * 1.15);
-    rg.addColorStop(0.0, `rgba(245,252,255,${(alpha * 0.85).toFixed(2)})`);
-    rg.addColorStop(0.45, `rgba(175,205,235,${(alpha * 0.30).toFixed(2)})`);
-    rg.addColorStop(0.82, `rgba(35,55,82,${(alpha * 0.42).toFixed(2)})`);
-    rg.addColorStop(1.0, `rgba(210,232,255,${(alpha * 0.25).toFixed(2)})`);
+    ctx.ellipse(0, r * 0.10, r * 0.96, r * stretch * 1.04, 0, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(12,24,38,${(alpha * 0.28).toFixed(2)})`;
+    ctx.fill();
+    // Main optical lens body (inverted sky light focused in bottom half of bead, just like real glass!)
+    ctx.beginPath();
+    ctx.ellipse(0, 0, r * 0.88, r * stretch, 0, 0, Math.PI * 2);
+    const rg = ctx.createRadialGradient(0, r * 0.34, r * 0.08, 0, 0, r * 1.12);
+    rg.addColorStop(0.0, `rgba(235,248,255,${(alpha * 0.72).toFixed(2)})`);
+    rg.addColorStop(0.48, `rgba(155,190,224,${(alpha * 0.22).toFixed(2)})`);
+    rg.addColorStop(0.84, `rgba(24,42,64,${(alpha * 0.44).toFixed(2)})`);
+    rg.addColorStop(1.0, `rgba(205,228,250,${(alpha * 0.24).toFixed(2)})`);
     ctx.fillStyle = rg;
     ctx.fill();
-    // Crisp top-left pinpoint highlight
-    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.92, alpha * 1.05).toFixed(2)})`;
+    // Crisp top-left external sky reflection highlight
+    ctx.fillStyle = `rgba(255,255,255,${Math.min(0.92, alpha * 1.02).toFixed(2)})`;
     ctx.beginPath();
-    ctx.arc(x - r * 0.26, y - r * 0.28, Math.max(0.65, r * 0.26), 0, Math.PI * 2);
+    ctx.arc(-r * 0.28, -r * 0.32, Math.max(0.6, r * 0.24), 0, Math.PI * 2);
     ctx.fill();
+    ctx.restore();
   }
 
   function drawRain(dt, rainLevel, isFirstPerson, isMoto) {
@@ -397,13 +445,13 @@ export function bootBeiyiGame() {
       const minY = Math.min(tl[1], tr[1]), maxY = Math.max(bl[1], br[1]);
       const gw = Math.max(60, maxX - minX), gh = Math.max(40, maxY - minY);
 
-      // Subtle wet windshield glass reflection & rain mist sheen
+      // Wet windshield mist sheen & corner moisture film
       if (rainLevel > 0.02) {
-        const mistA = (0.04 + rainLevel * 0.08) * (wiperMode === 0 ? 1.45 : 0.85);
+        const mistA = (0.045 + rainLevel * 0.085) * (wiperMode === 0 ? 1.50 : 0.80);
         const mg = rainCtx.createLinearGradient(0, minY, 0, maxY);
-        mg.addColorStop(0, `rgba(185,212,240,${(mistA * 1.15).toFixed(3)})`);
-        mg.addColorStop(0.55, `rgba(155,185,220,${(mistA * 0.45).toFixed(3)})`);
-        mg.addColorStop(1, `rgba(195,220,248,${(mistA * 1.25).toFixed(3)})`);
+        mg.addColorStop(0, `rgba(175,205,236,${(mistA * 1.25).toFixed(3)})`);
+        mg.addColorStop(0.55, `rgba(145,176,210,${(mistA * 0.42).toFixed(3)})`);
+        mg.addColorStop(1, `rgba(185,212,242,${(mistA * 1.30).toFixed(3)})`);
         rainCtx.fillStyle = mg;
         rainCtx.fillRect(minX, minY, gw, gh);
       }
@@ -420,11 +468,12 @@ export function bootBeiyiGame() {
       const curAng = startAng + sweepSpan * wiperPhase;
       const wipeActive = wiperMode > 0 || wiperPhase > 0.01;
 
-      // Update & draw refractive water beads strictly on the windshield glass
-      const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
+      // Update & draw refractive coalescing water beads strictly on windshield glass
+      const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.24 + rainLevel * 0.86));
       for (let i = 0; i < activeCount; i++) {
         const d = GLASS_DROPS[i];
         d.age += dt;
+        d.splash = Math.max(0, d.splash - dt * 4.5);
         const px = minX + d.x * gw;
         const py = minY + d.y * gh;
 
@@ -440,58 +489,72 @@ export function bootBeiyiGame() {
             }
           }
           if (wiped) {
-            d.x = Math.random();
-            d.y = Math.random();
-            d.r = 1.4 + Math.random() * 2.8 * (0.6 + rainLevel * 0.6);
-            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = true; d.age = 0;
+            d.x = Math.random(); d.y = Math.random();
+            d.r = 1.2 + Math.random() * 2.5 * (0.55 + rainLevel * 0.65);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = true; d.age = 0; d.splash = 0.85; d.hist.length = 0;
             continue;
           }
         }
 
-        // Droplet growth & slip physics: heavy drops slide down at low speed, blow UPWARD with airflow at highway speed!
         if (rainLevel > 0.02) {
-          d.r = Math.min(5.2, d.r + dt * (0.18 + rainLevel * 0.42));
-          if (d.stuck && (d.r > 3.1 || speedKmh > 55 || Math.random() < dt * (0.15 + rainLevel * 0.35))) {
+          d.r = Math.min(5.6, d.r + dt * (0.16 + rainLevel * 0.44));
+          if (d.stuck && (d.r > 2.9 || speedKmh > 52 || Math.random() < dt * (0.16 + rainLevel * 0.36))) {
             d.stuck = false;
           }
           if (!d.stuck) {
-            const aeroUp = Math.max(0, (speedKmh - 38) / 85);
-            const targetVy = (0.16 + d.r * 0.05) - aeroUp * 0.58;
-            const targetVx = (-phys.steer * 0.14) + (d.x - 0.5) * aeroUp * 0.22;
-            d.vy += (targetVy - d.vy) * Math.min(1, dt * 4.5);
-            d.vx += (targetVx - d.vx) * Math.min(1, dt * 4.5);
+            // Surface-tension jittery meandering path + highway airflow + lateral cornering G-force!
+            const aeroUp = Math.max(0, (speedKmh - 36) / 82);
+            const jitterX = Math.sin(wxTime * 7.5 + d.wobble + d.y * 28.0) * 0.048;
+            const targetVy = (0.15 + d.r * 0.058) - aeroUp * 0.62;
+            const targetVx = (-phys.steer * 0.18) + (d.x - 0.5) * aeroUp * 0.24 + jitterX;
+            d.vy += (targetVy - d.vy) * Math.min(1, dt * 4.8);
+            d.vx += (targetVx - d.vx) * Math.min(1, dt * 4.8);
             d.y += d.vy * dt;
             d.x += d.vx * dt;
-            d.trailLen = Math.min(34, d.trailLen + Math.hypot(d.vx * gw, d.vy * gh) * dt * 0.65);
+            const npx = minX + d.x * gw, npy = minY + d.y * gh;
+            d.hist.push([npx, npy]);
+            if (d.hist.length > 9) d.hist.shift();
+            d.trailLen = Math.min(38, d.trailLen + Math.hypot(d.vx * gw, d.vy * gh) * dt * 0.65);
+
+            // Coalesce/merge with nearby smaller static drops in path (realistic growing beads!)
+            if (i < activeCount - 1) {
+              const nb = GLASS_DROPS[(i + 17) % activeCount];
+              if (nb !== d && nb.stuck && Math.abs(nb.x - d.x) < 0.018 && Math.abs(nb.y - d.y) < 0.024) {
+                d.r = Math.min(5.8, Math.hypot(d.r, nb.r * 0.72));
+                nb.x = Math.random(); nb.y = Math.random(); nb.r = 1.2 + Math.random() * 2.0;
+                nb.splash = 0.8; nb.hist.length = 0; nb.age = 0;
+              }
+            }
           } else {
-            d.trailLen *= Math.max(0, 1 - dt * 2.0);
+            d.trailLen *= Math.max(0, 1 - dt * 2.4);
+            if (d.hist.length > 0 && Math.random() < dt * 8) d.hist.shift();
           }
-          if (d.y > 1.04 || d.y < -0.04 || d.x < -0.04 || d.x > 1.04 || d.age > 9.5) {
+          if (d.y > 1.04 || d.y < -0.04 || d.x < -0.04 || d.x > 1.04 || d.age > 9.0) {
             d.x = Math.random(); d.y = Math.random();
-            d.r = 1.4 + Math.random() * 2.6 * (0.55 + rainLevel * 0.65);
-            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = Math.random() < 0.72; d.age = 0;
+            d.r = 1.2 + Math.random() * 2.5 * (0.55 + rainLevel * 0.65);
+            d.vy = 0; d.vx = 0; d.trailLen = 0; d.stuck = Math.random() < 0.72; d.age = 0; d.splash = 0.9; d.hist.length = 0;
           }
-          drawGlassBead(rainCtx, px, py, d.r, d.alpha * (0.45 + rainLevel * 0.55), d.trailLen, d.vx * gw, d.vy * gh);
+          drawGlassBead(rainCtx, minX + d.x * gw, minY + d.y * gh, d.r, d.alpha * (0.45 + rainLevel * 0.55), d.trailLen, d.vx * gw, d.vy * gh, d.hist, d.splash);
         }
       }
 
-      // Draw articulated twin windshield wiper arms & rubber blades!
+      // Draw articulated twin windshield wiper arms, rubber blades & leading-edge water ridge!
       if (wipeActive || rainLevel > 0.02) {
         for (const pv of [piv1, piv2]) {
           const tipX = pv[0] + Math.cos(curAng) * bladeLen;
           const tipY = pv[1] + Math.sin(curAng) * bladeLen;
           const midX = pv[0] + Math.cos(curAng) * (bladeLen * 0.36);
           const midY = pv[1] + Math.sin(curAng) * (bladeLen * 0.36);
-          // Subtle wiped wet arc sheen behind moving blade
           if (wipeActive && wiperPhase > 0.03 && wiperPhase < 0.97) {
-            rainCtx.strokeStyle = 'rgba(205,230,255,0.16)';
-            rainCtx.lineWidth = 4;
+            // Swept water ridge & translucent evaporating mist behind blade
+            const nx = -Math.sin(curAng) * wiperDir * 4.5, ny = Math.cos(curAng) * wiperDir * 4.5;
+            rainCtx.strokeStyle = `rgba(215,238,255,${(0.14 + rainLevel * 0.14).toFixed(2)})`;
+            rainCtx.lineWidth = 6.5;
             rainCtx.beginPath();
-            rainCtx.moveTo(midX, midY);
-            rainCtx.lineTo(tipX, tipY);
+            rainCtx.moveTo(midX + nx, midY + ny);
+            rainCtx.lineTo(tipX + nx, tipY + ny);
             rainCtx.stroke();
           }
-          // Matte black metal wiper arm
           rainCtx.strokeStyle = 'rgba(18,22,28,0.92)';
           rainCtx.lineWidth = 4.2;
           rainCtx.lineCap = 'round';
@@ -499,15 +562,13 @@ export function bootBeiyiGame() {
           rainCtx.moveTo(pv[0], pv[1]);
           rainCtx.lineTo(midX, midY);
           rainCtx.stroke();
-          // Flexible rubber wiper blade
-          rainCtx.strokeStyle = 'rgba(10,12,16,0.95)';
+          rainCtx.strokeStyle = 'rgba(10,12,16,0.96)';
           rainCtx.lineWidth = 3.0;
           rainCtx.beginPath();
           rainCtx.moveTo(midX, midY);
           rainCtx.lineTo(tipX, tipY);
           rainCtx.stroke();
-          // Thin metallic spine highlight
-          rainCtx.strokeStyle = 'rgba(160,175,195,0.38)';
+          rainCtx.strokeStyle = 'rgba(165,180,200,0.42)';
           rainCtx.lineWidth = 1.0;
           rainCtx.beginPath();
           rainCtx.moveTo(midX, midY);
@@ -520,9 +581,8 @@ export function bootBeiyiGame() {
       return;
     }
 
-    // ===== MODE B: MOTORCYCLE / SCOOTER FIRST-PERSON (FULL-FACE HELMET VISOR + RADIAL WINDBLAST RAINDROPS!) =====
+    // ===== MODE B: MOTORCYCLE / SCOOTER FIRST-PERSON (FULL-FACE HELMET VISOR + RADIAL WINDBLAST + BREATH FOG!) =====
     if (isFirstPerson && isMoto) {
-      // 1) Realistic curved Full-Face Helmet viewport vignette (top brow + bottom chin-bar + polycarbonate visor sheen)
       const vig = rainCtx.createRadialGradient(w * 0.5, h * 0.50, Math.min(w, h) * 0.36, w * 0.5, h * 0.52, Math.max(w, h) * 0.64);
       vig.addColorStop(0.0, 'rgba(0,0,0,0)');
       vig.addColorStop(0.74, 'rgba(4,8,15,0.12)');
@@ -531,53 +591,64 @@ export function bootBeiyiGame() {
       rainCtx.fillStyle = vig;
       rainCtx.fillRect(0, 0, w, h);
 
-      // Subtle visor upper seal & polycarbonate curved reflection highlight
-      rainCtx.strokeStyle = 'rgba(210,232,255,0.10)';
+      // Subtle low-speed chin-bar breath fog condensation in humid rain (clears dynamically above 25 km/h!)
+      if (rainLevel > 0.12 && speedKmh < 32) {
+        const fogAmt = (1 - speedKmh / 32) * rainLevel * (0.14 + 0.06 * Math.sin(wxTime * 1.9));
+        const bg = rainCtx.createRadialGradient(w * 0.5, h * 0.96, h * 0.05, w * 0.5, h * 0.92, h * 0.42);
+        bg.addColorStop(0, `rgba(215,232,248,${fogAmt.toFixed(3)})`);
+        bg.addColorStop(1, 'rgba(215,232,248,0)');
+        rainCtx.fillStyle = bg;
+        rainCtx.fillRect(0, h * 0.5, w, h * 0.5);
+      }
+
+      rainCtx.strokeStyle = 'rgba(210,232,255,0.11)';
       rainCtx.lineWidth = 2;
       rainCtx.beginPath();
       rainCtx.ellipse(w * 0.5, h * 0.52, w * 0.49, h * 0.48, 0, Math.PI * 1.12, Math.PI * 1.88);
       rainCtx.stroke();
 
       if (rainLevel > 0.02) {
-        // Visor mist around outer helmet perimeter
         const activeCount = Math.floor(GLASS_DROPS.length * Math.min(1, 0.25 + rainLevel * 0.85));
-        const windBlast = 0.08 + Math.min(1.5, speedKmh / 65);
+        const windBlast = 0.08 + Math.min(1.65, speedKmh / 62);
         const wipeX = visorWipeAnim > 0 ? (1.15 - visorWipeAnim * 1.3) : -2;
 
         for (let i = 0; i < activeCount; i++) {
           const d = GLASS_DROPS[i];
           d.age += dt;
+          d.splash = Math.max(0, d.splash - dt * 4.5);
           if (visorWipeAnim > 0 && Math.abs(d.x - wipeX) < 0.14) {
             d.x = Math.random(); d.y = Math.random(); d.r = 1.2 + Math.random() * 2.2;
-            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = true;
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = true; d.splash = 0.75; d.hist.length = 0;
             continue;
           }
-          // Radial airflow pushes raindrops outward from the curved center of the helmet visor!
           const rx = d.x - 0.5, ry = d.y - 0.46;
           const rDist = Math.hypot(rx, ry) || 0.01;
-          d.r = Math.min(5.0, d.r + dt * (0.16 + rainLevel * 0.36));
-          if (d.stuck && (d.r > 2.8 || speedKmh > 42 || Math.random() < dt * (0.2 + rainLevel * 0.4))) d.stuck = false;
+          d.r = Math.min(5.2, d.r + dt * (0.16 + rainLevel * 0.38));
+          if (d.stuck && (d.r > 2.7 || speedKmh > 40 || Math.random() < dt * (0.2 + rainLevel * 0.4))) d.stuck = false;
           if (!d.stuck) {
-            const tvx = (rx / rDist) * windBlast * (0.22 + rDist * 0.55) - phys.steer * 0.18;
-            const tvy = (ry / rDist) * windBlast * (0.16 + rDist * 0.38) + (speedKmh < 30 ? 0.16 : 0.02);
-            d.vx += (tvx - d.vx) * Math.min(1, dt * 4.0);
-            d.vy += (tvy - d.vy) * Math.min(1, dt * 4.0);
+            const jit = Math.sin(wxTime * 8.0 + d.wobble) * 0.04;
+            const tvx = (rx / rDist) * windBlast * (0.24 + rDist * 0.58) - phys.steer * 0.20 + jit;
+            const tvy = (ry / rDist) * windBlast * (0.16 + rDist * 0.40) + (speedKmh < 30 ? 0.17 : 0.02);
+            d.vx += (tvx - d.vx) * Math.min(1, dt * 4.2);
+            d.vy += (tvy - d.vy) * Math.min(1, dt * 4.2);
             d.x += d.vx * dt;
             d.y += d.vy * dt;
-            d.trailLen = Math.min(42, d.trailLen + Math.hypot(d.vx * w, d.vy * h) * dt * 0.72);
+            d.hist.push([d.x * w, d.y * h]);
+            if (d.hist.length > 8) d.hist.shift();
+            d.trailLen = Math.min(44, d.trailLen + Math.hypot(d.vx * w, d.vy * h) * dt * 0.72);
           } else {
             d.trailLen *= Math.max(0, 1 - dt * 2.2);
+            if (d.hist.length > 0 && Math.random() < dt * 8) d.hist.shift();
           }
           if (d.x < -0.04 || d.x > 1.04 || d.y < -0.04 || d.y > 1.04 || d.age > 7.5) {
             d.x = 0.08 + Math.random() * 0.84;
             d.y = 0.08 + Math.random() * 0.82;
-            d.r = 1.4 + Math.random() * 2.8 * (0.55 + rainLevel * 0.6);
-            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = Math.random() < 0.6;
+            d.r = 1.2 + Math.random() * 2.6 * (0.55 + rainLevel * 0.6);
+            d.vx = 0; d.vy = 0; d.trailLen = 0; d.age = 0; d.stuck = Math.random() < 0.6; d.splash = 0.85; d.hist.length = 0;
           }
-          drawGlassBead(rainCtx, d.x * w, d.y * h, d.r, d.alpha * (0.48 + rainLevel * 0.52), d.trailLen, d.vx * w, d.vy * h);
+          drawGlassBead(rainCtx, d.x * w, d.y * h, d.r, d.alpha * (0.48 + rainLevel * 0.52), d.trailLen, d.vx * w, d.vy * h, d.hist, d.splash);
         }
 
-        // Glove visor-wipe sweeping bar effect
         if (visorWipeAnim > 0) {
           const gx = wipeX * w;
           const wg = rainCtx.createLinearGradient(gx - 36, 0, gx + 28, 0);
@@ -592,26 +663,39 @@ export function bootBeiyiGame() {
       return;
     }
 
-    // ===== MODE C: CHASE / EXTERIOR CAMERAS (ATMOSPHERIC FALLING RAIN STREAKS) =====
+    // ===== MODE C: CHASE / EXTERIOR CAMERAS (IRREGULAR MULTI-LAYER WIND-GUSTING RAIN + HEADLIGHT BACKSCATTER!) =====
     if (rainLevel <= 0.02) return;
-    const speedFactor = 1.0 + Math.min(1.6, Math.abs(phys.v) * 0.045);
-    const windSlant = -0.16 - phys.steer * 0.22;
-    rainCtx.lineWidth = 1.25;
+    const speedFactor = 1.0 + Math.min(1.85, Math.abs(phys.v) * 0.048);
+    const gustBase = -0.14 - phys.steer * 0.24 + Math.sin(wxTime * 0.85) * 0.09 + Math.cos(wxTime * 2.1) * 0.04;
     rainCtx.lineCap = 'round';
-    const streakCount = Math.floor(RAIN_STREAKS.length * Math.min(1, 0.35 + rainLevel * 0.75));
+    const streakCount = Math.floor(RAIN_STREAKS.length * Math.min(1, 0.30 + rainLevel * 0.72));
     for (let i = 0; i < streakCount; i++) {
       const d = RAIN_STREAKS[i];
-      d.y += d.spd * speedFactor * dt * 1.15;
-      d.x += windSlant * d.spd * dt * 0.45;
-      if (d.y > 1.05) { d.y = -0.06; d.x = Math.random(); }
-      if (d.x < -0.05) d.x += 1.1;
-      if (d.x > 1.05) d.x -= 1.1;
+      const slant = gustBase + d.angJitter + Math.sin(wxTime * 2.4 + d.phase) * 0.03;
+      d.y += d.spd * speedFactor * dt * (1.05 + d.layer * 0.25);
+      d.x += slant * d.spd * dt * 0.52;
+      if (d.y > 1.08) {
+        d.y = -0.06 - Math.random() * 0.10;
+        d.x = Math.random();
+        d.len = (d.layer === 0 ? 8 : d.layer === 1 ? 15 : 26) + Math.random() * (d.layer === 2 ? 28 : 15);
+      }
+      if (d.x < -0.06) d.x += 1.12;
+      if (d.x > 1.06) d.x -= 1.12;
       const px = d.x * w, py = d.y * h;
-      const len = d.len * (0.85 + speedFactor * 0.28);
-      rainCtx.strokeStyle = `rgba(205,226,255,${(d.a * rainLevel).toFixed(2)})`;
+      const len = d.len * (0.78 + speedFactor * 0.26);
+      // Raindrops entering the forward headlight cone glow brighter (authentic wet-night optical backscatter!)
+      const inCone = (py > h * 0.36 && py < h * 0.88 && Math.abs(d.x - 0.5) < 0.24) ? 1.45 : 1.0;
+      const alpha = Math.min(0.62, d.a * rainLevel * inCone);
+      const ex = px + slant * len, ey = py + len;
+      const lg = rainCtx.createLinearGradient(px, py, ex, ey);
+      lg.addColorStop(0, 'rgba(195,218,245,0)');
+      lg.addColorStop(0.55, `rgba(210,232,255,${(alpha * 0.72).toFixed(3)})`);
+      lg.addColorStop(1, `rgba(235,246,255,${alpha.toFixed(3)})`);
+      rainCtx.lineWidth = d.w;
+      rainCtx.strokeStyle = lg;
       rainCtx.beginPath();
       rainCtx.moveTo(px, py);
-      rainCtx.lineTo(px + windSlant * len, py + len);
+      rainCtx.lineTo(ex, ey);
       rainCtx.stroke();
     }
   }
@@ -3290,7 +3374,16 @@ export function bootBeiyiGame() {
   const lightVpM   = new Float32Array(16);
   let shadowActive = false;
 
-  function setCommonUniforms(prog, tm, tSec, eye = camEye) {
+  const envProjM = new Float32Array(16);
+  const envViewM = new Float32Array(16);
+  const envVpM   = new Float32Array(16);
+  const envInvM  = new Float32Array(16);
+  perspective(envProjM, Math.PI * 0.5, 1.0, 0.35, 18000);
+  let envCubeReady = false;
+  let envCubeTick = 0;
+  let envLastX = 1e9, envLastZ = 1e9, envLastTime = -1, envLastRoute = '';
+
+  function setCommonUniforms(prog, tm, tSec, eye = camEye, allowEnv = true) {
     prog.set('uCam', eye[0], eye[1], eye[2]);
     prog.set('uSunDir', tm.sunDir[0], tm.sunDir[1], tm.sunDir[2]);
     prog.set('uSunCol', tm.sunCol[0], tm.sunCol[1], tm.sunCol[2]);
@@ -3306,6 +3399,88 @@ export function bootBeiyiGame() {
     prog.set('uLightVP', lightVpM);
     prog.set('uShadowMap', 3);
     prog.set('uShadowOn', shadowActive ? 1.0 : 0.0);
+    prog.set('uEnv', 8);
+    prog.set('uEnvOn', (allowEnv && envCubeReady) ? 1.0 : 0.0);
+  }
+
+  function renderEnvCubePass(tm, tSecNow) {
+    if (!tEnvCube || !tEnvCube.ok) return;
+    const cx = phys.pos[0], cy = phys.pos[1] + 1.25, cz = phys.pos[2];
+    const moved = Math.hypot(cx - envLastX, cz - envLastZ);
+    const jumped = !envCubeReady || moved > 14 || envLastTime !== timeIdx || envLastRoute !== activeRouteId;
+    // Skip redundant cubemap redraws when parked/in menu/garage — zero GPU waste!
+    if (!jumped && moved < 1.2) return;
+    const faces = jumped ? [0, 1, 2, 3, 4, 5] : [envCubeTick % 6];
+    envCubeTick++;
+    if (jumped || moved >= 1.2) {
+      envLastX = cx; envLastZ = cz; envLastTime = timeIdx; envLastRoute = activeRouteId;
+    }
+    const ePos = [cx, cy, cz];
+
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+
+    for (const fi of faces) {
+      const f = ENV_CUBE_FACES[fi];
+      lookAt(envViewM, ePos, [cx + f.t[0], cy + f.t[1], cz + f.t[2]], f.u);
+      mul4(envVpM, envProjM, envViewM);
+      invert4(envInvM, envVpM);
+
+      gl.bindFramebuffer(gl.FRAMEBUFFER, tEnvCube.fbs[fi]);
+      gl.viewport(0, 0, tEnvCube.size, tEnvCube.size);
+      gl.clearColor(0, 0, 0, 1);
+      gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+      gl.depthMask(false);
+      P.sky.use().set('uInvViewProj', envInvM);
+      setCommonUniforms(P.sky, tm, tSecNow, ePos, false);
+      gl.bindVertexArray(emptyVao);
+      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      gl.depthMask(true);
+
+      if (gpu.ocean) {
+        P.ocean.use().set('uViewProj', envVpM);
+        setCommonUniforms(P.ocean, tm, tSecNow, ePos, false);
+        gl.bindVertexArray(gpu.ocean.vao);
+        gl.drawArrays(gl.TRIANGLES, 0, gpu.ocean.count);
+      }
+
+      gl.activeTexture(gl.TEXTURE4);
+      const wb = gpu.wideLandBounds;
+      gl.bindTexture(gl.TEXTURE_2D, gpu.wideLandTex);
+      P.terrain.use()
+        .set('uViewProj', envVpM)
+        .set('uLandTex', 4)
+        .set('uLandBounds', wb[0], wb[1], wb[2], wb[3])
+        .set('uHasLandTex', gpu.hasWideLandTex ? 1.0 : 0.0)
+        .set('uIsWide', 1.0)
+        .set('uLandMode', gpu.wideLandMode ? 1.0 : 0.0);
+      setCommonUniforms(P.terrain, tm, tSecNow, ePos, false);
+      gl.bindVertexArray(gpu.wideTerrain.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
+
+      P.road.use().set('uViewProj', envVpM);
+      setCommonUniforms(P.road, tm, tSecNow, ePos, false);
+      gl.bindVertexArray(gpu.road.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+      // Draw surrounding Taiwan buildings into reflection probe (skip tiny roadside props for high FPS)
+      P.building.use().set('uViewProj', envVpM);
+      setCommonUniforms(P.building, tm, tSecNow, ePos, false);
+      for (const batch of gpu.props) {
+        if (!batch.instCount || !batch.isBuilding) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    gl.activeTexture(gl.TEXTURE8);
+    gl.bindTexture(gl.TEXTURE_CUBE_MAP, tEnvCube.tex);
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
+    envCubeReady = true;
   }
 
   window.__beiyi = {
@@ -3478,6 +3653,10 @@ export function bootBeiyiGame() {
       gl.activeTexture(gl.TEXTURE3);
       gl.bindTexture(gl.TEXTURE_2D, tShadow.tex);
     }
+    if (envCubeReady && tEnvCube && tEnvCube.ok) {
+      gl.activeTexture(gl.TEXTURE8);
+      gl.bindTexture(gl.TEXTURE_CUBE_MAP, tEnvCube.tex);
+    }
 
     gl.depthMask(false);
     P.sky.use().set('uInvViewProj', invVpM);
@@ -3538,10 +3717,18 @@ export function bootBeiyiGame() {
     P.prop.use().set('uViewProj', vpM);
     setCommonUniforms(P.prop, tm, tSecNow, eye);
     for (const batch of gpu.props) {
-      if (!batch.instCount) continue;
+      if (!batch.instCount || batch.isBuilding) continue;
       gl.bindVertexArray(batch.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
     }
+    P.building.use().set('uViewProj', vpM);
+    setCommonUniforms(P.building, tm, tSecNow, eye);
+    for (const batch of gpu.props) {
+      if (!batch.instCount || !batch.isBuilding) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+    P.prop.use().set('uViewProj', vpM);
     if (gpu.signs?.poles?.instCount) {
       gl.bindVertexArray(gpu.signs.poles.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, gpu.signs.poles.idxCount, gl.UNSIGNED_INT, 0, gpu.signs.poles.instCount);
@@ -3615,6 +3802,9 @@ export function bootBeiyiGame() {
         tRot[3] = ux; tRot[4] = uy; tRot[5] = uz;
         tRot[6] = fx; tRot[7] = fy; tRot[8] = fz;
         const px = rf.x + rf.rx * tc.d, py = rf.y + rf.ry * tc.d, pz = rf.z + rf.rz * tc.d;
+        if (dynRain > 0.08 && Math.abs(tc.s - phys.s) < 95 && Math.random() < dynRain * 0.42) {
+          phys.emitTrafficSpray(px, py, pz, fx, fy, fz, rx, ry, rz, tSp.halfW, tSp.halfL, tc.speed, dynRain);
+        }
         P.car
           .set('uPos', px, py, pz)
           .set('uRot', tRot)
@@ -3802,6 +3992,7 @@ export function bootBeiyiGame() {
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tBloom2.tex);
 
     const speedBlur = Math.max(0, (Math.abs(phys.v) - 24) / 48) * 0.022 * blurMul;
+    const rainWindSlant = -0.14 - phys.steer * 0.22;
     P.post.use()
       .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2)
       .set('uExposure', tm.exposure * expMul)
@@ -3810,7 +4001,8 @@ export function bootBeiyiGame() {
       .set('uGrade', tm.grade[0], tm.grade[1], tm.grade[2])
       .set('uSunScreen', sunU, sunV, sunFacing, tm.veil ?? 0.5)
       .set('uSunVeilCol', tm.veilCol[0], tm.veilCol[1], tm.veilCol[2])
-      .set('uTime', tSecNow);
+      .set('uTime', tSecNow)
+      .set('uRainCfg', dynRain, aspect, rainWindSlant, Math.min(2.0, Math.abs(phys.v) * 0.036));
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -4068,6 +4260,9 @@ export function bootBeiyiGame() {
       captureSpeedPhoto(pendingPhoto);
       pendingPhoto = null;
     }
+
+    // ========= PASS 0.5: LIVE DYNAMIC ENVIRONMENT CUBEMAP (LOW-SUN STYLE REFLECTION PROBE!) =========
+    renderEnvCubePass(tm, tSec);
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
     const drawCockpit = useCockpitCam;
