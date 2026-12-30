@@ -170,7 +170,7 @@ export function bootBeiyiGame() {
   let activeRouteId = 'shipei';
   let routeSwitching = false;
   let world = new BeiyiWorld(BEIYI_DATA);
-  let gpu = world.buildGPU(gl);
+  let gpu = world.buildGPU(gl, () => { sceneDirty = true; });
   const fleet = createVehicleFleet(gl);
   const cockpit3D = createCockpitFleet3D(gl);
   let vehicleIdx = 0;
@@ -1661,6 +1661,7 @@ export function bootBeiyiGame() {
   const elDirFwdSub   = document.getElementById('dir-fwd-sub');
   const elDirRevTitle = document.getElementById('dir-rev-title');
   const elDirRevSub   = document.getElementById('dir-rev-sub');
+  const elDataSourceNote = document.getElementById('data-source-note');
   const elBtnSmartGas  = document.getElementById('btn-smartgas');
   const elOptLandscape = document.getElementById('opt-landscape');
   const elOptAutoGas   = document.getElementById('opt-autogas');
@@ -1705,6 +1706,31 @@ export function bootBeiyiGame() {
     if (elDirFwdSub)   elDirFwdSub.textContent   = m.fwdLabel;
     if (elDirRevTitle) elDirRevTitle.textContent = `⬆ ${m.revDirTag}`;
     if (elDirRevSub)   elDirRevSub.textContent   = m.revLabel;
+    if (elDataSourceNote) {
+      const audit = m.dataAudit;
+      const auditParts = [];
+      if (audit) {
+        if (audit.penetrationCount === 0) auditParts.push('✓ 0 穿模稽核');
+        if (audit.verifiedAt) auditParts.push(audit.verifiedAt);
+      }
+      const wideTag = gpu.hasWideLandTex ? ' · 遠景 NLSC' : '';
+      const auditTxt = auditParts.length ? `（${auditParts.join(' · ')}）` : '';
+      elDataSourceNote.replaceChildren();
+      const row1 = document.createElement('div');
+      const b1 = document.createElement('b');
+      b1.textContent = `開放圖資：${m.dataSource}${wideTag}`;
+      row1.appendChild(b1);
+      if (auditTxt) {
+        const spA = document.createElement('span');
+        spA.className = 'audit-ok';
+        spA.textContent = ` ${auditTxt}`;
+        row1.appendChild(spA);
+      }
+      const row2 = document.createElement('div');
+      row2.textContent = '© NLSC / data.gov.tw / OpenStreetMap (ODbL) · 政府資料開放授權第 1 版';
+      elDataSourceNote.appendChild(row1);
+      elDataSourceNote.appendChild(row2);
+    }
   }
 
   async function switchRoute(nextRouteId) {
@@ -1724,7 +1750,7 @@ export function bootBeiyiGame() {
         if (typeof PINGLIN_DATA !== 'undefined') {
           data = PINGLIN_DATA;
         } else {
-          const mod = await import('./pinglin_data.js?v=20261229v22');
+          const mod = await import('./pinglin_data.js?v=20261230v25');
           data = mod.PINGLIN_DATA;
         }
         routeCache[id] = data;
@@ -1734,7 +1760,7 @@ export function bootBeiyiGame() {
       const oldGpu = gpu;
       activeRouteId = id;
       world = new BeiyiWorld(data);
-      gpu = world.buildGPU(gl);
+      gpu = world.buildGPU(gl, () => { sceneDirty = true; });
       oldWorld.disposeGPU(gl, oldGpu);
       phys.world = world;
       traffic = buildBeiyiTraffic();
@@ -2709,14 +2735,26 @@ export function bootBeiyiGame() {
     gl.depthMask(true);
 
     gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
-    const lb = gpu.landBounds;
+    const wbMir = gpu.wideLandBounds;
+    gl.bindTexture(gl.TEXTURE_2D, gpu.wideLandTex);
     P.terrain.use()
       .set('uViewProj', mirVpM)
       .set('uLandTex', 4)
-      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
-      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0);
+      .set('uLandBounds', wbMir[0], wbMir[1], wbMir[2], wbMir[3])
+      .set('uHasLandTex', gpu.hasWideLandTex ? 1.0 : 0.0)
+      .set('uIsWide', 1.0)
+      .set('uLandMode', gpu.wideLandMode ? 1.0 : 0.0);
     setCommonUniforms(P.terrain, tm, tSecNow, mEye);
+    gl.bindVertexArray(gpu.wideTerrain.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
+
+    const lb = gpu.landBounds;
+    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
+    P.terrain
+      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
+      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0)
+      .set('uIsWide', 0.0)
+      .set('uLandMode', gpu.landMode ? 1.0 : 0.0);
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 
@@ -2790,16 +2828,26 @@ export function bootBeiyiGame() {
     }
 
     gl.activeTexture(gl.TEXTURE4);
-    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
-    const lb = gpu.landBounds;
+    const wb = gpu.wideLandBounds;
+    gl.bindTexture(gl.TEXTURE_2D, gpu.wideLandTex);
     P.terrain.use()
       .set('uViewProj', vpM)
       .set('uLandTex', 4)
-      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
-      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0);
+      .set('uLandBounds', wb[0], wb[1], wb[2], wb[3])
+      .set('uHasLandTex', gpu.hasWideLandTex ? 1.0 : 0.0)
+      .set('uIsWide', 1.0)
+      .set('uLandMode', gpu.wideLandMode ? 1.0 : 0.0);
     setCommonUniforms(P.terrain, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.wideTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
+
+    const lb = gpu.landBounds;
+    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
+    P.terrain
+      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
+      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0)
+      .set('uIsWide', 0.0)
+      .set('uLandMode', gpu.landMode ? 1.0 : 0.0);
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 

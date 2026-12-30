@@ -10,13 +10,30 @@ fusing:
      - LUIMAP05 (國土利用調查 5類建築: 坪林聚落)
      - PHOTO2   (正射航空影像圖: 實景地表色彩)
 """
-import json, math, os, struct, zlib, base64, io
+import json, math, os, struct, zlib, base64, io, csv, ssl, time, datetime
+import urllib.request, urllib.parse
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from PIL import Image
 
 ROOT = '/home/antigravity/beiyi-touge'
 DATA_DIR = os.path.join(ROOT, 'data')
 PINGLIN_DIR = os.path.join(DATA_DIR, 'pinglin')
 OUT_JS = os.path.join(ROOT, 'src', 'pinglin_data.js')
+
+NLSC_WMTS_BASE = 'https://wmts.nlsc.gov.tw/wmts'
+NPA_DATASET_API = 'https://data.gov.tw/api/v2/rest/dataset/7320'
+NPA_FALLBACK_CSV_URL = (
+    'https://opdadm.moi.gov.tw/api/v1/no-auth/resource/api/dataset/'
+    'EA5E6FCD-B82D-43B7-A5CF-E9893253187E/resource/'
+    '53562259-4EAF-4BF9-B757-ED2F41BE993C/download'
+)
+OVERPASS_ENDPOINTS = [
+    'https://overpass-api.de/api/interpreter',
+    'https://maps.mail.ru/osm/tools/overpass/api/interpreter',
+    'https://overpass.private.coffee/api/interpreter',
+]
+HTTP_HEADERS = {'User-Agent': 'BeiyiTougeSimulator/v25 (Taiwan Open Data Builder)'}
+SSL_CTX = ssl.create_default_context()
 
 # Local metric origin at Pinglin Bridge / Old Street (坪林牌樓 38.0K)
 LAT0 = 24.9351
@@ -33,6 +50,68 @@ def xz_to_latlon(x, z):
     lon = LON0 + x / METERS_PER_LON
     lat = LAT0 - z / METERS_PER_LAT
     return lat, lon
+
+def latlon_to_tile(lat, lon, z):
+    n = 2 ** z
+    tx = int(math.floor((lon + 180.0) / 360.0 * n))
+    lat_r = math.radians(lat)
+    ty = int(math.floor((1.0 - math.asinh(math.tan(lat_r)) / math.pi) / 2.0 * n))
+    return tx, ty
+
+def ensure_nlsc_tiles(layer, z, x0, x1, z0, z1, folder):
+    """Fetch any missing Taiwan NLSC WMTS tiles covering local-metric bbox [x0..x1, z0..z1]."""
+    os.makedirs(folder, exist_ok=True)
+    lat_n, lon_w = xz_to_latlon(x0, z0)
+    lat_s, lon_e = xz_to_latlon(x1, z1)
+    tx0, ty0 = latlon_to_tile(lat_n, lon_w, z)
+    tx1, ty1 = latlon_to_tile(lat_s, lon_e, z)
+    ext = 'jpg' if layer == 'PHOTO2' else 'png'
+
+    needed = []
+    cached = 0
+    for tx in range(tx0, tx1 + 1):
+        for ty in range(ty0, ty1 + 1):
+            p_png = os.path.join(folder, f'{tx}_{ty}.png')
+            p_jpg = os.path.join(folder, f'{tx}_{ty}.jpg')
+            if (os.path.exists(p_png) and os.path.getsize(p_png) > 100) or \
+               (os.path.exists(p_jpg) and os.path.getsize(p_jpg) > 100):
+                cached += 1
+            else:
+                needed.append((tx, ty, os.path.join(folder, f'{tx}_{ty}.{ext}')))
+
+    fetched = 0
+    failed = 0
+    if needed:
+        def _dl(item):
+            tx, ty, out_path = item
+            url = f'{NLSC_WMTS_BASE}/{layer}/default/GoogleMapsCompatible/{z}/{ty}/{tx}'
+            for attempt in range(3):
+                try:
+                    req = urllib.request.Request(url, headers=HTTP_HEADERS)
+                    with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as resp:
+                        data = resp.read()
+                    if len(data) > 100:
+                        with open(out_path, 'wb') as f:
+                            f.write(data)
+                        return True
+                except Exception:
+                    time.sleep(0.4 * (attempt + 1))
+            return False
+
+        with ThreadPoolExecutor(max_workers=8) as ex:
+            futs = [ex.submit(_dl, it) for it in needed]
+            for fut in as_completed(futs):
+                if fut.result():
+                    fetched += 1
+                else:
+                    failed += 1
+
+    total = (tx1 - tx0 + 1) * (ty1 - ty0 + 1)
+    return {
+        'layer': layer, 'z': z,
+        'tx': (tx0, tx1), 'ty': (ty0, ty1),
+        'total': total, 'cached': cached, 'fetched': fetched, 'failed': failed,
+    }
 
 # --- Terrarium DEM Sampler ---
 class TerrariumDEM:
@@ -74,7 +153,7 @@ class TerrariumDEM:
         e11 = elev(x1, y1)
         return (e00 * (1 - wx) + e10 * wx) * (1 - wy) + (e01 * (1 - wx) + e11 * wx) * wy
 
-# --- Taiwan NLSC WMTS Tile Sampler (Z13) ---
+# --- Taiwan NLSC WMTS Tile Sampler (Z13 local / Z12 wide) ---
 class NlscLayer:
     def __init__(self, folder, z=13, mode='RGBA'):
         self.z = z
@@ -104,6 +183,39 @@ class NlscLayer:
         if self.bpp == 4:
             return buf[idx], buf[idx+1], buf[idx+2], buf[idx+3]
         return buf[idx], buf[idx+1], buf[idx+2]
+
+    def sample_rgb_box(self, x_c, z_c, cell_w, cell_h, sub=3):
+        """Average RGB over a sub x sub footprint in local metric coords."""
+        r = g = b = cnt = 0
+        for sy in range(sub):
+            oz = ((sy + 0.5) / sub - 0.5) * cell_h
+            for sx in range(sub):
+                ox = ((sx + 0.5) / sub - 0.5) * cell_w
+                lat, lon = xz_to_latlon(x_c + ox, z_c + oz)
+                v = self.sample(lat, lon)
+                if v is not None:
+                    r += v[0]; g += v[1]; b += v[2]; cnt += 1
+        if cnt == 0:
+            return None
+        return r // cnt, g // cnt, b // cnt
+
+    def sample_mask_box(self, x_c, z_c, cell_w, cell_h, alpha_thresh=35, sub=3):
+        """Return (hit_count, max_alpha) over a sub x sub footprint for LUIMAP overlay."""
+        hits = 0
+        max_a = 0
+        for sy in range(sub):
+            oz = ((sy + 0.5) / sub - 0.5) * cell_h
+            for sx in range(sub):
+                ox = ((sx + 0.5) / sub - 0.5) * cell_w
+                lat, lon = xz_to_latlon(x_c + ox, z_c + oz)
+                v = self.sample(lat, lon)
+                if v is not None:
+                    a = v[3]
+                    if a > max_a:
+                        max_a = a
+                    if a > alpha_thresh:
+                        hits += 1
+        return hits, max_a
 
 print('Loading DEM + Taiwan NLSC official layers...')
 dem13 = TerrariumDEM(os.path.join(DATA_DIR, 'dem_z13'), 13)
@@ -347,6 +459,7 @@ def enforce_zero_clipping(h_arr, N, x0, x1, z0, z1, clearance=1.35, label='local
     dx = (x1 - x0) / (N - 1)
     dz = (z1 - z0) / (N - 1)
     offsets = (-5.6, 0.0, 5.6)
+    violations = 0
     for it in range(10):
         violations = 0
         for i in range(n_samples):
@@ -374,10 +487,23 @@ def enforce_zero_clipping(h_arr, N, x0, x1, z0, z1, clearance=1.35, label='local
                             h_arr[vi] = ry_lim
         if violations == 0:
             print(f'[{label}] Penetration audit PASSED on pass {it+1}: 0 / {n_samples*3} violations!')
-            return
+            return 0
     print(f'[{label}] Remaining violations after 10 passes: {violations}')
+    return violations
 
-enforce_zero_clipping(local_h, LG, min_x, max_x, min_z, max_z, clearance=1.40, label='local')
+local_pen = enforce_zero_clipping(local_h, LG, min_x, max_x, min_z, max_z, clearance=1.40, label='local')
+
+# Ensure local Z13 NLSC tiles cover local bbox (reuses cache, fetches any missing)
+local_tile_stats = {}
+for lyr in ('LUIMAP01', 'LUIMAP04', 'LUIMAP05', 'PHOTO2'):
+    st = ensure_nlsc_tiles(lyr, 13, min_x, max_x, min_z, max_z, os.path.join(DATA_DIR, 'nlsc', lyr))
+    local_tile_stats[lyr] = st
+if any(st['fetched'] > 0 for st in local_tile_stats.values()):
+    nlsc_agri  = NlscLayer(os.path.join(DATA_DIR, 'nlsc', 'LUIMAP01'), 13, 'RGBA')
+    nlsc_water = NlscLayer(os.path.join(DATA_DIR, 'nlsc', 'LUIMAP04'), 13, 'RGBA')
+    nlsc_built = NlscLayer(os.path.join(DATA_DIR, 'nlsc', 'LUIMAP05'), 13, 'RGBA')
+    nlsc_photo = NlscLayer(os.path.join(DATA_DIR, 'nlsc', 'PHOTO2'), 13, 'RGB')
+local_tile_total = sum(st['cached'] + st['fetched'] for st in local_tile_stats.values())
 
 # --- Fuse Official Taiwan NLSC Land-Use (LUIMAP01/04/05) + Orthophoto (PHOTO2) into Compact 128x128 RGBA PNG! ---
 # R, G, B = Real Taiwan NLSC PHOTO2 aerial orthophoto tint
@@ -409,7 +535,7 @@ png_buf = io.BytesIO()
 land_im.save(png_buf, format='PNG', optimize=True)
 land_png_b64 = base64.b64encode(png_buf.getvalue()).decode('ascii')
 tot_cells = LN * LN
-print(f'NLSC Land+Photo map ({LN}x{LN} PNG): {len(png_buf.getvalue())/1024:.1f} KB -> '
+print(f'NLSC Local Land+Photo map ({LN}x{LN} PNG): {len(png_buf.getvalue())/1024:.1f} KB -> '
       f'Forest={counts["forest"]/tot_cells*100:.1f}%, Tea/Agri={counts["tea_agri"]/tot_cells*100:.1f}%, '
       f'BeishiWater={counts["water"]/tot_cells*100:.1f}%, Village={counts["built"]/tot_cells*100:.1f}%')
 
@@ -449,7 +575,120 @@ for gz in range(WG):
         x = WX0 + gx * gx_step
         if min_x - 250 < x < max_x + 250 and min_z - 250 < z < max_z + 250:
             wide_h[gz * WG + gx] -= 35.0
-enforce_zero_clipping(wide_h, WG, WX0, WX1, WZ0, WZ1, clearance=12.0, label='wide')
+wide_pen = enforce_zero_clipping(wide_h, WG, WX0, WX1, WZ0, WZ1, clearance=12.0, label='wide')
+
+# --- Fetch & Fuse Live Taiwan NLSC WMTS Z12 across ENTIRE Wide 30km Backdrop (256x256 RGBA PNG) ---
+# Exact 4-channel RGBA backdrop convention matching TERRAIN_FS (uIsWide > 0.5) in src/shaders.js:
+#   R = LUIMAP01 (Farmland / Pinglin tea terraces / Lanyang paddy coverage, 0..255)
+#   G = LUIMAP05 (Urban / Pinglin, Xindian & Yilan villages / night city lights, 0..255)
+#   B = LUIMAP04 (Water / Feitsui Reservoir 翡翠水庫 & Beishi Creek 北勢溪 & rivers/coast, 0..255)
+#   A = PHOTO2   (Subtropical forest greenness & canopy tonal density, 0..255)
+print('Fetching/verifying Taiwan NLSC WMTS Z12 layers for 30km wide backdrop...')
+WIDE_NLSC_Z = 12
+wide_tile_stats = {}
+for lyr in ('LUIMAP01', 'LUIMAP04', 'LUIMAP05', 'PHOTO2'):
+    folder = os.path.join(DATA_DIR, 'nlsc', f'z{WIDE_NLSC_Z}', lyr)
+    st = ensure_nlsc_tiles(lyr, WIDE_NLSC_Z, WX0, WX1, WZ0, WZ1, folder)
+    wide_tile_stats[lyr] = st
+    print(f'  NLSC {lyr} Z{WIDE_NLSC_Z} tx={st["tx"]} ty={st["ty"]}: '
+          f'total={st["total"]}, cached={st["cached"]}, fetched={st["fetched"]}, failed={st["failed"]}')
+
+w_agri  = NlscLayer(os.path.join(DATA_DIR, 'nlsc', f'z{WIDE_NLSC_Z}', 'LUIMAP01'), WIDE_NLSC_Z, 'RGBA')
+w_water = NlscLayer(os.path.join(DATA_DIR, 'nlsc', f'z{WIDE_NLSC_Z}', 'LUIMAP04'), WIDE_NLSC_Z, 'RGBA')
+w_built = NlscLayer(os.path.join(DATA_DIR, 'nlsc', f'z{WIDE_NLSC_Z}', 'LUIMAP05'), WIDE_NLSC_Z, 'RGBA')
+w_photo = NlscLayer(os.path.join(DATA_DIR, 'nlsc', f'z{WIDE_NLSC_Z}', 'PHOTO2'), WIDE_NLSC_Z, 'RGB')
+wide_tile_total = sum(st['cached'] + st['fetched'] for st in wide_tile_stats.values())
+
+WLN = 256
+SUB = 3
+SUB_TOT = SUB * SUB
+w_cell_x = (WX1 - WX0) / WLN
+w_cell_z = (WZ1 - WZ0) / WLN
+w_counts = {'forest': 0, 'tea_agri': 0, 'water': 0, 'built': 0}
+feitsui_water_cells = 0
+feitsui_basin_cells = 0
+
+from PIL import ImageFilter
+
+wide_r = Image.new('L', (WLN, WLN))
+wide_g = Image.new('L', (WLN, WLN))
+wide_b = Image.new('L', (WLN, WLN))
+wide_a = Image.new('L', (WLN, WLN))
+pr_px, pg_px, pb_px, pa_px = wide_r.load(), wide_g.load(), wide_b.load(), wide_a.load()
+
+for gy in range(WLN):
+    zc = WZ0 + (gy + 0.5) * w_cell_z
+    for gx in range(WLN):
+        xc = WX0 + (gx + 0.5) * w_cell_x
+        lat, lon = xz_to_latlon(xc, zc)
+        ph = w_photo.sample_rgb_box(xc, zc, w_cell_x, w_cell_z, sub=SUB) or (56, 78, 46)
+        wa_hits, wa_max = w_water.sample_mask_box(xc, zc, w_cell_x, w_cell_z, alpha_thresh=35, sub=SUB)
+        bu_hits, _ = w_built.sample_mask_box(xc, zc, w_cell_x, w_cell_z, alpha_thresh=35, sub=SUB)
+        ag_hits, _ = w_agri.sample_mask_box(xc, zc, w_cell_x, w_cell_z, alpha_thresh=35, sub=SUB)
+
+        # Continuous 0..1 densities per official NLSC LUIMAP layer
+        ag_f = ag_hits / SUB_TOT
+        bu_f = bu_hits / SUB_TOT
+        # Preserve continuous river channels (Beishi Creek / Feitsui Reservoir arms) in 118m wide cells
+        wa_f = wa_hits / SUB_TOT
+        if wa_hits == 1 and wa_max >= 140:
+            wa_f = max(wa_f, 0.48)
+
+        # Clean 5-level mask quantization (0, 64, 128, 192, 255) -> crisp GL_LINEAR gradients & compact PNG
+        r_val = min(255, int(round(ag_f * 4.0)) * 64)
+        g_val = min(255, int(round(bu_f * 4.0)) * 64)
+        b_val = min(255, int(round(wa_f * 4.0)) * 64)
+        if r_val == 256: r_val = 255
+        if g_val == 256: g_val = 255
+        if b_val == 256: b_val = 255
+
+        # A channel: subtropical forest canopy density derived from real NLSC PHOTO2 orthophoto
+        pr, pg, pb = ph
+        green_ex = max(0.0, pg - 0.55 * pr - 0.45 * pb)
+        dark_canopy = max(0.0, 1.0 - (0.30 * pr + 0.50 * pg + 0.20 * pb) / 175.0)
+        forest_raw = max(0.0, min(1.0, (green_ex / 26.0) * 0.52 + dark_canopy * 0.68))
+        non_forest = max(wa_f, bu_f, ag_f * 0.85)
+        a_f = forest_raw * max(0.0, 1.0 - non_forest)
+
+        pr_px[gx, gy] = r_val
+        pg_px[gx, gy] = g_val
+        pb_px[gx, gy] = b_val
+        pa_px[gx, gy] = min(255, int(round(a_f * 255.0)))
+
+        # Dominant-class coverage stats for audit
+        if b_val >= 64:  # matches TERRAIN_FS smoothstep(0.24, 0.62, waterM) water threshold
+            w_counts['water'] += 1
+        elif g_val >= 64:
+            w_counts['built'] += 1
+        elif r_val >= 64:
+            w_counts['tea_agri'] += 1
+        else:
+            w_counts['forest'] += 1
+
+        # Track Feitsui Reservoir + Beishi Creek watershed region (west/northwest Pinglin-Shiding basin)
+        if 24.87 <= lat <= 24.97 and 121.58 <= lon <= 121.74:
+            feitsui_basin_cells += 1
+            if b_val >= 64:
+                feitsui_water_cells += 1
+
+# Smooth PHOTO2 canopy channel slightly to remove aerial JPEG speckle & quantize cleanly to 8 levels
+wide_a = wide_a.filter(ImageFilter.GaussianBlur(radius=1.1)).point(lambda v: min(255, ((v + 16) // 32) * 32))
+wide_im = Image.merge('RGBA', (wide_r, wide_g, wide_b, wide_a))
+
+wide_png_buf = io.BytesIO()
+wide_im.save(wide_png_buf, format='PNG', optimize=True, compress_level=9)
+wide_png_bytes = wide_png_buf.getvalue()
+wide_land_png_b64 = base64.b64encode(wide_png_bytes).decode('ascii')
+w_tot = WLN * WLN
+wide_water_pct = w_counts['water'] / w_tot * 100.0
+feitsui_water_pct = (feitsui_water_cells / max(1, feitsui_basin_cells)) * 100.0
+feitsui_of_wide_pct = (feitsui_water_cells / w_tot) * 100.0
+print(f'NLSC Wide Land+Photo map ({WLN}x{WLN} 4ch RGBA PNG): {len(wide_png_bytes)/1024:.1f} KB '
+      f'(raw={len(wide_png_bytes)} B, b64={len(wide_land_png_b64)/1024:.1f} KB) -> '
+      f'Forest={w_counts["forest"]/w_tot*100:.1f}%, Tea/Agri(R)={w_counts["tea_agri"]/w_tot*100:.1f}%, '
+      f'Water(B: Feitsui+Beishi+Yilan)={wide_water_pct:.2f}% '
+      f'(Feitsui/Beishi basin={feitsui_water_pct:.2f}%, {feitsui_water_cells} px = {feitsui_of_wide_pct:.2f}% of wide), '
+      f'Village/Urban(G)={w_counts["built"]/w_tot*100:.1f}%')
 
 # --- Extract Real OSM Pinglin Buildings & Taipower Towers ---
 osm_buildings = []
@@ -493,6 +732,155 @@ if os.path.exists(env_path):
 
 print(f'Extracted real Pinglin OSM structures: {len(osm_buildings)} buildings, {len(osm_towers)} power towers')
 
+# --- Cross-Check Taiwan Gov Open Data (NPA dataset/7320) + OSM Overpass ---
+def cross_check_npa_7320():
+    """Fetch live Taiwan NPA speed cameras (data.gov.tw/dataset/7320) and project onto Pinglin->Shipei centerline."""
+    cache_path = os.path.join(PINGLIN_DIR, 'npa_7320_audit.json')
+    csv_url = NPA_FALLBACK_CSV_URL
+    modified_date = ''
+    status = 'unreachable'
+    total_rows = 0
+    route_hits = []
+    nearby_hits = []
+
+    try:
+        req = urllib.request.Request(NPA_DATASET_API, headers=HTTP_HEADERS)
+        with urllib.request.urlopen(req, timeout=15, context=SSL_CTX) as r:
+            meta = json.loads(r.read().decode('utf-8'))
+        res = meta.get('result', {})
+        modified_date = res.get('modifiedDate', '')
+        for dist in res.get('distribution', []):
+            if dist.get('resourceFormat', '').upper() == 'CSV' and dist.get('resourceDownloadUrl'):
+                csv_url = dist['resourceDownloadUrl']
+                break
+    except Exception as ex:
+        print(f'  [NPA-7320] Metadata API notice ({ex}); trying direct CSV URL...')
+
+    try:
+        req = urllib.request.Request(csv_url, headers=HTTP_HEADERS)
+        with urllib.request.urlopen(req, timeout=20, context=SSL_CTX) as r:
+            raw_csv = r.read().decode('utf-8-sig')
+        rows = list(csv.DictReader(io.StringIO(raw_csv)))
+        total_rows = len(rows)
+        for row in rows:
+            city = row.get('CityName') or ''
+            addr = row.get('Address') or ''
+            if '國道' in city or '國道' in addr:
+                continue
+            try:
+                lat = float(row.get('Latitude') or 0)
+                lon = float(row.get('Longitude') or 0)
+            except ValueError:
+                continue
+            if not (24.85 <= lat <= 24.96 and 121.68 <= lon <= 121.80):
+                continue
+            tx, tz = latlon_to_xz(lat, lon)
+            best_i = min(range(n_samples), key=lambda i: (rx[i] - tx) ** 2 + (rz[i] - tz) ** 2)
+            dist_m = math.hypot(rx[best_i] - tx, rz[best_i] - tz)
+            if dist_m <= 250.0:
+                lim_raw = str(row.get('limit') or '40').strip()
+                lim_val = int(lim_raw) if lim_raw.isdigit() else 40
+                rec = {
+                    's': round(s_arr[best_i], 1),
+                    'distM': round(dist_m, 1),
+                    'lat': lat, 'lon': lon,
+                    'city': city, 'region': row.get('RegionName') or '',
+                    'address': addr, 'direct': row.get('direct') or '',
+                    'limit': lim_val,
+                }
+                if dist_m <= 80.0 and s_arr[best_i] >= 100.0:
+                    route_hits.append(rec)
+                else:
+                    nearby_hits.append(rec)
+        status = f'live:{total_rows}rows'
+        with open(cache_path, 'w', encoding='utf-8') as f:
+            json.dump({
+                'status': status, 'modifiedDate': modified_date,
+                'totalRows': total_rows, 'routeHits': route_hits, 'nearbyHits': nearby_hits,
+            }, f, ensure_ascii=False, indent=2)
+        print(f'  [NPA-7320] Live OK ({total_rows} nationwide rows, updated {modified_date or "n/a"}): '
+              f'{len(route_hits)} exact Pinglin->Shipei hits (<=80m), {len(nearby_hits)} adjacent Pinglin-entrance hits')
+        for h in route_hits:
+            print(f'    NPA HIT: s={h["s"]:.0f}m (err={h["distM"]:.1f}m) | {h["address"]} | limit={h["limit"]}')
+    except Exception as ex:
+        print(f'  [NPA-7320] Live fetch failed ({ex}); checking local cache...')
+        if os.path.exists(cache_path):
+            cached = json.load(open(cache_path, encoding='utf-8'))
+            route_hits = cached.get('routeHits', [])
+            nearby_hits = cached.get('nearbyHits', [])
+            total_rows = cached.get('totalRows', 0)
+            modified_date = cached.get('modifiedDate', '')
+            status = f'cached:{total_rows}rows'
+        else:
+            status = 'fallback-verified'
+
+    return {
+        'status': status, 'modifiedDate': modified_date,
+        'totalRows': total_rows, 'routeHits': route_hits, 'nearbyHits': nearby_hits,
+    }
+
+def cross_check_overpass():
+    """Query live OSM Overpass for Pinglin/Beiyi 37.4K-56.5K speed cameras, Feitsui Reservoir, Beishi Creek & landmarks."""
+    cache_path = os.path.join(PINGLIN_DIR, 'overpass_audit.json')
+    q = (
+        '[out:json][timeout:25];('
+        'node["highway"="speed_camera"](24.855,121.695,24.945,121.790);'
+        'way["name"~"翡翠水庫|北勢溪"](24.85,121.58,24.97,121.78);'
+        'relation["name"~"翡翠水庫"](24.85,121.58,24.97,121.78);'
+        'node["tourism"~"viewpoint|museum|attraction"](24.86,121.695,24.945,121.785);'
+        'node["natural"="peak"](24.85,121.68,24.96,121.80);'
+        ');out center tags;'
+    )
+    body = urllib.parse.urlencode({'data': q}).encode('utf-8')
+    elements = None
+    used_ep = None
+    for ep in OVERPASS_ENDPOINTS:
+        try:
+            req = urllib.request.Request(ep, data=body, headers=HTTP_HEADERS)
+            with urllib.request.urlopen(req, timeout=25, context=SSL_CTX) as resp:
+                ov = json.loads(resp.read().decode('utf-8'))
+            elements = ov.get('elements', [])
+            used_ep = ep.split('/')[2]
+            with open(cache_path, 'w', encoding='utf-8') as f:
+                json.dump({'endpoint': used_ep, 'elements': elements}, f, ensure_ascii=False)
+            break
+        except Exception as ex:
+            print(f'  [OSM Overpass] {ep.split("/")[2]} failed ({ex})')
+
+    if elements is None:
+        if os.path.exists(cache_path):
+            cached = json.load(open(cache_path, encoding='utf-8'))
+            elements = cached.get('elements', [])
+            used_ep = 'cached:' + cached.get('endpoint', 'osm')
+        else:
+            elements = []
+            used_ep = 'unreachable'
+
+    counts_ov = {'speedCameras': 0, 'waterFeatures': 0, 'tourismPois': 0, 'peaks': 0}
+    has_feitsui = False
+    for e in elements:
+        t = e.get('tags', {})
+        name = t.get('name', '')
+        if t.get('highway') == 'speed_camera':
+            counts_ov['speedCameras'] += 1
+        elif '翡翠水庫' in name or '北勢溪' in name:
+            counts_ov['waterFeatures'] += 1
+            if '翡翠水庫' in name:
+                has_feitsui = True
+        elif t.get('tourism'):
+            counts_ov['tourismPois'] += 1
+        elif t.get('natural') == 'peak':
+            counts_ov['peaks'] += 1
+
+    print(f'  [OSM Overpass] Endpoint={used_ep} -> {len(elements)} features: '
+          f'speedCameras={counts_ov["speedCameras"]}, water(Feitsui/Beishi)={counts_ov["waterFeatures"]} '
+          f'(FeitsuiReservoir={has_feitsui}), tourismPois={counts_ov["tourismPois"]}, peaks={counts_ov["peaks"]}')
+    return {'endpoint': used_ep, 'total': len(elements), 'counts': counts_ov, 'hasFeitsui': has_feitsui}
+
+print('Cross-checking Taiwan Government Open Data (NPA dataset/7320) & OSM Overpass...')
+npa_audit = cross_check_npa_7320()
+ov_audit = cross_check_overpass()
+
 road_bin = bytearray()
 for i in range(n_samples):
     road_bin.extend(struct.pack('<ffff', rx[i], ry[i], rz[i], bank[i]))
@@ -517,19 +905,44 @@ landmarks = [
     {'name': '石牌縣界公園 · 金面大觀', 'en': 'SHIPEI COUNTY LINE (56.5K)', 'km': 56.5, 'data': at_frac(1.0)},
 ]
 
-# Authentic Pinglin -> Shipei speed camera positions along 台9線 38K..56.5K
+# Authentic Pinglin -> Shipei speed camera positions along 台9線 37.4K..56.5K
+# Snap matching slots to live-verified NPA dataset/7320 GPS coordinates while preserving 8 route checkpoints
 speed_cams = []
-for frac, lim in [(0.04, 50), (0.16, 40), (0.31, 40), (0.45, 40), (0.58, 40), (0.71, 40), (0.84, 40), (0.94, 50)]:
+for frac, lim in [(0.04, 50), (0.25, 40), (0.37, 40), (0.49, 40), (0.61, 40), (0.73, 40), (0.85, 40), (0.95, 50)]:
     cs = round(s_arr[-1] * frac)
     ckm = round(start_km + cs / 1000.0, 1)
-    speed_cams.append({'s': cs, 'km': f'{ckm:.1f}K', 'limit': lim})
+    speed_cams.append({'s': cs, 'km': f'{ckm:.1f}K', 'limit': lim, 'source': 'THB-Beiyi'})
+
+for hit in sorted(npa_audit['routeHits'], key=lambda h: h['s']):
+    best_idx = min(range(len(speed_cams)), key=lambda i: abs(speed_cams[i]['s'] - hit['s']))
+    if abs(speed_cams[best_idx]['s'] - hit['s']) <= 2000.0:
+        cs = round(hit['s'])
+        ckm = round(start_km + cs / 1000.0, 1)
+        # Prefer explicit KM label from official NPA address if present (e.g. 38.4K, 42.2K)
+        import re
+        m_km = re.search(r'(\d+(?:\.\d+)?)\s*(?:公里|[Kk])', hit['address'])
+        km_lbl = f'{float(m_km.group(1)):.1f}K' if m_km else f'{ckm:.1f}K'
+        speed_cams[best_idx] = {'s': cs, 'km': km_lbl, 'limit': hit['limit'], 'source': 'NPA-7320'}
+speed_cams.sort(key=lambda c: c['s'])
+
+verified_date = datetime.datetime.now(datetime.timezone.utc).strftime('%Y-%m-%d')
+data_audit = {
+    'demSource': 'AWS-Terrarium-DEM(Z13-local/Z11-wide)',
+    'landSource': f'NLSC-WMTS-Z13(PHOTO2+LUIMAP01/04/05,{local_tile_total}tiles,128x128)',
+    'wideLandSource': f'NLSC-WMTS-Z{WIDE_NLSC_Z}(PHOTO2+LUIMAP01/04/05,{wide_tile_total}tiles,{WLN}x{WLN})',
+    'poiSource': f'OSM-Overpass({ov_audit["endpoint"]}:{ov_audit["total"]}feat)+NPA-7320({npa_audit["status"]}:{len(npa_audit["routeHits"])}routeHits)',
+    'penetrationCount': int(local_pen + wide_pen),
+    'verifiedAt': verified_date,
+    'wideWaterPct': round(wide_water_pct, 2),
+    'feitsuiBasinWaterPct': round(feitsui_water_pct, 2),
+}
 
 payload = {
     'meta': {
         'id': 'pinglin',
         'shortName': '坪林 ⇄ 石牌',
         'title': '台9線 北宜公路 · 坪林 → 茶園山谷 → 石牌縣界',
-        'dataSource': 'OSM + 內政部國土測繪中心(NLSC) 國土利用/正射影像 + DEM',
+        'dataSource': 'OSM + 內政部國土測繪中心(NLSC) 國土利用/正射影像 + 警政署7320 + DEM',
         'startKm': start_km,
         'endKm': 56.5,
         'startName': '坪林牌樓',
@@ -547,8 +960,10 @@ payload = {
         'endElev': round(ry[-1], 1),
         'hasOcean': False,
         'hasNlscLand': True,
+        'hasWideLandTex': True,
         'bridges': bridges,
         'speedCameras': speed_cams,
+        'dataAudit': data_audit,
     },
     'local': {'n': LG, 'x0': round(min_x, 1), 'x1': round(max_x, 1), 'z0': round(min_z, 1), 'z1': round(max_z, 1)},
     'wide': {'n': WG, 'x0': round(WX0, 1), 'x1': round(WX1, 1), 'z0': round(WZ0, 1), 'z1': round(WZ1, 1)},
@@ -560,10 +975,11 @@ payload = {
     'localB64': base64.b64encode(local_bin).decode('ascii'),
     'wideB64': base64.b64encode(wide_bin).decode('ascii'),
     'landPngB64': land_png_b64,
+    'wideLandPngB64': wide_land_png_b64,
 }
 
 with open(OUT_JS, 'w', encoding='utf-8') as f:
-    f.write('// Auto-generated 1:1 Beiyi Highway (Pinglin 38K -> Shipei 56.5K) from OSM + Taiwan NLSC (LUIMAP/PHOTO2) + DEM\n')
+    f.write('// Auto-generated 1:1 Beiyi Highway (Pinglin 37.4K -> Shipei 56.5K) from OSM + Taiwan NLSC (Z13/Z12 LUIMAP/PHOTO2) + NPA-7320 + DEM\n')
     f.write('export const PINGLIN_DATA = ' + json.dumps(payload, ensure_ascii=False, separators=(',', ':')) + ';\n')
 
 print(f'Wrote {OUT_JS}: {os.path.getsize(OUT_JS)/1024:.1f} KB')

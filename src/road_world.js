@@ -42,7 +42,8 @@ export class BeiyiWorld {
       fwdDirTag: rawMeta.fwdDirTag || '正向下坡',
       revDirTag: rawMeta.revDirTag || '反向挑戰',
       hasOcean: rawMeta.hasOcean !== false,
-      hasNlscLand: !!rawMeta.hasNlscLand,
+      hasNlscLand: !!(rawMeta.hasNlscLand || data.landPngB64),
+      hasWideLandTex: !!(rawMeta.hasWideLandTex || data.wideLandPngB64),
       bridges: rawMeta.bridges || [],
       ...rawMeta,
     };
@@ -200,15 +201,15 @@ export class BeiyiWorld {
     return (h00 * (1 - wx) + h10 * wx) * (1 - wz) + (h01 * (1 - wx) + h11 * wx) * wz;
   }
 
-  buildGPU(gl) {
+  buildGPU(gl, onTexReady = null) {
     const road = this._buildRoadMesh(gl);
     const leafTex = this._createFoliageAtlas(gl);
     const foliage = this._buildBotanicalFoliage(gl);
-    const landTex = this._createLandTex(gl);
     const signTex = this._createSignAtlas(gl);
     const signs = this._buildRoadSigns(gl);
     const lm = this.localMeta;
-    return {
+    const wm = this.wideMeta;
+    const gpu = {
       road,
       localTerrain: this._buildHeightmapMesh(gl, this.localH, this.localMeta),
       wideTerrain: this._buildHeightmapMesh(gl, this.wideH, this.wideMeta),
@@ -216,32 +217,71 @@ export class BeiyiWorld {
       props: this._buildInstancedProps(gl),
       foliage,
       leafTex,
-      landTex,
+      landTex: null,
+      wideLandTex: null,
       signTex,
       signs,
       hasLandTex: !!this.data.landPngB64,
+      landMode: 0,
       landBounds: [lm.x0, lm.z0, 1.0 / Math.max(1, lm.x1 - lm.x0), 1.0 / Math.max(1, lm.z1 - lm.z0)],
+      hasWideLandTex: !!this.data.wideLandPngB64,
+      wideLandMode: 1,
+      wideLandBounds: [wm.x0, wm.z0, 1.0 / Math.max(1, wm.x1 - wm.x0), 1.0 / Math.max(1, wm.z1 - wm.z0)],
     };
+    gpu.landTex = this._createLandTex(gl, this.data.landPngB64, [56, 78, 46, 0], (m) => { gpu.landMode = m; }, onTexReady);
+    gpu.wideLandTex = this._createLandTex(gl, this.data.wideLandPngB64, [0, 0, 0, 0], (m) => { gpu.wideLandMode = m; }, onTexReady);
+    this.gpu = gpu;
+    return gpu;
   }
 
-  _createLandTex(gl) {
+  _detectLandMode(img) {
+    // Auto-detect PNG encoding: 0 = RGB PHOTO2 orthophoto + A discrete biome (0..4/85/170/255); 1 = 4-channel RGBA masks (R=agri, G=urban, B=water, A=forest)
+    try {
+      const w = Math.min(64, img.width || 64);
+      const h = Math.min(64, img.height || 64);
+      const cv = document.createElement('canvas');
+      cv.width = w; cv.height = h;
+      const ctx = cv.getContext('2d', { willReadFrequently: true });
+      if (!ctx) return 0;
+      ctx.imageSmoothingEnabled = false;
+      ctx.drawImage(img, 0, 0, w, h);
+      const d = ctx.getImageData(0, 0, w, h).data;
+      const total = w * h;
+      let discreteA = 0, pureForestA = 0;
+      for (let i = 0; i < d.length; i += 4) {
+        const r = d[i], g = d[i + 1], b = d[i + 2], a = d[i + 3];
+        const distBio = Math.min(a, Math.abs(a - 85), Math.abs(a - 170), Math.abs(a - 255));
+        if (distBio <= 6) discreteA++;
+        if (a > 20 && r <= 8 && g <= 8 && b <= 8) pureForestA++;
+      }
+      if (pureForestA / total > 0.10) return 1;
+      if (discreteA / total > 0.92) return 0;
+      return 1;
+    } catch {
+      return 0;
+    }
+  }
+
+  _createLandTex(gl, b64, fallbackRGBA, onMode = null, onTexReady = null) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
-    // 1x1 fallback pixel (forest biome = 0) so shader is immediately valid before PNG decode finishes
-    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array([56, 78, 46, 0]));
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(fallbackRGBA));
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    if (this.data.landPngB64 && typeof Image !== 'undefined') {
+    if (b64 && typeof Image !== 'undefined') {
       const img = new Image();
       img.onload = () => {
         if (!gl.isTexture(tex)) return;
+        if (onMode) onMode(this._detectLandMode(img));
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
         gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+        onTexReady?.();
       };
-      img.src = 'data:image/png;base64,' + this.data.landPngB64;
+      img.src = 'data:image/png;base64,' + b64;
     }
     return tex;
   }
@@ -268,6 +308,7 @@ export class BeiyiWorld {
     }
     if (gpu.leafTex) gl.deleteTexture(gpu.leafTex);
     if (gpu.landTex) gl.deleteTexture(gpu.landTex);
+    if (gpu.wideLandTex) gl.deleteTexture(gpu.wideLandTex);
     if (gpu.signTex) gl.deleteTexture(gpu.signTex);
   }
 

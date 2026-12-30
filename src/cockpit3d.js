@@ -240,7 +240,7 @@ function buildCarCabin3D(gl, id) {
   const isJdm   = id === 'jdm';
   const isSuv   = id === 'suv';
   const isBlue  = id === 'truck';
-  const isHeavy = id === 'dump' || id === 'cargo';
+  const isHeavy = id === 'dump' || id === 'bigtruck';
 
   const dashCol   = isJdm ? [0.11, 0.115, 0.128] : (isSuv ? [0.145, 0.135, 0.122] : (isBlue ? [0.12, 0.145, 0.185] : [0.115, 0.125, 0.14]));
   const lowerCol  = [0.055, 0.06, 0.07];
@@ -285,11 +285,18 @@ function buildCarCabin3D(gl, id) {
   cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
   cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04);
 
-  // 4) Right Exterior Side Mirror outside right A-pillar window (body-colored cap + LIVE mirror!)
-  const smX = pillBotX_R + 0.10, smY = -0.04, smZ = 0.84;
-  cab.box(smX, smY, smZ + 0.022, 0.076, 0.048, 0.022, 1, 1, 1, 0.95, 4, 0, 0, -0.18, 0);
-  cab.box(smX - 0.004, smY, smZ + 0.005, 0.070, 0.043, 0.008, 0.06, 0.065, 0.075, 0.72, 0, 0, 0, -0.18, 0);
-  cab.screenQuad(smX - 0.006, smY, smZ - 0.004, 0.124, 0.072, 6, 0.0, -0.18);
+  // 4) Right Exterior Side Mirror outside right A-pillar window (body-colored cap + LIVE mirror; tall West-Coast mirror on heavy trucks!)
+  const smX = pillBotX_R + 0.10, smY = isHeavy ? 0.03 : -0.04, smZ = 0.84;
+  if (isHeavy) {
+    cab.tube([pillBotX_R - 0.01, smY + 0.12, smZ + 0.02], [smX, smY + 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
+    cab.tube([pillBotX_R - 0.01, smY - 0.12, smZ + 0.02], [smX, smY - 0.12, smZ + 0.02], 0.009, 0.009, 6, 0.38, 0.42, 0.46, 0.85, 2);
+    cab.box(smX, smY, smZ + 0.014, 0.056, 0.125, 0.016, 0.06, 0.065, 0.075, 0.78, 0, 0, 0, -0.18, 0);
+    cab.screenQuad(smX - 0.005, smY, smZ - 0.005, 0.094, 0.220, 6, 0.0, -0.18);
+  } else {
+    cab.box(smX, smY, smZ + 0.022, 0.076, 0.048, 0.022, 1, 1, 1, 0.95, 4, 0, 0, -0.18, 0);
+    cab.box(smX - 0.004, smY, smZ + 0.005, 0.070, 0.043, 0.008, 0.06, 0.065, 0.075, 0.72, 0, 0, 0, -0.18, 0);
+    cab.screenQuad(smX - 0.006, smY, smZ - 0.004, 0.124, 0.072, 6, 0.0, -0.18);
+  }
 
   // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
   cab.box(0.10, -0.42, 0.73, 0.98, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
@@ -507,7 +514,7 @@ function buildMotoCabin3D(gl, id) {
 }
 
 export function createCockpitFleet3D(gl) {
-  const ids = ['jdm', 'superbike', 'scooter', 'suv', 'truck', 'dump', 'cargo'];
+  const ids = ['jdm', 'superbike', 'scooter', 'suv', 'truck', 'dump', 'bigtruck'];
   const map = {};
   for (const id of ids) {
     map[id] = (id === 'superbike' || id === 'scooter')
