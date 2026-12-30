@@ -205,6 +205,8 @@ export class BeiyiWorld {
     const leafTex = this._createFoliageAtlas(gl);
     const foliage = this._buildBotanicalFoliage(gl);
     const landTex = this._createLandTex(gl);
+    const signTex = this._createSignAtlas(gl);
+    const signs = this._buildRoadSigns(gl);
     const lm = this.localMeta;
     return {
       road,
@@ -215,6 +217,8 @@ export class BeiyiWorld {
       foliage,
       leafTex,
       landTex,
+      signTex,
+      signs,
       hasLandTex: !!this.data.landPngB64,
       landBounds: [lm.x0, lm.z0, 1.0 / Math.max(1, lm.x1 - lm.x0), 1.0 / Math.max(1, lm.z1 - lm.z0)],
     };
@@ -257,8 +261,13 @@ export class BeiyiWorld {
     delMesh(gpu.ocean);
     for (const p of (gpu.props || [])) delMesh(p);
     for (const f of (gpu.foliage || [])) delMesh(f);
+    if (gpu.signs) {
+      delMesh(gpu.signs.panels);
+      delMesh(gpu.signs.poles);
+    }
     if (gpu.leafTex) gl.deleteTexture(gpu.leafTex);
     if (gpu.landTex) gl.deleteTexture(gpu.landTex);
+    if (gpu.signTex) gl.deleteTexture(gpu.signTex);
   }
 
   _buildRoadMesh(gl) {
@@ -893,14 +902,15 @@ export class BeiyiWorld {
       prevPole = curPole;
     }
 
-    // Authentic 3-Tier 台9線 Highway KM Posts every 500m (台9線 57K..68.5K)
-    for (let s = 500; s < this.lengthM - 100; s += 500) {
+    // Authentic 3-Tier 台9線 Highway KM Posts every 250m on BOTH shoulders!
+    for (let s = 250; s < this.lengthM - 100; s += 250) {
       this.sampleRoad(s, rf);
-      const wx = rf.x + rf.rx * 5.25;
-      const wy = rf.y + rf.ry * 5.25;
-      const wz = rf.z + rf.rz * 5.25;
-      const yaw = Math.atan2(-rf.fx, -rf.fz);
-      kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+      const yawF = Math.atan2(-rf.fx, -rf.fz);
+      kms.push(rf.x + rf.rx * 5.25, rf.y + rf.ry * 5.25, rf.z + rf.rz * 5.25, yawF, 1, 1, 1, 0.5);
+      if (s % 500 === 0) {
+        const yawR = Math.atan2(rf.fx, rf.fz);
+        kms.push(rf.x - rf.rx * 5.25, rf.y - rf.ry * 5.25, rf.z - rf.rz * 5.25, yawR, 1, 1, 1, 0.5);
+      }
     }
 
     // Average Speed Camera Gantries evenly along route + Finish/Start Line (with 85m runoff!)
@@ -1550,5 +1560,364 @@ export class BeiyiWorld {
       uploadLeafBatch(fernTreeM, fernTrees),
       uploadLeafBatch(undergrowthM, undergrowths),
     ];
+  }
+
+  // ===== PROCEDURAL 1024x512 TAIWAN 台9線 HIGHWAY SIGNBOARD ATLAS (WARNING + ROUTE DISTANCE BOARDS!) =====
+  _createSignAtlas(gl) {
+    const W = 1024, H = 512;
+    const cw = 256, ch = 128;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, W, H);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    const drawWarnTri = (col, row, drawIcon, label, subBg = '#f8fafc', subCol = '#0f172a') => {
+      const ox = col * cw, oy = row * ch;
+      c.save();
+      c.translate(ox, oy);
+      // Authentic Taiwan Red-Border White Triangle (centered upper portion)
+      const cx = 128, topY = 8, botY = 92, halfW = 50;
+      c.beginPath();
+      c.moveTo(cx, topY);
+      c.lineTo(cx + halfW, botY);
+      c.lineTo(cx - halfW, botY);
+      c.closePath();
+      c.fillStyle = '#ffffff';
+      c.fill();
+      c.lineWidth = 9;
+      c.lineJoin = 'round';
+      c.strokeStyle = '#dc2626';
+      c.stroke();
+      drawIcon(c, cx, 60);
+      // Lower rectangular Chinese sub-plate (附牌)
+      c.fillStyle = subBg;
+      c.strokeStyle = '#1e293b';
+      c.lineWidth = 3;
+      c.fillRect(48, 96, 160, 28);
+      c.strokeRect(48, 96, 160, 28);
+      c.fillStyle = subCol;
+      c.font = '900 20px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
+      c.fillText(label, 128, 111);
+      c.restore();
+    };
+
+    const drawGreenDist = (col, row, kmBadge, line1, line2) => {
+      const ox = col * cw, oy = row * ch;
+      c.save();
+      c.translate(ox, oy);
+      // Authentic Taiwan Provincial Highway Green Reflective Board (#006b3f) + white outer rim
+      c.fillStyle = '#046a38';
+      c.fillRect(8, 8, 240, 112);
+      c.strokeStyle = '#f8fafc';
+      c.lineWidth = 5;
+      c.strokeRect(13, 13, 230, 102);
+      // Blue-shield 台9線 badge top-left
+      c.fillStyle = '#1d4ed8';
+      c.fillRect(22, 22, 82, 30);
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2.5;
+      c.strokeRect(22, 22, 82, 30);
+      c.fillStyle = '#ffffff';
+      c.font = '900 18px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(kmBadge, 63, 38);
+      // Right header tag
+      c.fillStyle = '#fef08a';
+      c.font = '900 17px "Noto Sans TC", system-ui, sans-serif';
+      c.textAlign = 'right';
+      c.fillText('北宜公路', 232, 38);
+      // Primary destination + remaining km
+      c.textAlign = 'center';
+      c.fillStyle = '#ffffff';
+      c.font = '900 27px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(line1, 128, 76);
+      c.fillStyle = '#fde68a';
+      c.font = '800 18px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(line2, 128, 103);
+      c.restore();
+    };
+
+    // --- ROW 0: 4 Classic Taiwan Mountain Warning Triangles ---
+    // (0,0) 連續彎路
+    drawWarnTri(0, 0, (ctx, cx, cy) => {
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 20); ctx.lineTo(cx - 8, cy + 8);
+      ctx.lineTo(cx + 9, cy - 2); ctx.lineTo(cx - 6, cy - 12); ctx.lineTo(cx + 5, cy - 24);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx + 8, cy - 28); ctx.lineTo(cx - 2, cy - 24); ctx.lineTo(cx + 6, cy - 17); ctx.fill();
+    }, '連續彎路');
+
+    // (1,0) 險降坡 / 險坡減速
+    drawWarnTri(1, 0, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx + 26, cy + 18); ctx.lineTo(cx - 24, cy - 4); ctx.closePath(); ctx.fill();
+      ctx.font = '900 18px monospace'; ctx.fillText('8%', cx + 8, cy - 4);
+    }, '險坡減速');
+
+    // (2,0) 注意落石
+    drawWarnTri(2, 0, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx - 24, cy - 16); ctx.lineTo(cx - 6, cy + 18); ctx.closePath(); ctx.fill();
+      for (const [rx, ry, rr] of [[2, -6, 4.5], [10, 4, 5.5], [18, 13, 4.5], [4, 10, 4]]) {
+        ctx.beginPath(); ctx.arc(cx + rx, cy + ry, rr, 0, Math.PI * 2); ctx.fill();
+      }
+    }, '注意落石');
+
+    // (3,0) 前方急彎 · 慢
+    drawWarnTri(3, 0, (ctx, cx, cy) => {
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 10, cy + 20); ctx.lineTo(cx - 10, cy - 6); ctx.lineTo(cx + 12, cy - 6); ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx + 19, cy - 6); ctx.lineTo(cx + 7, cy - 15); ctx.lineTo(cx + 7, cy + 3); ctx.fill();
+    }, '前方急彎 慢', '#dc2626', '#ffffff');
+
+    // --- ROW 1: Regulatory, Speed Limit, Camera, Fog/Headlights ---
+    // (0,1) 速限 40 (Red circle)
+    c.save(); c.translate(0, ch);
+    c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
+    c.fillStyle = '#0f172a'; c.font = '900 40px system-ui, sans-serif'; c.fillText('40', 128, 54);
+    c.fillStyle = '#ffffff'; c.fillRect(50, 96, 156, 26); c.strokeStyle = '#0f172a'; c.lineWidth = 3; c.strokeRect(50, 96, 156, 26);
+    c.fillStyle = '#0f172a'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區速限 40', 128, 110);
+    c.restore();
+
+    // (1,1) 警52 前有測速照相 (Yellow reflective)
+    c.save(); c.translate(cw, ch);
+    c.fillStyle = '#facc15'; c.fillRect(36, 8, 184, 112);
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5; c.strokeRect(40, 12, 176, 104);
+    c.fillStyle = '#0f172a';
+    c.fillRect(92, 26, 72, 44);
+    c.fillRect(108, 18, 28, 10);
+    c.beginPath(); c.arc(128, 48, 14, 0, Math.PI * 2); c.fillStyle = '#facc15'; c.fill();
+    c.beginPath(); c.arc(128, 48, 8, 0, Math.PI * 2); c.fillStyle = '#0f172a'; c.fill();
+    c.fillStyle = '#0f172a'; c.font = '900 22px "Noto Sans TC", system-ui, sans-serif'; c.fillText('前有測速照相', 128, 96);
+    c.restore();
+
+    // (2,1) 雙黃線 禁止超車
+    c.save(); c.translate(cw * 2, ch);
+    c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
+    c.fillStyle = '#dc2626'; c.fillRect(96, 38, 24, 28);
+    c.fillStyle = '#0f172a'; c.fillRect(134, 38, 24, 28);
+    c.strokeStyle = '#dc2626'; c.lineWidth = 7;
+    c.beginPath(); c.moveTo(100, 24); ctxLine(c, 156, 80); c.stroke();
+    c.fillStyle = '#dc2626'; c.fillRect(42, 96, 172, 26);
+    c.fillStyle = '#ffffff'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('雙黃線禁止超車', 128, 110);
+    c.restore();
+
+    // (3,1) 山區濃霧 請開頭燈
+    c.save(); c.translate(cw * 3, ch);
+    c.fillStyle = '#1d4ed8'; c.fillRect(20, 10, 216, 108);
+    c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.strokeRect(25, 15, 206, 98);
+    c.fillStyle = '#fef08a'; c.font = '900 26px "Noto Sans TC", system-ui, sans-serif'; c.fillText('請開頭燈', 128, 48);
+    c.fillStyle = '#ffffff'; c.font = '900 21px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區彎多 減速慢行', 128, 86);
+    c.restore();
+
+    // --- ROW 2 & ROW 3: Route-Specific Taiwan 台9線 Green Highway Distance Signboards (Forward + Reverse!) ---
+    const isPing = this.meta.id === 'pinglin';
+    if (isPing) {
+      drawGreenDist(0, 2, '台9線 38K', '石牌縣界  18 km', '坪林橋 · 往宜蘭方向');
+      drawGreenDist(1, 2, '台9線 43K', '石牌縣界  13 km', '水柳腳茶園 · 北宜八段');
+      drawGreenDist(2, 2, '台9線 48K', '石牌縣界   8 km', '碧湖橋 · 連續山道');
+      drawGreenDist(3, 2, '台9線 54K', '石牌縣界   2 km', '湖底橋 · 前方縣界公園');
+      drawGreenDist(0, 3, '台9線 53K', '坪林市區  15 km', '往坪林 · 新店方向');
+      drawGreenDist(1, 3, '台9線 47K', '坪林市區   9 km', '碧湖 · 石𥕢橋路段');
+      drawGreenDist(2, 3, '台9線 41K', '坪林市區   3 km', '水柳腳 · 前方下坡');
+      drawGreenDist(3, 3, '台9線 終點', '距離終點   1 km', '請依速限行駛 · 準備衝線');
+    } else {
+      drawGreenDist(0, 2, '台9線 57K', '頭城二城  12 km', '九彎十八拐 · 連續下坡');
+      drawGreenDist(1, 2, '台9線 60K', '頭城二城   9 km', '九彎上段 · 減速慢行');
+      drawGreenDist(2, 2, '台9線 63K', '頭城二城   6 km', '跑馬古道 · 蘭陽全景');
+      drawGreenDist(3, 2, '台9線 67K', '頭城二城   2 km', '九彎下段 · 即將進頭城');
+      drawGreenDist(0, 3, '台9線 67K', '石牌縣界  11 km', '往坪林 · 九彎十八拐上坡');
+      drawGreenDist(1, 3, '台9線 63K', '石牌縣界   7 km', '跑馬古道 · 連續髮夾彎');
+      drawGreenDist(2, 3, '台9線 59K', '石牌縣界   3 km', '九彎上段 · 往金面大觀');
+      drawGreenDist(3, 3, '台9線 終點', '距離終點   1 km', '請依速限行駛 · 準備衝線');
+    }
+
+    function ctxLine(ctx, x, y) { ctx.lineTo(x, y); }
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  _buildRoadSigns(gl) {
+    const rf = {};
+    const panelInst = []; // 8 floats per sign: wx, wy, wz, yaw, wM, hM, tileCol, tileRow
+    const poleInst = [];  // 8 floats per pole (PROP format): wx, wy, wz, yaw, sx, sy, sz, seed
+
+    const addSign = (s, dir, wM, hM, tileCol, tileRow, liftY = 1.65) => {
+      if (s < 45 || s > this.lengthM - 45) return;
+      this.sampleRoad(s, rf);
+      // Place on approaching driver's right shoulder (dir=+1 -> +5.25m, dir=-1 -> -5.25m)
+      const side = dir > 0 ? 1 : -1;
+      const dOff = side * (wM > 1.8 ? 5.65 : 5.20);
+      const wx = rf.x + rf.rx * dOff;
+      const wy = rf.y + rf.ry * dOff;
+      const wz = rf.z + rf.rz * dOff;
+      // Front normal points back toward approaching driver (-dir * rf.fwd)
+      const yaw = Math.atan2(-dir * rf.fx, -dir * rf.fz);
+      panelInst.push(wx, wy + liftY, wz, yaw, wM, hM, tileCol, tileRow);
+      // Twin poles for wide green distance signboards, single pole for warning signs
+      if (wM > 1.8) {
+        const px = Math.cos(yaw) * (wM * 0.34), pz = -Math.sin(yaw) * (wM * 0.34);
+        poleInst.push(wx - px, wy, wz - pz, yaw, 1, liftY + hM * 0.45, 1, 0.5);
+        poleInst.push(wx + px, wy, wz + pz, yaw, 1, liftY + hM * 0.45, 1, 0.5);
+      } else {
+        poleInst.push(wx, wy, wz, yaw, 1, liftY + hM * 0.35, 1, 0.5);
+      }
+    };
+
+    // 1) Forward & Reverse Major Green Distance Signboards along the whole highway (every ~2.2-3.0km + 1km final countdown!)
+    const L = this.lengthM;
+    const fwdDistFracs = [0.025, 0.25, 0.52, 0.78];
+    fwdDistFracs.forEach((f, idx) => addSign(Math.max(110, L * f), 1, 2.75, 1.38, idx, 2, 1.85));
+    addSign(L - 1095, 1, 2.75, 1.38, 3, 3, 1.85); // 1 KM to finish (forward)!
+
+    const revDistFracs = [0.96, 0.66, 0.34];
+    revDistFracs.forEach((f, idx) => addSign(Math.min(L - 140, L * f), -1, 2.75, 1.38, idx, 3, 1.85));
+    addSign(1068, -1, 2.75, 1.38, 3, 3, 1.85); // 1 KM to finish (reverse)!
+
+    // 2) Authentic Taiwan Warning Signs before Hairpins (BOTH directions!): 前方急彎 慢 + 連續彎路
+    for (let i = 0; i < this.hairpins.length; i++) {
+      const [, ps, pk] = this.hairpins[i];
+      const tight = Math.abs(pk) > 0.022;
+      const tileCol = tight ? 3 : 0; // 3 = 前方急彎 慢, 0 = 連續彎路
+      if (i % 2 === 0 || tight) {
+        addSign(ps - 52, 1, 1.55, 0.96, tileCol, 0, 1.58);
+        addSign(ps + 52, -1, 1.55, 0.96, tileCol, 0, 1.58);
+      }
+    }
+
+    // 3) Periodic Taiwan Mountain Safety Warnings (險坡減速, 注意落石, 速限40, 禁止超車, 請開頭燈) along BOTH directions!
+    for (let s = 320; s < L - 300; s += 620) {
+      this.sampleRoad(s, rf);
+      const idx = Math.floor(s / 620);
+      if (Math.abs(rf.grade) > 0.048 && idx % 2 === 0) {
+        addSign(s, 1, 1.55, 0.96, 1, 0, 1.58);      // 險坡減速 8%
+        addSign(s + 90, -1, 1.55, 0.96, 1, 0, 1.58);
+      } else {
+        const seq = [
+          [2, 0], // 注意落石
+          [0, 1], // 速限 40
+          [2, 1], // 雙黃線禁止超車
+          [3, 1], // 請開頭燈 減速慢行
+        ];
+        const [tc, tr] = seq[idx % seq.length];
+        addSign(s, 1, 1.55, 0.96, tc, tr, 1.58);
+        const [tc2, tr2] = seq[(idx + 1) % seq.length];
+        addSign(s + 110, -1, 1.55, 0.96, tc2, tr2, 1.58);
+      }
+    }
+
+    // 4) High-Visibility 警52 「前有測速照相」 signs 180m BEFORE every fixed speed camera (BOTH directions!)
+    for (const sc of this.speedCameras) {
+      addSign(sc.s - 185, 1, 1.65, 1.02, 1, 1, 1.62);
+      addSign(sc.s + 185, -1, 1.65, 1.02, 1, 1, 1.62);
+    }
+
+    // Upload Sign Panel Instanced Quad (unit quad x in [-0.5, 0.5], y in [0, 1], z = 0)
+    const quadPos = new Float32Array([
+      -0.5, 0.0, 0.0,   0.5, 0.0, 0.0,   0.5, 1.0, 0.0,  -0.5, 1.0, 0.0,
+    ]);
+    const quadUv = new Float32Array([
+      0.0, 1.0,   1.0, 1.0,   1.0, 0.0,   0.0, 0.0,
+    ]);
+    const quadIdx = new Uint32Array([0, 1, 2, 0, 2, 3]);
+
+    const pVao = gl.createVertexArray();
+    gl.bindVertexArray(pVao);
+    const pVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pVbo);
+    const vertBuf = new Float32Array(4 * 5);
+    for (let i = 0; i < 4; i++) {
+      vertBuf[i * 5 + 0] = quadPos[i * 3 + 0];
+      vertBuf[i * 5 + 1] = quadPos[i * 3 + 1];
+      vertBuf[i * 5 + 2] = quadPos[i * 3 + 2];
+      vertBuf[i * 5 + 3] = quadUv[i * 2 + 0];
+      vertBuf[i * 5 + 4] = quadUv[i * 2 + 1];
+    }
+    gl.bufferData(gl.ARRAY_BUFFER, vertBuf, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+
+    const pEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadIdx, gl.STATIC_DRAW);
+
+    const pIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pIbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(panelInst), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 16);
+    gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+
+    // Upload Galvanized Steel Signpost Instanced Mesh (compatible with PROP_VS/PROP_FS!)
+    const polePos = [], poleNrm = [], poleCol = [], poleIdx = [];
+    const addBox = (cx, cy, cz, sx, sy, sz, r, g, b) => {
+      const faces = [
+        { n: [0,0,1],  v: [[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]] },
+        { n: [0,0,-1], v: [[1,-1,-1],[-1,-1,-1],[-1,1,-1],[1,1,-1]] },
+        { n: [1,0,0],  v: [[1,-1,1],[1,-1,-1],[1,1,-1],[1,1,1]] },
+        { n: [-1,0,0], v: [[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]] },
+        { n: [0,1,0],  v: [[-1,1,1],[1,1,1],[1,1,-1],[-1,1,-1]] },
+      ];
+      for (const f of faces) {
+        const base = polePos.length / 3;
+        for (const [vx, vy, vz] of f.v) {
+          polePos.push(cx + vx * sx, cy + vy * sy, cz + vz * sz);
+          poleNrm.push(f.n[0], f.n[1], f.n[2]);
+          poleCol.push(r, g, b, 0);
+        }
+        poleIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    };
+    addBox(0, 0.5, -0.05, 0.048, 0.5, 0.048, 0.58, 0.60, 0.63);
+    const nv = polePos.length / 3;
+    const pv = new Float32Array(nv * 10);
+    for (let i = 0; i < nv; i++) {
+      pv[i * 10 + 0] = polePos[i * 3 + 0]; pv[i * 10 + 1] = polePos[i * 3 + 1]; pv[i * 10 + 2] = polePos[i * 3 + 2];
+      pv[i * 10 + 3] = poleNrm[i * 3 + 0]; pv[i * 10 + 4] = poleNrm[i * 3 + 1]; pv[i * 10 + 5] = poleNrm[i * 3 + 2];
+      pv[i * 10 + 6] = poleCol[i * 4 + 0]; pv[i * 10 + 7] = poleCol[i * 4 + 1]; pv[i * 10 + 8] = poleCol[i * 4 + 2]; pv[i * 10 + 9] = 0;
+    }
+    const sVao = gl.createVertexArray();
+    gl.bindVertexArray(sVao);
+    const sVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, pv, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    const sEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(poleIdx), gl.STATIC_DRAW);
+    const sIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sIbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(poleInst), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(4, 1);
+    gl.bindVertexArray(null);
+
+    return {
+      panels: { vao: pVao, vbo: pVbo, ebo: pEbo, ibo: pIbo, idxCount: 6, instCount: panelInst.length / 8 },
+      poles:  { vao: sVao, vbo: sVbo, ebo: sEbo, ibo: sIbo, idxCount: poleIdx.length, instCount: poleInst.length / 8 },
+    };
   }
 }

@@ -988,7 +988,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v22</h2>
+      <h2>台9線 北宜公路 · 駕駛設定 v23</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1207,7 +1207,7 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v22 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v23 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -2500,6 +2500,55 @@ void main(){
 }
 `;
 
+// ======================== TAIWAN HIGHWAY SIGNBOARD ATLAS (RETRO-REFLECTIVE WARNING & DISTANCE SIGNS) ========================
+const SIGN_VS = HEAD + `
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec2 aUv;
+layout(location=2) in vec4 aInstPosYaw; // xyz = world pos at sign base, w = yaw (front normal = sin(yaw), 0, cos(yaw))
+layout(location=3) in vec4 aInstMeta;   // xy = width/height (m), zw = tileCol, tileRow (in 4x4 atlas)
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNrm;
+out vec2 vUv;
+void main(){
+  float c = cos(aInstPosYaw.w), s = sin(aInstPosYaw.w);
+  vec3 lp = vec3(aPos.x * aInstMeta.x, aPos.y * aInstMeta.y, aPos.z);
+  vec3 wp = aInstPosYaw.xyz + vec3(lp.x * c + lp.z * s, lp.y, -lp.x * s + lp.z * c);
+  vWorld = wp;
+  vNrm = normalize(vec3(s, 0.0, c));
+  vUv = (aUv + aInstMeta.zw) * 0.25;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+const SIGN_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uSignTex;
+in vec3 vWorld;
+in vec3 vNrm;
+in vec2 vUv;
+out vec4 o;
+void main(){
+  vec4 tex = texture(uSignTex, vUv);
+  if (tex.a < 0.28) discard;
+  vec3 toF = vWorld - uCam;
+  float dist = length(toF);
+  vec3 rd = toF / max(dist, 0.001);
+  vec3 N = gl_FrontFacing ? normalize(vNrm) : -normalize(vNrm);
+  // Real brushed-aluminum back plate when viewed from behind!
+  vec3 baseCol = gl_FrontFacing ? pow(max(tex.rgb, vec3(0.01)), vec3(1.85)) : vec3(0.24, 0.26, 0.28);
+  float ndl = max(dot(N, uSunDir), 0.0);
+  vec3 amb = mix(vec3(0.26, 0.28, 0.30), uSkyHorizon * 0.55 + uSkyZenith * 0.35, 0.5) * mix(1.0, 0.34, uAtmo.y);
+  // Retro-reflective 3M highway sheeting bounces headlights strongly back toward the driver!
+  vec3 hl = carHeadlights(vWorld, N) * (gl_FrontFacing ? 2.4 : 0.35);
+  vec3 col = baseCol * (amb + uSunCol * ndl * mix(0.92, 0.16, uAtmo.y) + hl);
+  // Gentle daytime legibility boost on front face
+  if (gl_FrontFacing) col += baseCol * mix(0.14, 0.04, uAtmo.y);
+  col = applyHaze(col, rd, dist, vWorld.y);
+  o = vec4(col, 1.0);
+}
+`;
+
+
 // === src/jdm_car.js ===
 // Procedural sculpted JDM Touge Sports Coupe (inspired by classic 90s Japanese fastbacks: RX-7 FD / Skyline GT-R)
 // Pure geometry in code -> zero external GLB required, crisp faceted & smooth shaded body panels, GT wing, dual exhaust, 6-spoke TE37 wheels.
@@ -3530,6 +3579,8 @@ class BeiyiWorld {
     const leafTex = this._createFoliageAtlas(gl);
     const foliage = this._buildBotanicalFoliage(gl);
     const landTex = this._createLandTex(gl);
+    const signTex = this._createSignAtlas(gl);
+    const signs = this._buildRoadSigns(gl);
     const lm = this.localMeta;
     return {
       road,
@@ -3540,6 +3591,8 @@ class BeiyiWorld {
       foliage,
       leafTex,
       landTex,
+      signTex,
+      signs,
       hasLandTex: !!this.data.landPngB64,
       landBounds: [lm.x0, lm.z0, 1.0 / Math.max(1, lm.x1 - lm.x0), 1.0 / Math.max(1, lm.z1 - lm.z0)],
     };
@@ -3582,8 +3635,13 @@ class BeiyiWorld {
     delMesh(gpu.ocean);
     for (const p of (gpu.props || [])) delMesh(p);
     for (const f of (gpu.foliage || [])) delMesh(f);
+    if (gpu.signs) {
+      delMesh(gpu.signs.panels);
+      delMesh(gpu.signs.poles);
+    }
     if (gpu.leafTex) gl.deleteTexture(gpu.leafTex);
     if (gpu.landTex) gl.deleteTexture(gpu.landTex);
+    if (gpu.signTex) gl.deleteTexture(gpu.signTex);
   }
 
   _buildRoadMesh(gl) {
@@ -4218,14 +4276,15 @@ class BeiyiWorld {
       prevPole = curPole;
     }
 
-    // Authentic 3-Tier 台9線 Highway KM Posts every 500m (台9線 57K..68.5K)
-    for (let s = 500; s < this.lengthM - 100; s += 500) {
+    // Authentic 3-Tier 台9線 Highway KM Posts every 250m on BOTH shoulders!
+    for (let s = 250; s < this.lengthM - 100; s += 250) {
       this.sampleRoad(s, rf);
-      const wx = rf.x + rf.rx * 5.25;
-      const wy = rf.y + rf.ry * 5.25;
-      const wz = rf.z + rf.rz * 5.25;
-      const yaw = Math.atan2(-rf.fx, -rf.fz);
-      kms.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
+      const yawF = Math.atan2(-rf.fx, -rf.fz);
+      kms.push(rf.x + rf.rx * 5.25, rf.y + rf.ry * 5.25, rf.z + rf.rz * 5.25, yawF, 1, 1, 1, 0.5);
+      if (s % 500 === 0) {
+        const yawR = Math.atan2(rf.fx, rf.fz);
+        kms.push(rf.x - rf.rx * 5.25, rf.y - rf.ry * 5.25, rf.z - rf.rz * 5.25, yawR, 1, 1, 1, 0.5);
+      }
     }
 
     // Average Speed Camera Gantries evenly along route + Finish/Start Line (with 85m runoff!)
@@ -4875,6 +4934,365 @@ class BeiyiWorld {
       uploadLeafBatch(fernTreeM, fernTrees),
       uploadLeafBatch(undergrowthM, undergrowths),
     ];
+  }
+
+  // ===== PROCEDURAL 1024x512 TAIWAN 台9線 HIGHWAY SIGNBOARD ATLAS (WARNING + ROUTE DISTANCE BOARDS!) =====
+  _createSignAtlas(gl) {
+    const W = 1024, H = 512;
+    const cw = 256, ch = 128;
+    const cv = document.createElement('canvas');
+    cv.width = W; cv.height = H;
+    const c = cv.getContext('2d');
+    c.clearRect(0, 0, W, H);
+    c.textAlign = 'center';
+    c.textBaseline = 'middle';
+
+    const drawWarnTri = (col, row, drawIcon, label, subBg = '#f8fafc', subCol = '#0f172a') => {
+      const ox = col * cw, oy = row * ch;
+      c.save();
+      c.translate(ox, oy);
+      // Authentic Taiwan Red-Border White Triangle (centered upper portion)
+      const cx = 128, topY = 8, botY = 92, halfW = 50;
+      c.beginPath();
+      c.moveTo(cx, topY);
+      c.lineTo(cx + halfW, botY);
+      c.lineTo(cx - halfW, botY);
+      c.closePath();
+      c.fillStyle = '#ffffff';
+      c.fill();
+      c.lineWidth = 9;
+      c.lineJoin = 'round';
+      c.strokeStyle = '#dc2626';
+      c.stroke();
+      drawIcon(c, cx, 60);
+      // Lower rectangular Chinese sub-plate (附牌)
+      c.fillStyle = subBg;
+      c.strokeStyle = '#1e293b';
+      c.lineWidth = 3;
+      c.fillRect(48, 96, 160, 28);
+      c.strokeRect(48, 96, 160, 28);
+      c.fillStyle = subCol;
+      c.font = '900 20px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
+      c.fillText(label, 128, 111);
+      c.restore();
+    };
+
+    const drawGreenDist = (col, row, kmBadge, line1, line2) => {
+      const ox = col * cw, oy = row * ch;
+      c.save();
+      c.translate(ox, oy);
+      // Authentic Taiwan Provincial Highway Green Reflective Board (#006b3f) + white outer rim
+      c.fillStyle = '#046a38';
+      c.fillRect(8, 8, 240, 112);
+      c.strokeStyle = '#f8fafc';
+      c.lineWidth = 5;
+      c.strokeRect(13, 13, 230, 102);
+      // Blue-shield 台9線 badge top-left
+      c.fillStyle = '#1d4ed8';
+      c.fillRect(22, 22, 82, 30);
+      c.strokeStyle = '#ffffff';
+      c.lineWidth = 2.5;
+      c.strokeRect(22, 22, 82, 30);
+      c.fillStyle = '#ffffff';
+      c.font = '900 18px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(kmBadge, 63, 38);
+      // Right header tag
+      c.fillStyle = '#fef08a';
+      c.font = '900 17px "Noto Sans TC", system-ui, sans-serif';
+      c.textAlign = 'right';
+      c.fillText('北宜公路', 232, 38);
+      // Primary destination + remaining km
+      c.textAlign = 'center';
+      c.fillStyle = '#ffffff';
+      c.font = '900 27px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(line1, 128, 76);
+      c.fillStyle = '#fde68a';
+      c.font = '800 18px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(line2, 128, 103);
+      c.restore();
+    };
+
+    // --- ROW 0: 4 Classic Taiwan Mountain Warning Triangles ---
+    // (0,0) 連續彎路
+    drawWarnTri(0, 0, (ctx, cx, cy) => {
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 20); ctx.lineTo(cx - 8, cy + 8);
+      ctx.lineTo(cx + 9, cy - 2); ctx.lineTo(cx - 6, cy - 12); ctx.lineTo(cx + 5, cy - 24);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx + 8, cy - 28); ctx.lineTo(cx - 2, cy - 24); ctx.lineTo(cx + 6, cy - 17); ctx.fill();
+    }, '連續彎路');
+
+    // (1,0) 險降坡 / 險坡減速
+    drawWarnTri(1, 0, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx + 26, cy + 18); ctx.lineTo(cx - 24, cy - 4); ctx.closePath(); ctx.fill();
+      ctx.font = '900 18px monospace'; ctx.fillText('8%', cx + 8, cy - 4);
+    }, '險坡減速');
+
+    // (2,0) 注意落石
+    drawWarnTri(2, 0, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx - 24, cy - 16); ctx.lineTo(cx - 6, cy + 18); ctx.closePath(); ctx.fill();
+      for (const [rx, ry, rr] of [[2, -6, 4.5], [10, 4, 5.5], [18, 13, 4.5], [4, 10, 4]]) {
+        ctx.beginPath(); ctx.arc(cx + rx, cy + ry, rr, 0, Math.PI * 2); ctx.fill();
+      }
+    }, '注意落石');
+
+    // (3,0) 前方急彎 · 慢
+    drawWarnTri(3, 0, (ctx, cx, cy) => {
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.beginPath(); ctx.moveTo(cx - 10, cy + 20); ctx.lineTo(cx - 10, cy - 6); ctx.lineTo(cx + 12, cy - 6); ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.moveTo(cx + 19, cy - 6); ctx.lineTo(cx + 7, cy - 15); ctx.lineTo(cx + 7, cy + 3); ctx.fill();
+    }, '前方急彎 慢', '#dc2626', '#ffffff');
+
+    // --- ROW 1: Regulatory, Speed Limit, Camera, Fog/Headlights ---
+    // (0,1) 速限 40 (Red circle)
+    c.save(); c.translate(0, ch);
+    c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
+    c.fillStyle = '#0f172a'; c.font = '900 40px system-ui, sans-serif'; c.fillText('40', 128, 54);
+    c.fillStyle = '#ffffff'; c.fillRect(50, 96, 156, 26); c.strokeStyle = '#0f172a'; c.lineWidth = 3; c.strokeRect(50, 96, 156, 26);
+    c.fillStyle = '#0f172a'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區速限 40', 128, 110);
+    c.restore();
+
+    // (1,1) 警52 前有測速照相 (Yellow reflective)
+    c.save(); c.translate(cw, ch);
+    c.fillStyle = '#facc15'; c.fillRect(36, 8, 184, 112);
+    c.strokeStyle = '#0f172a'; c.lineWidth = 5; c.strokeRect(40, 12, 176, 104);
+    c.fillStyle = '#0f172a';
+    c.fillRect(92, 26, 72, 44);
+    c.fillRect(108, 18, 28, 10);
+    c.beginPath(); c.arc(128, 48, 14, 0, Math.PI * 2); c.fillStyle = '#facc15'; c.fill();
+    c.beginPath(); c.arc(128, 48, 8, 0, Math.PI * 2); c.fillStyle = '#0f172a'; c.fill();
+    c.fillStyle = '#0f172a'; c.font = '900 22px "Noto Sans TC", system-ui, sans-serif'; c.fillText('前有測速照相', 128, 96);
+    c.restore();
+
+    // (2,1) 雙黃線 禁止超車
+    c.save(); c.translate(cw * 2, ch);
+    c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
+    c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
+    c.fillStyle = '#dc2626'; c.fillRect(96, 38, 24, 28);
+    c.fillStyle = '#0f172a'; c.fillRect(134, 38, 24, 28);
+    c.strokeStyle = '#dc2626'; c.lineWidth = 7;
+    c.beginPath(); c.moveTo(100, 24); ctxLine(c, 156, 80); c.stroke();
+    c.fillStyle = '#dc2626'; c.fillRect(42, 96, 172, 26);
+    c.fillStyle = '#ffffff'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('雙黃線禁止超車', 128, 110);
+    c.restore();
+
+    // (3,1) 山區濃霧 請開頭燈
+    c.save(); c.translate(cw * 3, ch);
+    c.fillStyle = '#1d4ed8'; c.fillRect(20, 10, 216, 108);
+    c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.strokeRect(25, 15, 206, 98);
+    c.fillStyle = '#fef08a'; c.font = '900 26px "Noto Sans TC", system-ui, sans-serif'; c.fillText('請開頭燈', 128, 48);
+    c.fillStyle = '#ffffff'; c.font = '900 21px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區彎多 減速慢行', 128, 86);
+    c.restore();
+
+    // --- ROW 2 & ROW 3: Route-Specific Taiwan 台9線 Green Highway Distance Signboards (Forward + Reverse!) ---
+    const isPing = this.meta.id === 'pinglin';
+    if (isPing) {
+      drawGreenDist(0, 2, '台9線 38K', '石牌縣界  18 km', '坪林橋 · 往宜蘭方向');
+      drawGreenDist(1, 2, '台9線 43K', '石牌縣界  13 km', '水柳腳茶園 · 北宜八段');
+      drawGreenDist(2, 2, '台9線 48K', '石牌縣界   8 km', '碧湖橋 · 連續山道');
+      drawGreenDist(3, 2, '台9線 54K', '石牌縣界   2 km', '湖底橋 · 前方縣界公園');
+      drawGreenDist(0, 3, '台9線 53K', '坪林市區  15 km', '往坪林 · 新店方向');
+      drawGreenDist(1, 3, '台9線 47K', '坪林市區   9 km', '碧湖 · 石𥕢橋路段');
+      drawGreenDist(2, 3, '台9線 41K', '坪林市區   3 km', '水柳腳 · 前方下坡');
+      drawGreenDist(3, 3, '台9線 終點', '距離終點   1 km', '請依速限行駛 · 準備衝線');
+    } else {
+      drawGreenDist(0, 2, '台9線 57K', '頭城二城  12 km', '九彎十八拐 · 連續下坡');
+      drawGreenDist(1, 2, '台9線 60K', '頭城二城   9 km', '九彎上段 · 減速慢行');
+      drawGreenDist(2, 2, '台9線 63K', '頭城二城   6 km', '跑馬古道 · 蘭陽全景');
+      drawGreenDist(3, 2, '台9線 67K', '頭城二城   2 km', '九彎下段 · 即將進頭城');
+      drawGreenDist(0, 3, '台9線 67K', '石牌縣界  11 km', '往坪林 · 九彎十八拐上坡');
+      drawGreenDist(1, 3, '台9線 63K', '石牌縣界   7 km', '跑馬古道 · 連續髮夾彎');
+      drawGreenDist(2, 3, '台9線 59K', '石牌縣界   3 km', '九彎上段 · 往金面大觀');
+      drawGreenDist(3, 3, '台9線 終點', '距離終點   1 km', '請依速限行駛 · 準備衝線');
+    }
+
+    function ctxLine(ctx, x, y) { ctx.lineTo(x, y); }
+
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+    gl.generateMipmap(gl.TEXTURE_2D);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    return tex;
+  }
+
+  _buildRoadSigns(gl) {
+    const rf = {};
+    const panelInst = []; // 8 floats per sign: wx, wy, wz, yaw, wM, hM, tileCol, tileRow
+    const poleInst = [];  // 8 floats per pole (PROP format): wx, wy, wz, yaw, sx, sy, sz, seed
+
+    const addSign = (s, dir, wM, hM, tileCol, tileRow, liftY = 1.65) => {
+      if (s < 45 || s > this.lengthM - 45) return;
+      this.sampleRoad(s, rf);
+      // Place on approaching driver's right shoulder (dir=+1 -> +5.25m, dir=-1 -> -5.25m)
+      const side = dir > 0 ? 1 : -1;
+      const dOff = side * (wM > 1.8 ? 5.65 : 5.20);
+      const wx = rf.x + rf.rx * dOff;
+      const wy = rf.y + rf.ry * dOff;
+      const wz = rf.z + rf.rz * dOff;
+      // Front normal points back toward approaching driver (-dir * rf.fwd)
+      const yaw = Math.atan2(-dir * rf.fx, -dir * rf.fz);
+      panelInst.push(wx, wy + liftY, wz, yaw, wM, hM, tileCol, tileRow);
+      // Twin poles for wide green distance signboards, single pole for warning signs
+      if (wM > 1.8) {
+        const px = Math.cos(yaw) * (wM * 0.34), pz = -Math.sin(yaw) * (wM * 0.34);
+        poleInst.push(wx - px, wy, wz - pz, yaw, 1, liftY + hM * 0.45, 1, 0.5);
+        poleInst.push(wx + px, wy, wz + pz, yaw, 1, liftY + hM * 0.45, 1, 0.5);
+      } else {
+        poleInst.push(wx, wy, wz, yaw, 1, liftY + hM * 0.35, 1, 0.5);
+      }
+    };
+
+    // 1) Forward & Reverse Major Green Distance Signboards along the whole highway (every ~2.2-3.0km + 1km final countdown!)
+    const L = this.lengthM;
+    const fwdDistFracs = [0.025, 0.25, 0.52, 0.78];
+    fwdDistFracs.forEach((f, idx) => addSign(Math.max(110, L * f), 1, 2.75, 1.38, idx, 2, 1.85));
+    addSign(L - 1095, 1, 2.75, 1.38, 3, 3, 1.85); // 1 KM to finish (forward)!
+
+    const revDistFracs = [0.96, 0.66, 0.34];
+    revDistFracs.forEach((f, idx) => addSign(Math.min(L - 140, L * f), -1, 2.75, 1.38, idx, 3, 1.85));
+    addSign(1068, -1, 2.75, 1.38, 3, 3, 1.85); // 1 KM to finish (reverse)!
+
+    // 2) Authentic Taiwan Warning Signs before Hairpins (BOTH directions!): 前方急彎 慢 + 連續彎路
+    for (let i = 0; i < this.hairpins.length; i++) {
+      const [, ps, pk] = this.hairpins[i];
+      const tight = Math.abs(pk) > 0.022;
+      const tileCol = tight ? 3 : 0; // 3 = 前方急彎 慢, 0 = 連續彎路
+      if (i % 2 === 0 || tight) {
+        addSign(ps - 52, 1, 1.55, 0.96, tileCol, 0, 1.58);
+        addSign(ps + 52, -1, 1.55, 0.96, tileCol, 0, 1.58);
+      }
+    }
+
+    // 3) Periodic Taiwan Mountain Safety Warnings (險坡減速, 注意落石, 速限40, 禁止超車, 請開頭燈) along BOTH directions!
+    for (let s = 320; s < L - 300; s += 620) {
+      this.sampleRoad(s, rf);
+      const idx = Math.floor(s / 620);
+      if (Math.abs(rf.grade) > 0.048 && idx % 2 === 0) {
+        addSign(s, 1, 1.55, 0.96, 1, 0, 1.58);      // 險坡減速 8%
+        addSign(s + 90, -1, 1.55, 0.96, 1, 0, 1.58);
+      } else {
+        const seq = [
+          [2, 0], // 注意落石
+          [0, 1], // 速限 40
+          [2, 1], // 雙黃線禁止超車
+          [3, 1], // 請開頭燈 減速慢行
+        ];
+        const [tc, tr] = seq[idx % seq.length];
+        addSign(s, 1, 1.55, 0.96, tc, tr, 1.58);
+        const [tc2, tr2] = seq[(idx + 1) % seq.length];
+        addSign(s + 110, -1, 1.55, 0.96, tc2, tr2, 1.58);
+      }
+    }
+
+    // 4) High-Visibility 警52 「前有測速照相」 signs 180m BEFORE every fixed speed camera (BOTH directions!)
+    for (const sc of this.speedCameras) {
+      addSign(sc.s - 185, 1, 1.65, 1.02, 1, 1, 1.62);
+      addSign(sc.s + 185, -1, 1.65, 1.02, 1, 1, 1.62);
+    }
+
+    // Upload Sign Panel Instanced Quad (unit quad x in [-0.5, 0.5], y in [0, 1], z = 0)
+    const quadPos = new Float32Array([
+      -0.5, 0.0, 0.0,   0.5, 0.0, 0.0,   0.5, 1.0, 0.0,  -0.5, 1.0, 0.0,
+    ]);
+    const quadUv = new Float32Array([
+      0.0, 1.0,   1.0, 1.0,   1.0, 0.0,   0.0, 0.0,
+    ]);
+    const quadIdx = new Uint32Array([0, 1, 2, 0, 2, 3]);
+
+    const pVao = gl.createVertexArray();
+    gl.bindVertexArray(pVao);
+    const pVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pVbo);
+    const vertBuf = new Float32Array(4 * 5);
+    for (let i = 0; i < 4; i++) {
+      vertBuf[i * 5 + 0] = quadPos[i * 3 + 0];
+      vertBuf[i * 5 + 1] = quadPos[i * 3 + 1];
+      vertBuf[i * 5 + 2] = quadPos[i * 3 + 2];
+      vertBuf[i * 5 + 3] = quadUv[i * 2 + 0];
+      vertBuf[i * 5 + 4] = quadUv[i * 2 + 1];
+    }
+    gl.bufferData(gl.ARRAY_BUFFER, vertBuf, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 20, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 2, gl.FLOAT, false, 20, 12);
+
+    const pEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, pEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, quadIdx, gl.STATIC_DRAW);
+
+    const pIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, pIbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(panelInst), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 32, 0);
+    gl.vertexAttribDivisor(2, 1);
+    gl.enableVertexAttribArray(3);
+    gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 16);
+    gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+
+    // Upload Galvanized Steel Signpost Instanced Mesh (compatible with PROP_VS/PROP_FS!)
+    const polePos = [], poleNrm = [], poleCol = [], poleIdx = [];
+    const addBox = (cx, cy, cz, sx, sy, sz, r, g, b) => {
+      const faces = [
+        { n: [0,0,1],  v: [[-1,-1,1],[1,-1,1],[1,1,1],[-1,1,1]] },
+        { n: [0,0,-1], v: [[1,-1,-1],[-1,-1,-1],[-1,1,-1],[1,1,-1]] },
+        { n: [1,0,0],  v: [[1,-1,1],[1,-1,-1],[1,1,-1],[1,1,1]] },
+        { n: [-1,0,0], v: [[-1,-1,-1],[-1,-1,1],[-1,1,1],[-1,1,-1]] },
+        { n: [0,1,0],  v: [[-1,1,1],[1,1,1],[1,1,-1],[-1,1,-1]] },
+      ];
+      for (const f of faces) {
+        const base = polePos.length / 3;
+        for (const [vx, vy, vz] of f.v) {
+          polePos.push(cx + vx * sx, cy + vy * sy, cz + vz * sz);
+          poleNrm.push(f.n[0], f.n[1], f.n[2]);
+          poleCol.push(r, g, b, 0);
+        }
+        poleIdx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      }
+    };
+    addBox(0, 0.5, -0.05, 0.048, 0.5, 0.048, 0.58, 0.60, 0.63);
+    const nv = polePos.length / 3;
+    const pv = new Float32Array(nv * 10);
+    for (let i = 0; i < nv; i++) {
+      pv[i * 10 + 0] = polePos[i * 3 + 0]; pv[i * 10 + 1] = polePos[i * 3 + 1]; pv[i * 10 + 2] = polePos[i * 3 + 2];
+      pv[i * 10 + 3] = poleNrm[i * 3 + 0]; pv[i * 10 + 4] = poleNrm[i * 3 + 1]; pv[i * 10 + 5] = poleNrm[i * 3 + 2];
+      pv[i * 10 + 6] = poleCol[i * 4 + 0]; pv[i * 10 + 7] = poleCol[i * 4 + 1]; pv[i * 10 + 8] = poleCol[i * 4 + 2]; pv[i * 10 + 9] = 0;
+    }
+    const sVao = gl.createVertexArray();
+    gl.bindVertexArray(sVao);
+    const sVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, pv, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 40, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 40, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, 40, 24);
+    const sEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, sEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(poleIdx), gl.STATIC_DRAW);
+    const sIbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, sIbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(poleInst), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 0); gl.vertexAttribDivisor(3, 1);
+    gl.enableVertexAttribArray(4); gl.vertexAttribPointer(4, 4, gl.FLOAT, false, 32, 16); gl.vertexAttribDivisor(4, 1);
+    gl.bindVertexArray(null);
+
+    return {
+      panels: { vao: pVao, vbo: pVbo, ebo: pEbo, ibo: pIbo, idxCount: 6, instCount: panelInst.length / 8 },
+      poles:  { vao: sVao, vbo: sVbo, ebo: sEbo, ibo: sIbo, idxCount: poleIdx.length, instCount: poleInst.length / 8 },
+    };
   }
 }
 
@@ -6295,6 +6713,7 @@ function bootBeiyiGame() {
     road:     new Program(gl, ROAD_VS, ROAD_FS, 'road'),
     prop:     new Program(gl, PROP_VS, PROP_FS, 'prop'),
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
+    sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
     car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
     shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
     shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
@@ -6523,6 +6942,12 @@ function bootBeiyiGame() {
           braking: false,
           oncomingHoldTimer: 0,
           oncomingAwaitRev: false,
+          burstTimer: 0,
+          burstCooldown: 3 + Math.random() * 7,
+          burstExtra: 0,
+          postPassBoostTimer: 0,
+          overtakeCooldown: 0,
+          yieldSlowTimer: 0,
           color: npcColor(vIdx, c * 3 + m),
           spin: 0,
           rf: {},
@@ -6533,34 +6958,34 @@ function bootBeiyiGame() {
     const SOLO_PLAN = [
       // dir = 1
       { dir:  1, vIdx: 2, s:  195, spd:  9.0 },
-      { dir:  1, vIdx: 1, s:  155, spd: 15.4 },
+      { dir:  1, vIdx: 1, s:  155, spd: 16.2 },
       { dir:  1, vIdx: 2, s:  560, spd:  9.4 },
       { dir:  1, vIdx: 2, s:  518, spd: 13.4 },
       { dir:  1, vIdx: 5, s: 1280, spd:  7.4 },
       { dir:  1, vIdx: 1, s: 2190, spd: 11.4 },
-      { dir:  1, vIdx: 1, s: 2145, spd: 16.0 },
+      { dir:  1, vIdx: 1, s: 2145, spd: 17.0 },
       { dir:  1, vIdx: 4, s: 3750, spd:  8.5 },
       { dir:  1, vIdx: 2, s: 4720, spd:  9.2 },
-      { dir:  1, vIdx: 1, s: 4675, spd: 15.6 },
+      { dir:  1, vIdx: 1, s: 4675, spd: 16.5 },
       { dir:  1, vIdx: 6, s: 6150, spd:  7.6 },
       { dir:  1, vIdx: 3, s: 7400, spd: 10.2 },
       { dir:  1, vIdx: 2, s: 8620, spd:  9.5 },
-      { dir:  1, vIdx: 1, s: 8575, spd: 15.2 },
+      { dir:  1, vIdx: 1, s: 8575, spd: 16.0 },
       { dir:  1, vIdx: 0, s: 9850, spd: 12.4 },
       // dir = -1
       { dir: -1, vIdx: 2, s: 1750, spd:  9.2 },
-      { dir: -1, vIdx: 1, s: 1795, spd: 15.3 },
+      { dir: -1, vIdx: 1, s: 1795, spd: 16.3 },
       { dir: -1, vIdx: 4, s: 2950, spd:  8.6 },
       { dir: -1, vIdx: 2, s: 4380, spd:  9.4 },
       { dir: -1, vIdx: 2, s: 4425, spd: 13.4 },
       { dir: -1, vIdx: 5, s: 5250, spd:  7.3 },
       { dir: -1, vIdx: 1, s: 7320, spd: 11.2 },
-      { dir: -1, vIdx: 1, s: 7368, spd: 15.9 },
+      { dir: -1, vIdx: 1, s: 7368, spd: 16.8 },
       { dir: -1, vIdx: 0, s: 8900, spd: 12.2 },
       { dir: -1, vIdx: 6, s: 10350, spd: 7.8 },
       { dir: -1, vIdx: 3, s: 11350, spd: 10.1 },
       { dir: -1, vIdx: 2, s: 12820, spd:  9.1 },
-      { dir: -1, vIdx: 1, s: 12865, spd: 15.5 },
+      { dir: -1, vIdx: 1, s: 12865, spd: 16.4 },
     ];
     for (let i = 0; i < SOLO_PLAN.length; i++) {
       const p = SOLO_PLAN[i];
@@ -6581,7 +7006,7 @@ function bootBeiyiGame() {
         passSide: -1, // -1 = inner strip (near centerline, safe >=0.54m), +1 = outer strip (near shoulder)
         passPlayer: false,
         passLean: 0,
-        paceTimer: 10 + (i % 7) * 3.5,
+        paceTimer: 18 + (i % 7) * 4.5,
         dir: p.dir,
         vIdx: p.vIdx,
         baseSpeed: p.spd,
@@ -6591,6 +7016,12 @@ function bootBeiyiGame() {
         braking: false,
         oncomingHoldTimer: 0,
         oncomingAwaitRev: false,
+        burstTimer: 0,
+        burstCooldown: 2.5 + (i % 5) * 2.2,
+        burstExtra: 0,
+        postPassBoostTimer: 0,
+        overtakeCooldown: 0,
+        yieldSlowTimer: 0,
         color: npcColor(p.vIdx, i + 2),
         spin: 0,
         rf: {},
@@ -6613,20 +7044,46 @@ function bootBeiyiGame() {
       // Sort strictly front-to-back along direction of travel (index 0 is furthest ahead!)
       lane.sort((a, b) => (b.s - a.s) * dir);
 
-      // 1) Reset target lateral positions & plan lively IN-LANE motorcycle/superbike overtakes (NEVER crossing centerline d=0!)
+      // 1) Reset target lateral positions, tick superbike random speed bursts & plan clean anti-swap motorcycle overtakes!
       for (let i = 0; i < lane.length; i++) {
         const tc = lane[i];
         tc.targetD = dir * 2.05;
-        // Organic rider pace shifts on solo motorcycles/scooters so bikes keep naturally catching & overtaking each other!
+        if (tc.overtakeCooldown > 0) tc.overtakeCooldown = Math.max(0, tc.overtakeCooldown - rawDt);
+        if (tc.postPassBoostTimer > 0) tc.postPassBoostTimer = Math.max(0, tc.postPassBoostTimer - rawDt);
+        if (tc.yieldSlowTimer > 0) tc.yieldSlowTimer = Math.max(0, tc.yieldSlowTimer - rawDt);
+
         const tSp = VEHICLE_SPECS[tc.vIdx];
-        if (tSp.isMoto && tc.convoyId === 0) {
-          tc.paceTimer = (tc.paceTimer ?? 14) - rawDt;
+        // Random spirited acceleration bursts on NPC Superbikes (vIdx === 1): dynamically open throttle up to ~80-108 km/h!
+        if (tc.vIdx === 1 && tc.oncomingHoldTimer <= 0) {
+          if (tc.burstTimer > 0) {
+            tc.burstTimer = Math.max(0, tc.burstTimer - rawDt);
+            if (tc.burstTimer <= 0) {
+              tc.burstExtra = 0;
+              tc.burstCooldown = 6.5 + Math.random() * 10.0;
+            }
+          } else {
+            tc.burstCooldown = (tc.burstCooldown ?? 5) - rawDt;
+            if (tc.burstCooldown <= 0) {
+              // 72% chance to burst hard like a real Beiyi superbike rider opening the throttle!
+              if (Math.random() < 0.72) {
+                tc.burstTimer = 4.2 + Math.random() * 5.2;
+                tc.burstExtra = 5.5 + Math.random() * 6.5; // +20 to +43 km/h burst!
+              } else {
+                tc.burstCooldown = 4.0 + Math.random() * 5.0;
+              }
+            }
+          }
+        }
+
+        // Organic rider pace shifts ONLY when NOT overtaking and NOT in post-overtake cooldown (prevents ping-pong swapping!)
+        if (tSp.isMoto && tc.convoyId === 0 && tc.passTargetId < 0 && !tc.passPlayer && tc.overtakeCooldown <= 0 && tc.postPassBoostTimer <= 0) {
+          tc.paceTimer = (tc.paceTimer ?? 20) - rawDt;
           if (tc.paceTimer <= 0) {
-            tc.paceTimer = 14 + Math.random() * 14;
-            const fastMood = tc.baseSpeed < (tc.vIdx === 1 ? 13.2 : 11.4);
+            tc.paceTimer = 20 + Math.random() * 18;
+            const fastMood = tc.baseSpeed < (tc.vIdx === 1 ? 14.5 : 11.4);
             tc.baseSpeed = tc.vIdx === 1
-              ? (fastMood ? 14.8 + Math.random() * 1.8 : 10.6 + Math.random() * 1.4)
-              : (fastMood ? 12.8 + Math.random() * 1.3 : 8.8 + Math.random() * 1.1);
+              ? (fastMood ? 16.5 + Math.random() * 3.0 : 11.8 + Math.random() * 1.6)
+              : (fastMood ? 13.0 + Math.random() * 1.4 : 8.8 + Math.random() * 1.1);
           }
         }
       }
@@ -6645,11 +7102,21 @@ function bootBeiyiGame() {
             tc.passTargetId = -1;
           } else {
             const relAhead = (tgt.s - tc.s) * dir; // negative means tc is now ahead of tgt!
-            if (relAhead < -4.8) {
+            if (relAhead < -5.8) {
               motoOvertakeCount++;
               tc.passTargetId = -1;
+              // Decisive post-overtake pull-away acceleration + long anti-swap cooldown on BOTH bikes!
+              tc.postPassBoostTimer = 6.5;
+              tc.overtakeCooldown = 14.0;
+              tgt.overtakeCooldown = 18.0;
+              tgt.yieldSlowTimer = 4.5;
+              // Ensure passer maintains a higher cruise pace than the overtaken bike so they never immediately re-swap!
+              if (tc.baseSpeed < tgt.baseSpeed + 1.6) {
+                tc.baseSpeed = Math.min(tc.vIdx === 1 ? 21.5 : 14.8, tgt.baseSpeed + 2.0);
+              }
             } else if (relAhead > 38) {
               tc.passTargetId = -1;
+              tc.overtakeCooldown = 5.0;
             }
           }
         }
@@ -6659,21 +7126,26 @@ function bootBeiyiGame() {
           const pRel = (phys.s - tc.s) * dir;
           if (!pSp.isMoto || (phys.dir || 1) !== dir || pRel > 34) {
             tc.passPlayer = false;
-          } else if (pRel < -4.8) {
+          } else if (pRel < -5.8) {
             motoOvertakeCount++;
             motoPlayerOvertakeCount++;
             tc.passPlayer = false;
+            tc.postPassBoostTimer = 6.0;
+            tc.overtakeCooldown = 12.0;
           }
         }
 
-        // C) Initiate pass on slower NPC motorcycle / superbike ahead (even between scooters, superbikes, or within convoys!)
-        if (tc.passTargetId < 0 && !tc.passPlayer && i > 0) {
+        // C) Initiate pass on slower NPC motorcycle / superbike ahead (strictly gated by cooldown & genuine speed edge!)
+        if (tc.passTargetId < 0 && !tc.passPlayer && tc.overtakeCooldown <= 0 && i > 0) {
           const ahead = lane[i - 1];
           const aSp = VEHICLE_SPECS[ahead.vIdx];
           const gap = (ahead.s - tc.s) * dir - (tSp.halfL + aSp.halfL);
-          const faster = (tc.baseSpeed > ahead.baseSpeed + 0.6) || (tc.baseSpeed > ahead.speed + 0.9);
-          // ONLY motorcycles/scooters may overtake other motorcycles/scooters inside the SAME lane!
-          if (aSp.isMoto && faster && gap < 28.0 && gap > 0.4) {
+          const tcDesire = tc.baseSpeed + (tc.burstExtra || 0);
+          const ahDesire = ahead.baseSpeed + (ahead.burstExtra || 0);
+          const faster = (tcDesire > ahDesire + 1.4) || (tcDesire > ahead.speed + 2.2);
+          // ONLY motorcycles/scooters may overtake other motorcycles/scooters inside the SAME lane,
+          // and NEVER counter-pass a bike that just overtook us (postPassBoostTimer > 0)!
+          if (aSp.isMoto && ahead.postPassBoostTimer <= 0 && faster && gap < 28.0 && gap > 0.6) {
             const passD = dir * 1.02; // inner edge 1.02 - 0.48 = 0.54m (strictly NEVER crosses double-yellow line!)
             let corridorClear = true;
             for (let j = 0; j < lane.length; j++) {
@@ -6683,7 +7155,7 @@ function bootBeiyiGame() {
               const relS = (o.s - tc.s) * dir;
               const relAheadS = (o.s - ahead.s) * dir;
               if (relS > -6 && relAheadS < 15) {
-                if (!oSp.isMoto || Math.abs(o.d - passD) < 0.78) {
+                if (!oSp.isMoto || Math.abs(o.d - passD) < 0.72) {
                   corridorClear = false;
                   break;
                 }
@@ -6691,7 +7163,7 @@ function bootBeiyiGame() {
             }
             // Also check player isn't blocking the inner passing strip
             const pRel = (phys.s - tc.s) * dir;
-            if (corridorClear && pRel > -6 && pRel < gap + 14 && Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.45) {
+            if (corridorClear && pRel > -6 && pRel < gap + 14 && Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.24) {
               corridorClear = false;
             }
             if (corridorClear) {
@@ -6702,16 +7174,16 @@ function bootBeiyiGame() {
         }
 
         // D) Initiate in-lane pass around a slower PLAYER motorcycle/superbike (choosing inner OR outer strip inside the same lane!)
-        if (tc.passTargetId < 0 && !tc.passPlayer && pSp.isMoto && (phys.dir || 1) === dir) {
+        if (tc.passTargetId < 0 && !tc.passPlayer && tc.overtakeCooldown <= 0 && pSp.isMoto && (phys.dir || 1) === dir) {
           const pGap = (phys.s - tc.s) * dir - (tSp.halfL + pSp.halfL);
           const pInSameLane = phys.d * dir > 0.4 && phys.d * dir < 4.1;
           const pSpeedAlong = Math.max(0, phys.v);
-          if (pInSameLane && pGap > 1.0 && pGap < 26.0 && tc.baseSpeed > pSpeedAlong + 1.2) {
+          const tcDesire = tc.baseSpeed + (tc.burstExtra || 0);
+          if (pInSameLane && pGap > 1.0 && pGap < 26.0 && tcDesire > pSpeedAlong + 1.5) {
             const pAbsD = Math.abs(phys.d);
-            // Pick whichever strip inside the lane leaves >= 0.45m pure gap from the player bike (inner 1.00m or outer 3.06m)!
             let chosenSide = 0;
-            if (pAbsD >= 2.25) chosenSide = -1;       // player on right -> pass cleanly on inner strip (1.00m, still 0.52m off centerline!)
-            else if (pAbsD <= 1.72) chosenSide = 1;   // player near centerline -> pass cleanly on outer strip (3.06m, still 0.56m off rail!)
+            if (pAbsD >= 2.15) chosenSide = -1;       // player on right -> pass cleanly on inner strip (1.00m)
+            else if (pAbsD <= 1.82) chosenSide = 1;   // player near centerline -> pass cleanly on outer strip (3.06m)
             if (chosenSide !== 0) {
               const passD = dir * (chosenSide < 0 ? 1.00 : 3.06);
               let corridorClear = true;
@@ -6721,7 +7193,7 @@ function bootBeiyiGame() {
                 const oSp = VEHICLE_SPECS[o.vIdx];
                 const relS = (o.s - tc.s) * dir;
                 const relP = (o.s - phys.s) * dir;
-                if (relS > -6 && relP < 15 && (!oSp.isMoto || Math.abs(o.d - passD) < 0.85)) {
+                if (relS > -6 && relP < 15 && (!oSp.isMoto || Math.abs(o.d - passD) < 0.78)) {
                   corridorClear = false;
                   break;
                 }
@@ -6738,7 +7210,7 @@ function bootBeiyiGame() {
           const tgt = byId.get(tc.passTargetId);
           if (tgt) {
             tc.targetD = dir * 1.02;  // inner half of own lane (strictly NEVER crosses d=0!)
-            tgt.targetD = dir * 2.90; // slower bike yields smoothly right inside own lane (0.92m lateral clearance!)
+            tgt.targetD = dir * 2.90; // slower bike yields smoothly right inside own lane
           }
         } else if (tc.passPlayer) {
           tc.targetD = dir * (tc.passSide < 0 ? 1.00 : 3.06);
@@ -6750,7 +7222,7 @@ function bootBeiyiGame() {
         const tc = lane[i];
         const tSp = VEHICLE_SPECS[tc.vIdx];
         const prevD = tc.d;
-        const maxStep = (tSp.isMoto ? 3.0 : 1.4) * rawDt;
+        const maxStep = (tSp.isMoto ? 3.2 : 1.4) * rawDt;
         const diffD = tc.targetD - tc.d;
         let nextD = Math.abs(diffD) <= maxStep ? tc.targetD : (tc.d + Math.sign(diffD) * maxStep);
         // HARD MATHEMATICAL CENTERLINE & WALL GUARD: inner edge ALWAYS >= 0.44m away from d=0!
@@ -6766,7 +7238,7 @@ function bootBeiyiGame() {
           if (Math.abs(tc.s - o.s) < (tSp.halfL + oSp.halfL + 1.0)) {
             const curSep = Math.abs(tc.d - o.d);
             const nextSep = Math.abs(nextD - o.d);
-            if (nextSep < (tSp.halfW + oSp.halfW + 0.28) && nextSep < curSep) {
+            if (nextSep < (tSp.halfW + oSp.halfW + 0.24) && nextSep < curSep) {
               latBlocked = true;
               break;
             }
@@ -6797,14 +7269,22 @@ function bootBeiyiGame() {
         }
 
         const kAhead = Math.abs(world.sampleRoad(tc.s + dir * 24, tc.rf).k);
-        // Realistic per-vehicle mountain cornering pace (superbikes & sport bikes corner notably faster than slow scooters/trucks!)
-        const curveMul = tc.vIdx === 1 ? 1.42 : (tc.vIdx === 0 ? 1.22 : (tc.vIdx >= 5 ? 0.80 : 1.0));
+        // Realistic per-vehicle mountain cornering pace + superbike random bursts + post-overtake pull-away!
+        const isBursting = (tc.burstTimer > 0 && tc.vIdx === 1);
+        const isPostPass = (tc.postPassBoostTimer > 0);
+        const curveMul = tc.vIdx === 1
+          ? (isBursting || isPostPass ? 1.72 : 1.48)
+          : (tc.vIdx === 0 ? 1.22 : (tc.vIdx >= 5 ? 0.80 : (isPostPass ? 1.18 : 1.0)));
         const isPassing = (tc.passTargetId >= 0 || tc.passPlayer);
-        const passBoost = isPassing ? 1.18 : 1.0;
-        const curveCap = Math.max(5.6, (0.50 * curveMul * passBoost) / Math.sqrt(kAhead + 0.00045));
-        let targetV = Math.min(tc.baseSpeed * passBoost, curveCap);
-        let minGap = 6.2;
-        let followGap = 11.5;
+        const passBoost = isPassing ? 1.24 : (isPostPass ? 1.22 : 1.0);
+        const burstAdd = isBursting ? tc.burstExtra : 0;
+        const postAdd = isPostPass ? (tc.vIdx === 1 ? 4.4 : 2.6) : 0;
+        const yieldDrop = tc.yieldSlowTimer > 0 ? 1.6 : 0;
+        const curveCap = Math.max(5.8, (0.52 * curveMul * passBoost) / Math.sqrt(kAhead + 0.00042));
+        const desiredSpd = Math.min(tc.vIdx === 1 ? 29.8 : 24.0, Math.max(5.5, tc.baseSpeed * passBoost + burstAdd + postAdd - yieldDrop));
+        let targetV = Math.min(desiredSpd, curveCap);
+        let minGap = 6.0;
+        let followGap = 11.2;
         let blocker = null;
         let sumHalfL = 0;
 
@@ -6814,14 +7294,14 @@ function bootBeiyiGame() {
           tc.passPlayer = false;
         } else if (tc.passTargetId >= 0) {
           const pRelPass = (phys.s - tc.s) * dir;
-          if (pRelPass > -6 && pRelPass < 24 && Math.abs(phys.d - dir * 1.02) < pSp.halfW + tSp.halfW + 0.50) {
+          if (pRelPass > -6 && pRelPass < 24 && Math.abs(phys.d - dir * 1.02) < pSp.halfW + tSp.halfW + 0.16) {
             tc.passTargetId = -1;
             tc.targetD = dir * 2.05;
           }
         } else if (tc.passPlayer) {
           // If player drifts into the NPC's passing strip, abort pass safely and brake cleanly behind player!
           const passD = dir * (tc.passSide < 0 ? 1.00 : 3.06);
-          if (Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.25) {
+          if (Math.abs(phys.d - passD) < pSp.halfW + tSp.halfW + 0.12) {
             tc.passPlayer = false;
             tc.targetD = dir * 2.05;
           }
@@ -6835,7 +7315,8 @@ function bootBeiyiGame() {
         for (let j = i - 1; j >= 0; j--) {
           const cand = lane[j];
           const cSp = VEHICLE_SPECS[cand.vIdx];
-          const latOverlap = Math.abs(tc.d - cand.d) < (tSp.halfW + cSp.halfW + 0.34);
+          const latPad = (tSp.isMoto && cSp.isMoto) ? 0.22 : 0.30;
+          const latOverlap = Math.abs(tc.d - cand.d) < (tSp.halfW + cSp.halfW + latPad);
           if (!latOverlap) continue;
           blocker = cand;
           blockerS = cand.s;
@@ -6843,15 +7324,14 @@ function bootBeiyiGame() {
           sumHalfL = cSp.halfL + tSp.halfL;
           bestCenterDist = (cand.s - tc.s) * dir;
           const sameConvoy = tc.convoyId > 0 && tc.convoyId === cand.convoyId;
-          minGap = sameConvoy ? 3.8 : (tSp.isMoto && cSp.isMoto ? 3.6 : 6.2);
-          followGap = sameConvoy ? 5.6 : (tSp.isMoto && cSp.isMoto ? 6.5 : 11.5);
+          minGap = sameConvoy ? 3.8 : (tSp.isMoto && cSp.isMoto ? 3.4 : 6.0);
+          followGap = sameConvoy ? 5.6 : (tSp.isMoto && cSp.isMoto ? 6.2 : 11.2);
           break;
         }
 
-        // Check if PLAYER is blocking tc's path ahead (stopped, slower, or wrong-way head-on!) -> NPC MUST brake & full-stop!
+        // Tighter lateral detection margin so skilled players can squeeze past NPCs cleanly without triggering phantom braking!
         const pCenterDist = (phys.s - tc.s) * dir;
-        const pLatMargin = (tSp.isMoto && pSp.isMoto) ? 0.32 : 0.50;
-        const pLatOverlap = Math.abs(tc.d - phys.d) < (tSp.halfW + pSp.halfW + pLatMargin);
+        const pLatOverlap = Math.abs(tc.d - phys.d) < ((tSp.halfW + pSp.halfW) * 0.88 + 0.08);
         if (pCenterDist > 0.2 && pLatOverlap && pCenterDist < bestCenterDist) {
           // For oncoming traffic facing the player, NEVER treat a reversing player as moving forward to chase!
           const relPlayerSpd = isOncomingLane ? 0 : Math.max(0, phys.v * pDirNow * dir);
@@ -6859,8 +7339,8 @@ function bootBeiyiGame() {
           blockerS = phys.s;
           blockerSpeed = relPlayerSpd;
           sumHalfL = pSp.halfL + tSp.halfL;
-          minGap = 3.2;
-          followGap = 8.5;
+          minGap = 3.0;
+          followGap = 8.2;
           blockedByPlayer = true;
           // Even in a close nose-to-nose face-off without heavy overlap, starting reverse triggers the 5s hold!
           if (isOncomingLane && (pCenterDist - sumHalfL) < 2.6 && phys.v < -0.15 && tc.oncomingHoldTimer <= 0) {
@@ -6880,7 +7360,6 @@ function bootBeiyiGame() {
             const lookDist = followGap + 28.0;
             if (bumperGap < lookDist) {
               if (blockerSpeed < 0.8 && bumperGap <= followGap + 1.5) {
-                // Come to a crisp, complete stop cleanly behind a stopped/blocking player or queued car (zero creep!)
                 targetV = 0;
               } else if (bumperGap <= minGap + 0.35) {
                 targetV = Math.min(targetV, Math.max(0, blockerSpeed * 0.85));
@@ -6896,11 +7375,14 @@ function bootBeiyiGame() {
 
           targetV = Math.max(0, targetV);
           if (targetV < tc.speed) {
-            // Stronger emergency braking when player suddenly blocks or stops ahead!
             const decelRate = blockedByPlayer ? 16.5 : 11.5;
             tc.speed = Math.max(targetV, tc.speed - decelRate * rawDt);
           } else {
-            tc.speed = Math.min(targetV, tc.speed + 3.8 * rawDt);
+            // Superbikes bursting or pulling away after an overtake accelerate briskly!
+            const accelRate = (tc.vIdx === 1 && (isBursting || isPassing || isPostPass))
+              ? 7.8
+              : (isPostPass || isPassing ? 5.8 : 3.9);
+            tc.speed = Math.min(targetV, tc.speed + accelRate * rawDt);
           }
           if (tc.speed < 0.05 && targetV < 0.05) tc.speed = 0;
           tc.speed = Math.max(0, tc.speed);
@@ -6912,7 +7394,6 @@ function bootBeiyiGame() {
             const curCenter = (blockerS - tc.s) * dir;
             if (curCenter < minCenter) {
               const clampedS = blockerS - dir * minCenter;
-              // Only limit forward motion; NEVER move tc behind prevS (zero reversing!)
               tc.s = dir === 1 ? Math.max(prevS, clampedS) : Math.min(prevS, clampedS);
               tc.speed = Math.max(0, Math.min(tc.speed, blockerSpeed));
               if (blockerSpeed < 0.5 || curCenter < sumHalfL + 0.5) tc.speed = 0;
@@ -6931,9 +7412,9 @@ function bootBeiyiGame() {
         if (tc.speed < 0) tc.speed = 0;
         tc.spin += (tc.speed / tSp.wheelR) * rawDt;
 
-        // Calm non-shoving Player-vs-NPC physical contact stop (NEVER reverses NPC & NEVER flings player sideways!)
-        const sumL = pSp.halfL + tSp.halfL;
-        const sumW = pSp.halfW + tSp.halfW;
+        // Tighter mountain-touge squeeze-past clearance: trim outer mirror padding (~20%) so skilled players can thread past NPCs cleanly!
+        const sumL = (pSp.halfL + tSp.halfL) * 0.92;
+        const sumW = (pSp.halfW + tSp.halfW) * 0.80;
         const dxS = phys.s - tc.s;
         const dxD = phys.d - tc.d;
         if (Math.abs(dxS) < sumL && Math.abs(dxD) < sumW) {
@@ -6946,17 +7427,16 @@ function bootBeiyiGame() {
           }
           const penS = sumL - Math.abs(dxS);
           const penD = sumW - Math.abs(dxD);
-          if (penS <= penD + 0.45) {
+          if (penS <= penD + 0.40) {
             // Longitudinal bumper contact: NPC holds ground (NEVER reverses); player stops cleanly against bumper!
             const sSign = dxS >= 0 ? 1 : -1;
             const pDir = phys.dir || 1;
             const npcAheadOfPlayer = (tc.s - phys.s) * pDir > 0;
-            // Lock NPC brakes if player is ahead of NPC in NPC's direction
             if ((phys.s - tc.s) * dir > 0) {
               tc.speed = 0;
               tc.braking = true;
             }
-            phys.s = tc.s + sSign * (sumL + 0.06);
+            phys.s = tc.s + sSign * (sumL + 0.04);
             const vTowardNpc = phys.v * pDir * (-sSign);
             if (vTowardNpc > 0) {
               const npcAlongPlayer = tc.speed * dir * pDir;
@@ -6970,12 +7450,12 @@ function bootBeiyiGame() {
             }
             phys._syncPose();
           } else {
-            // Pure gentle side-brush: clamp lateral edge without launching sideways
+            // Pure gentle side-brush: tight mirror-clearance slide without launching sideways
             const dSign = dxD >= 0 ? 1 : -1;
-            phys.d = tc.d + dSign * (sumW + 0.04);
+            phys.d = tc.d + dSign * (sumW + 0.02);
             phys.clampToWalls();
             phys._syncPose();
-            phys.v *= 0.94;
+            phys.v *= 0.96;
           }
         }
       }
@@ -6994,6 +7474,9 @@ function bootBeiyiGame() {
             lead.passTargetId = -1;
             lead.oncomingHoldTimer = 0;
             lead.oncomingAwaitRev = false;
+            lead.postPassBoostTimer = 0;
+            lead.overtakeCooldown = 0;
+            lead.yieldSlowTimer = 0;
             lead.speed = Math.min(lead.baseSpeed, tail.speed);
           }
         } else {
@@ -7005,6 +7488,9 @@ function bootBeiyiGame() {
             lead.passTargetId = -1;
             lead.oncomingHoldTimer = 0;
             lead.oncomingAwaitRev = false;
+            lead.postPassBoostTimer = 0;
+            lead.overtakeCooldown = 0;
+            lead.yieldSlowTimer = 0;
             lead.speed = Math.min(lead.baseSpeed, tail.speed);
           }
         }
@@ -8795,6 +9281,18 @@ function bootBeiyiGame() {
       if (!batch.instCount) continue;
       gl.bindVertexArray(batch.vao);
       gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+    if (gpu.signs?.poles?.instCount) {
+      gl.bindVertexArray(gpu.signs.poles.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, gpu.signs.poles.idxCount, gl.UNSIGNED_INT, 0, gpu.signs.poles.instCount);
+    }
+    if (gpu.signTex && gpu.signs?.panels?.instCount) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.signTex);
+      P.sign.use().set('uViewProj', vpM).set('uSignTex', 5);
+      setCommonUniforms(P.sign, tm, tSecNow, eye);
+      gl.bindVertexArray(gpu.signs.panels.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, gpu.signs.panels.idxCount, gl.UNSIGNED_INT, 0, gpu.signs.panels.instCount);
     }
 
     if (gpu.leafTex && gpu.foliage) {
