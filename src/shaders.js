@@ -1112,8 +1112,24 @@ void main(){
   vec3 wp = aInstPosYaw.xyz + vec3(lp.x * c + lp.z * s, lp.y, -lp.x * s + lp.z * c);
   vWorld = wp;
   vNrm = normalize(vec3(s, 0.0, c));
-  vUv = (aUv + aInstMeta.zw) * 0.25;
+  vUv = (aUv + aInstMeta.zw) * vec2(0.25, 0.20);
   gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const DECAL_VS = HEAD + `
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNrm;
+out vec2 vUv;
+void main(){
+  vWorld = aPos;
+  vNrm = aNrm;
+  vUv = aUv;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
 }
 `;
 
@@ -1143,4 +1159,197 @@ void main(){
   o = vec4(col, 1.0);
 }
 `;
+
+export const DECAL_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uSignTex;
+in vec3 vWorld;
+in vec3 vNrm;
+in vec2 vUv;
+out vec4 o;
+void main(){
+  vec4 tex = texture(uSignTex, vUv);
+  if (tex.a < 0.25) discard;
+  vec3 toF = vWorld - uCam;
+  float dist = length(toF);
+  vec3 rd = toF / max(dist, 0.001);
+  vec3 N = normalize(vNrm);
+  // Subtle weathered asphalt aggregate grain through thermoplastic white/yellow road paint
+  float wear = 0.84 + 0.16 * vnoise(vWorld.xz * 7.5);
+  vec3 baseCol = pow(max(tex.rgb, vec3(0.02)), vec3(1.75)) * wear;
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float sh = sampleSunShadow(vWorld, N);
+  vec3 amb = mix(vec3(0.28, 0.30, 0.33), uSkyHorizon * 0.52 + uSkyZenith * 0.36, 0.6) * mix(1.0, 0.26, uAtmo.y);
+  vec3 hl = carHeadlights(vWorld, N) * 2.2;
+  vec3 col = baseCol * (amb + uSunCol * ndl * sh * mix(0.95, 0.18, uAtmo.y) + hl) + baseCol * mix(0.12, 0.03, uAtmo.y);
+  col = applyHaze(col, rd, dist, vWorld.y);
+  o = vec4(col, 1.0);
+}
+`;
+
+// ======================== TRUE 3D FIRST-PERSON COCKPIT SHADER (GR86-GRADE PBR LIGHTING + LIVE CLUSTER + LIVE MIRROR) ========================
+export const COCKPIT_VS = HEAD + `
+layout(location=0) in vec3 aPos;  // cockpit local meters: +X right, +Y up, +Z forward (toward windshield!)
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec4 aCol;  // rgb = base albedo, a = baked cabin ambient occlusion (0.15..1.0)
+layout(location=3) in vec4 aMeta; // xy = UV (for cluster/mirror), z = matId (0=leather,1=alcantara/glove,2=metal,3=glass/screen,4=bodyPaint,5=cluster,6=mirror), w = glow
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;   // eye world pos
+uniform vec3 uFwd;      // cabin forward basis (world)
+uniform vec3 uRight;    // cabin right basis (world)
+uniform vec3 uUp;       // cabin up basis (world)
+uniform vec3 uPivot;    // local pivot for rotating wheel / moving shifter
+uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob)
+uniform vec4 uRot;      // x: roll around Z (steering wheel!), y: pitch around X, z: yaw around Y, w: unused
+out vec3 vWorld;
+out vec3 vLocal;
+out vec3 vNrm;
+out vec4 vCol;
+out vec4 vMeta;
+
+vec3 rotLocal(vec3 p, vec3 r) {
+  // Steering roll around Z, then pitch around X, then yaw around Y
+  float cz = cos(r.x), sz = sin(r.x);
+  p = vec3(p.x * cz - p.y * sz, p.x * sz + p.y * cz, p.z);
+  float cx = cos(r.y), sx = sin(r.y);
+  p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
+  float cy = cos(r.z), sy = sin(r.z);
+  p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
+  return p;
+}
+
+void main(){
+  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot + uOffset;
+  vec3 ln = normalize(rotLocal(aNrm, uRot.xyz));
+  vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
+  vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
+  vWorld = wp;
+  vLocal = lp;
+  vNrm = wn;
+  vCol = aCol;
+  vMeta = aMeta;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const COCKPIT_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uClusterTex;
+uniform sampler2D uMirrorTex;
+uniform vec3 uPaintMain;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform float uCabinOpen; // 0 = enclosed car/truck cabin (roof shadow), 1 = open motorcycle/scooter
+in vec3 vWorld;
+in vec3 vLocal;
+in vec3 vNrm;
+in vec4 vCol;
+in vec4 vMeta;
+out vec4 o;
+
+void main(){
+  vec3 V = normalize(uCam - vWorld);
+  vec3 N = normalize(vNrm);
+  float matId = vMeta.z;
+  float ao = vCol.a;
+
+  // 1) Live Digital Instrument Cluster (recessed inside gauge hood behind steering wheel!)
+  if (matId > 4.5 && matId < 5.5) {
+    vec4 ct = texture(uClusterTex, vMeta.xy);
+    vec3 screenCol = pow(max(ct.rgb, vec3(0.005)), vec3(1.65)) * mix(1.35, 1.05, uAtmo.y);
+    // Subtle anti-glare glass sheen across the gauge cluster
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    screenCol += (uSkyHorizon * 0.14 + vec3(0.04)) * fres * (1.0 - uAtmo.y * 0.7);
+    o = vec4(screenCol, 1.0);
+    return;
+  }
+
+  // 2) Live Rearview / Side Mirror Glass (real-time backward road & traffic reflection!)
+  if (matId > 5.5) {
+    vec2 muv = vec2(1.0 - vMeta.x, 1.0 - vMeta.y); // horizontally flipped like a real mirror + FBO upright Y!
+    vec3 mt = texture(uMirrorTex, clamp(muv, vec2(0.01), vec2(0.99))).rgb;
+    // Slight automotive blue-tint anti-dazzle mirror coating + subtle bevel darkening
+    float edge = smoothstep(0.0, 0.07, vMeta.x) * smoothstep(1.0, 0.93, vMeta.x) *
+                 smoothstep(0.0, 0.10, vMeta.y) * smoothstep(1.0, 0.90, vMeta.y);
+    vec3 col = mt * vec3(0.92, 0.96, 1.0) * (0.72 + 0.28 * edge);
+    o = vec4(col, 1.0);
+    return;
+  }
+
+  // Procedural fine automotive leather / soft-touch plastic micro-grain normal!
+  if (matId < 1.5) {
+    float g1 = vnoise(vLocal.xz * 155.0 + vLocal.y * 95.0);
+    float g2 = vnoise(vLocal.xy * 155.0 - vLocal.z * 95.0);
+    float grainAmt = matId < 0.5 ? 0.075 : 0.045;
+    N = normalize(N + (uRight * (g1 - 0.5) + uUp * (g2 - 0.5)) * grainAmt);
+  }
+
+  vec3 baseCol = (matId > 3.5 && matId < 4.5) ? uPaintMain : vCol.rgb;
+  // Subtle leather grain tonal variation so dark dash surfaces look tactile, never flat grey
+  if (matId < 0.5) {
+    float gr = vnoise(vLocal.xz * 120.0 + vLocal.y * 80.0);
+    baseCol *= (0.90 + 0.20 * gr);
+  }
+
+  // Material roughness & specular response
+  float rough = 0.78;
+  float metallic = 0.0;
+  float specScale = 0.35;
+  if (matId > 0.5 && matId < 1.5) { rough = 0.86; specScale = 0.20; }       // Alcantara & racing glove fabric
+  else if (matId > 1.5 && matId < 2.5) { rough = 0.26; metallic = 0.82; specScale = 1.15; } // Satin silver / chrome trim
+  else if (matId > 2.5 && matId < 3.5) { rough = 0.14; specScale = 1.25; }  // Infotainment glass / piano black bezel
+  else if (matId > 3.5 && matId < 4.5) { rough = 0.16; metallic = 0.35; specScale = 1.30; } // Exterior hood & side-mirror paint!
+
+  // Dynamic Windshield & Side-Window Sunlight Sweep!
+  // Project world sun direction into cabin-local coordinates so sunlight genuinely sweeps across the dashboard on corners!
+  vec3 sunLoc = vec3(dot(uSunDir, uRight), dot(uSunDir, uUp), dot(uSunDir, uFwd));
+  float sunThroughGlass = 1.0;
+  if (uCabinOpen < 0.5) {
+    // Upper dashboard & hood receive direct sunlight through windshield (+Z) and side windows (±X);
+    // deep footwell & lower console stay in rich cabin shadow just like real GR86 POV!
+    float windWin = smoothstep(-0.32, 0.08, vLocal.y + max(0.0, vLocal.z - 0.35) * 0.42);
+    float sideBeam = smoothstep(-0.38, 0.15, vLocal.y + vLocal.x * sign(sunLoc.x + 0.001) * 0.55);
+    float frontSun = smoothstep(-0.25, 0.35, sunLoc.z);
+    float sideSun  = smoothstep(0.15, 0.75, abs(sunLoc.x));
+    // Crisp diagonal sun patch sweeping across dashboard top & passenger trim!
+    float dashSun = max(windWin * (0.45 + 0.55 * frontSun), sideBeam * sideSun * 0.92);
+    // Hood & side mirror outside windshield get full sun
+    float outsideMask = smoothstep(0.76, 0.92, vLocal.z) + smoothstep(0.95, 1.12, abs(vLocal.x));
+    sunThroughGlass = clamp(max(dashSun, outsideMask), 0.10, 1.0);
+  }
+
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float ndv = max(dot(N, V), 0.001);
+  vec3 H = normalize(uSunDir + V);
+  float ndh = max(dot(N, H), 0.0);
+  float specPow = mix(110.0, 10.0, rough * rough);
+  float spec = pow(ndh, specPow) * specScale * (0.18 + 0.82 * (1.0 - rough));
+  float fres = pow(1.0 - ndv, 4.0);
+
+  // Sky-dome bounce lighting entering through windshield & side glass
+  float skyExpose = mix(0.28 + 0.72 * smoothstep(-0.35, 0.15, vLocal.y), 1.0, uCabinOpen);
+  vec3 ambSky = mix(vec3(0.08, 0.09, 0.11), uSkyHorizon * 0.55 + uSkyZenith * 0.38, N.y * 0.5 + 0.5);
+  vec3 amb = ambSky * skyExpose * ao * mix(0.95, 0.24, uAtmo.y);
+
+  // Subtle warm gauge/infotainment cabin bounce light at night!
+  vec3 dashNightGlow = vec3(0.06, 0.10, 0.16) * smoothstep(0.9, 0.15, length(vLocal - vec3(0.16, -0.10, 0.55))) * uAtmo.y;
+
+  vec3 diffCol = baseCol * (1.0 - metallic * 0.75);
+  vec3 specCol = mix(vec3(1.0), baseCol * 1.4 + 0.2, metallic);
+  vec3 sunLit = uSunCol * ndl * sunThroughGlass * mix(0.95, 0.14, uAtmo.y);
+
+  // Glossy screen / paint sky reflection
+  vec3 envRefl = mix(uSkyHorizon * 0.45, uSkyZenith * 0.65, clamp(reflect(-V, N).y * 0.6 + 0.4, 0.0, 1.0));
+  envRefl *= mix(1.0, 0.22, uAtmo.y) * (1.0 - rough) * (0.20 + 0.80 * fres) * sunThroughGlass;
+
+  vec3 col = diffCol * (amb + sunLit + dashNightGlow)
+           + specCol * (uSunCol * spec * sunThroughGlass * mix(1.0, 0.18, uAtmo.y) + envRefl * (0.35 + 0.65 * metallic));
+
+  // Emissive accents (climate control LED rings, push-start button glow, infotainment subtle backlight!)
+  if (vMeta.w > 0.01) {
+    col += baseCol * vMeta.w * mix(0.55, 1.45, uAtmo.y);
+  }
+  o = vec4(col, 1.0);
+}
+`;
+
 

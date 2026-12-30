@@ -5,7 +5,7 @@ import { Program, makeTarget, freeTarget, makeShadowTarget, perspective, ortho, 
 import {
   SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
   ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
-  SIGN_VS, SIGN_FS,
+  SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
 } from './shaders.js';
@@ -15,6 +15,7 @@ import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js';
 import { JdmPhysics } from './physics.js';
 import { JdmAudio } from './audio.js';
 import { buildCockpitMarkup } from './cockpits.js';
+import { createCockpitFleet3D } from './cockpit3d.js';
 
 function invert4(out, m) {
   const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
@@ -152,6 +153,8 @@ export function bootBeiyiGame() {
     prop:     new Program(gl, PROP_VS, PROP_FS, 'prop'),
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
     sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
+    decal:    new Program(gl, DECAL_VS, DECAL_FS, 'decal'),
+    cockpit:  new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
     car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
     shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
     shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
@@ -161,6 +164,7 @@ export function bootBeiyiGame() {
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
   const tShadow = makeShadowTarget(gl, 1024);
+  const tMirror = makeTarget(gl, 256, 96, useHDR, true);
 
   const routeCache = { shipei: BEIYI_DATA };
   let activeRouteId = 'shipei';
@@ -168,6 +172,7 @@ export function bootBeiyiGame() {
   let world = new BeiyiWorld(BEIYI_DATA);
   let gpu = world.buildGPU(gl);
   const fleet = createVehicleFleet(gl);
+  const cockpit3D = createCockpitFleet3D(gl);
   let vehicleIdx = 0;
   const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
   const audio = new JdmAudio();
@@ -2658,7 +2663,97 @@ export function bootBeiyiGame() {
   let lastTs = performance.now();
   let tSec = 0;
 
-  function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0) {
+  const ckProjM  = new Float32Array(16);
+  const ckViewM  = new Float32Array(16);
+  const ckVpM    = new Float32Array(16);
+  const mirProjM = new Float32Array(16);
+  const mirViewM = new Float32Array(16);
+  const mirVpM   = new Float32Array(16);
+  const mirInvM  = new Float32Array(16);
+  const trafficRotM = new Float32Array(9);
+  let lastShiftGear = 1;
+  let shiftAnim = 0;
+
+  function renderMirrorPass(eye, tm, tSecNow) {
+    if (!tMirror || !tMirror.ok) return;
+    const mEye = [
+      eye[0] - phys.fwd[0] * 0.25,
+      eye[1] + 0.14,
+      eye[2] - phys.fwd[2] * 0.25,
+    ];
+    const mTgt = [
+      mEye[0] - phys.fwd[0] * 32,
+      mEye[1] - phys.fwd[1] * 32 - 0.65,
+      mEye[2] - phys.fwd[2] * 32,
+    ];
+    perspective(mirProjM, (44 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
+    lookAt(mirViewM, mEye, mTgt, [0, 1, 0]);
+    mul4(mirVpM, mirProjM, mirViewM);
+    invert4(mirInvM, mirVpM);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tMirror.fb);
+    gl.viewport(0, 0, tMirror.w, tMirror.h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.depthMask(false);
+    P.sky.use().set('uInvViewProj', mirInvM);
+    setCommonUniforms(P.sky, tm, tSecNow, mEye);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
+    const lb = gpu.landBounds;
+    P.terrain.use()
+      .set('uViewProj', mirVpM)
+      .set('uLandTex', 4)
+      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
+      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0);
+    setCommonUniforms(P.terrain, tm, tSecNow, mEye);
+    gl.bindVertexArray(gpu.localTerrain.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
+
+    P.road.use().set('uViewProj', mirVpM);
+    setCommonUniforms(P.road, tm, tSecNow, mEye);
+    gl.bindVertexArray(gpu.road.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+    if (trafficOn) {
+      P.car.use().set('uViewProj', mirVpM);
+      setCommonUniforms(P.car, tm, tSecNow, mEye);
+      for (const tc of traffic) {
+        if (Math.abs(tc.s - phys.s) > 220) continue;
+        const rf = world.sampleRoad(tc.s, tc.rf);
+        const dir = tc.dir;
+        const tMesh = fleet[tc.vIdx];
+        const fx = rf.fx * dir, fy = rf.fy * dir, fz = rf.fz * dir;
+        const rx = rf.rx * dir, ry = rf.ry * dir, rz = rf.rz * dir;
+        trafficRotM[0] = rx; trafficRotM[1] = ry; trafficRotM[2] = rz;
+        trafficRotM[3] = rf.ux; trafficRotM[4] = rf.uy; trafficRotM[5] = rf.uz;
+        trafficRotM[6] = fx; trafficRotM[7] = fy; trafficRotM[8] = fz;
+        const px = rf.x + rf.rx * tc.d, py = rf.y + rf.ry * tc.d, pz = rf.z + rf.rz * tc.d;
+        P.car
+          .set('uPos', px, py, pz)
+          .set('uRot', trafficRotM)
+          .set('uPaint', tc.color[0], tc.color[1], tc.color[2])
+          .set('uPaintAccent', tc.color[0], tc.color[1], tc.color[2])
+          .set('uCarLights', Math.max(0.6, tm.headlights), tc.braking ? 0.95 : 0.15, tc.speed, 0.0)
+          .set('uWheelPiv', 0, 0, 0, 0)
+          .set('uWheelSpin', 0, 0);
+        gl.bindVertexArray(tMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, tMesh.body.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+  }
+
+  function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0, drawCockpit = false) {
     const aspect = curW / curH;
     perspective(projM, vFov, aspect, 0.28, 36000);
     lookAt(viewM, eye, tgt, up);
@@ -2712,6 +2807,19 @@ export function bootBeiyiGame() {
     setCommonUniforms(P.road, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+    // Flush Taiwan asphalt road-surface markings (「慢」 & 「速限 40」)
+    if (gpu.signTex && gpu.signs?.decals?.count) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.signTex);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1.0, -1.0);
+      P.decal.use().set('uViewProj', vpM).set('uSignTex', 5);
+      setCommonUniforms(P.decal, tm, tSecNow, eye);
+      gl.bindVertexArray(gpu.signs.decals.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.signs.decals.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
 
     P.prop.use().set('uViewProj', vpM);
     setCommonUniforms(P.prop, tm, tSecNow, eye);
@@ -2769,7 +2877,7 @@ export function bootBeiyiGame() {
 
     // Nearby mixed two-way Beiyi mountain traffic (convoys + in-lane overtaking motorcycles!)
     if (trafficOn) {
-      const tRot = new Float32Array(9);
+      const tRot = trafficRotM;
       P.car.use().set('uViewProj', vpM);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       for (const tc of traffic) {
@@ -2835,6 +2943,83 @@ export function bootBeiyiGame() {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nFx);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+    }
+
+    // ========= PASS 1.5: TRUE 3D LIT FIRST-PERSON COCKPIT (CLOSE-RANGE DEPTH PASS) =========
+    if (drawCockpit) {
+      const ck = cockpit3D.map[sp.id] || cockpit3D.map.jdm;
+      if (ck) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+
+        perspective(ckProjM, vFov, aspect, 0.05, 6.0);
+        lookAt(ckViewM, eye, tgt, up);
+        mul4(ckVpM, ckProjM, ckViewM);
+
+        // Orthonormal chassis frame so cockpit sits naturally with vehicle pitch/roll & sunlight direction
+        const fLen = Math.hypot(phys.fwd[0], phys.fwd[1], phys.fwd[2]) || 1;
+        const fx = phys.fwd[0] / fLen, fy = phys.fwd[1] / fLen, fz = phys.fwd[2] / fLen;
+        const rLen = Math.hypot(phys.right[0], phys.right[1], phys.right[2]) || 1;
+        const rx = phys.right[0] / rLen, ry = phys.right[1] / rLen, rz = phys.right[2] / rLen;
+        const uLen = Math.hypot(phys.up[0], phys.up[1], phys.up[2]) || 1;
+        const ux = phys.up[0] / uLen, uy = phys.up[1] / uLen, uz = phys.up[2] / uLen;
+
+        gl.activeTexture(gl.TEXTURE6);
+        gl.bindTexture(gl.TEXTURE_2D, cockpit3D.clusterTex);
+        gl.activeTexture(gl.TEXTURE7);
+        gl.bindTexture(gl.TEXTURE_2D, tMirror.tex);
+
+        const gLat = Math.max(-0.012, Math.min(0.012, -phys.steer * Math.min(1, Math.abs(phys.v) * 0.04) * 0.011));
+        const gLong = Math.max(-0.014, Math.min(0.016, (phys.accelG || 0) * 0.015));
+        const vibY = ck.isMoto
+          ? Math.sin(tSecNow * (sp.id === 'superbike' ? 24 : 15)) * Math.min(0.0038, Math.abs(phys.v) * 0.00012 + phys.throttle * 0.0014)
+          : Math.sin(tSecNow * 19) * Math.min(0.0016, Math.abs(phys.v) * 0.000045);
+
+        P.cockpit.use()
+          .set('uViewProj', ckVpM)
+          .set('uCamPos', eye[0], eye[1], eye[2])
+          .set('uFwd', fx, fy, fz)
+          .set('uRight', rx, ry, rz)
+          .set('uUp', ux, uy, uz)
+          .set('uPaintMain', paint.main[0], paint.main[1], paint.main[2])
+          .set('uClusterTex', 6)
+          .set('uMirrorTex', 7)
+          .set('uCabinOpen', ck.isMoto ? 1.0 : 0.0)
+          .set('uPivot', 0, 0, 0)
+          .set('uOffset', gLat, vibY, -gLong)
+          .set('uRot', 0, 0, 0, 0);
+        setCommonUniforms(P.cockpit, tm, tSecNow, eye);
+
+        // 1) 3D Cabin Shell / Dashboard / A-Pillars / Hood / Mirrors / Live TFT Cluster
+        gl.bindVertexArray(ck.cabin.vao);
+        gl.drawElements(gl.TRIANGLES, ck.cabin.count, gl.UNSIGNED_INT, 0);
+
+        // 2) Rotating 3D Steering Wheel + Racing Gloves (or Motorcycle Clip-Ons / Scooter Handlebar)
+        const wp = ck.wheelPivot;
+        P.cockpit
+          .set('uPivot', wp[0], wp[1], wp[2])
+          .set('uOffset', gLat, vibY, -gLong)
+          .set('uRot', ck.isMoto ? 0 : -phys.steer * 2.15, 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
+        gl.bindVertexArray(ck.wheel.vao);
+        gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
+
+        // 3) Animated 6MT Shifter + Right Racing Glove (throws forward/back on gear changes!)
+        if (ck.shifter) {
+          const spiv = ck.shifterPivot;
+          const gearSign = (phys.gear % 2 === 1) ? 1 : -1;
+          const throwPitch = Math.sin(shiftAnim * Math.PI) * 0.14 * gearSign + (phys.gear % 2 === 1 ? 0.035 : -0.035);
+          P.cockpit
+            .set('uPivot', spiv[0], spiv[1], spiv[2])
+            .set('uOffset', gLat, vibY, -gLong)
+            .set('uRot', 0, throwPitch, 0, 0);
+          gl.bindVertexArray(ck.shifter.vao);
+          gl.drawElements(gl.TRIANGLES, ck.shifter.count, gl.UNSIGNED_INT, 0);
+        }
+      }
     }
 
     // ========= PASS 2: BLOOM PYRAMID =========
@@ -2910,6 +3095,11 @@ export function bootBeiyiGame() {
         phys.step(input, DT, rainLevel);
         accum -= DT;
       }
+      if (phys.gear !== lastShiftGear) {
+        lastShiftGear = phys.gear;
+        shiftAnim = 1.0;
+      }
+      if (shiftAnim > 0) shiftAnim = Math.max(0, shiftAnim - rawDt * 4.2);
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
@@ -2990,23 +3180,25 @@ export function bootBeiyiGame() {
         camTgt[i] += (desTgt[i] - camTgt[i]) * kT;
       }
     } else if (camMode === 1) {
-      // First-Person Cockpit (LHD Driver Seat for Cars/Trucks, Helmet POV with Horizon Bank for Motorcycles!)
+      // True 3D First-Person Helmet-Cam POV (GR86 LHD Interior for Cars/Trucks, Leaning Cockpit for Motorcycles!)
       const fwdOff = sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28);
       const sideOff = sp.isMoto ? 0.0 : -0.28;
       const eyeH = sp.eyeY || 1.32;
-      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.32;
-      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.32;
+      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
       camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.right[2] * sideOff + phys.up[2] * eyeH;
-      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * 3.0);
-      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - (sp.halfL > 3.0 ? 1.7 : 1.0);
-      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * 3.0);
+      const headLook = sp.isMoto ? 2.0 : 1.35;
+      const pitchDown = sp.halfL > 3.0 ? 0.95 : (sp.isMoto ? 0.55 : 0.42);
+      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * headLook);
+      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - pitchDown;
+      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * headLook);
       if (sp.isMoto) {
         // Bank POV horizon naturally ~44% of motorcycle cornering lean!
         const b = phys.roll * 0.44;
         const cb = Math.cos(b), sb = Math.sin(b);
         camUp = [-phys.right[0] * sb, cb, -phys.right[2] * sb];
       }
-      fovDeg = 68 + Math.min(6, Math.abs(phys.v) * 0.14) + accelFov * 0.85;
+      fovDeg = (sp.isMoto ? 66 : 64) + Math.min(5, Math.abs(phys.v) * 0.12) + accelFov * 0.65;
     } else if (camMode === 2) {
       // Exact per-vehicle clip-free Hood / Cab-Brow Cam (never clips inside SUV cabin or cab-over truck walls!)
       const fwdOff = sp.hoodZ ?? (sp.halfL * 0.42);
@@ -3031,34 +3223,8 @@ export function bootBeiyiGame() {
       fovDeg = 64 + Math.min(7, Math.abs(phys.v) * 0.15) + accelFov * 0.7;
     }
 
-    // Bespoke First-Person Cockpit Animation (Steering Wheel + Gripping Hands + Live Gauges + Wipers!)
-    if (elCockpit) {
-      const isFp = (camMode === 1 && !phys.finished);
-      if (isFp && builtCockpitId !== sp.id) rebuildCockpit(sp.id);
-      elCockpit.classList.toggle('show', isFp);
-      elCockpit.classList.toggle('moto-fp', !!sp.isMoto);
-      elCockpit.classList.toggle('rain-on', rainLevel > 0.1);
-      if (isFp) {
-        if (!sp.isMoto && elFpWheel) {
-          elFpWheel.style.transform = `translateX(-50%) rotate(${(phys.steer * 195).toFixed(1)}deg)`;
-        } else if (sp.isMoto && elFpMoto) {
-          const vibe = Math.sin(tSec * (sp.id === 'superbike' ? 22 : 14)) * Math.min(2.6, Math.abs(phys.v) * 0.07 + phys.throttle * 1.1);
-          const wheelieLift = Math.max(0, -phys.pitch * 45);
-          elFpMoto.style.transform = `translateX(-50%) rotate(${(phys.steer * 13).toFixed(1)}deg) translateY(${(vibe - wheelieLift).toFixed(1)}px)`;
-          if (elFpThrottleHand) {
-            elFpThrottleHand.style.transform = `translateY(${(phys.throttle * 3.5).toFixed(1)}px)`;
-          }
-        }
-        // Live Dashboard Cluster Gauges inside Cockpit!
-        if (elFpSpd) elFpSpd.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
-        if (elFpGear) elFpGear.textContent = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'CVT' : String(phys.gear));
-        if (elFpRpm) {
-          const maxW = sp.id === 'superbike' ? 102 : (sp.id === 'scooter' ? 88 : 128);
-          const pct = Math.min(1, Math.max(0.05, phys.rpm / (sp.redline || 8400)));
-          elFpRpm.setAttribute('width', (maxW * pct).toFixed(1));
-        }
-      }
-    }
+    // Legacy 2D SVG cockpit stays hidden — true 3D WebGL 2 cockpit now renders inside HDR scene!
+    if (elCockpit) elCockpit.classList.remove('show');
 
     // Natural perspective FOV on tall portrait phones (avoids fish-eye speed distortion)
     let vFovRad = (fovDeg * Math.PI) / 180;
@@ -3125,14 +3291,19 @@ export function bootBeiyiGame() {
     // Renders the full 3D player vehicle directly from the roadside fixed speed camera pole lens!
     if (pendingPhoto && pendingPhoto.poleEye && pendingPhoto.poleTgt) {
       const poleFov = (36 * Math.PI) / 180; // authentic 36° telephoto fixed radar surveillance lens!
-      renderScenePass(pendingPhoto.poleEye, pendingPhoto.poleTgt, [0, 1, 0], poleFov, true, tm, tSec, paint, vMesh, sp, 1.18, 0.25);
+      renderScenePass(pendingPhoto.poleEye, pendingPhoto.poleTgt, [0, 1, 0], poleFov, true, tm, tSec, paint, vMesh, sp, 1.18, 0.25, false);
       captureSpeedPhoto(pendingPhoto);
       pendingPhoto = null;
     }
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
+    const drawCockpit = (camMode === 1 && !phys.finished);
+    if (drawCockpit) {
+      cockpit3D.updateCluster(phys, now);
+      renderMirrorPass(camEye, tm, tSec);
+    }
     const drawPlayer = phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
-    renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0);
+    renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
   }
 
   requestAnimationFrame(frame);

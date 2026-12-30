@@ -988,7 +988,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v23</h2>
+      <h2>台9線 北宜公路 · 駕駛設定 v24</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1207,7 +1207,7 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v23 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v24 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -2516,8 +2516,24 @@ void main(){
   vec3 wp = aInstPosYaw.xyz + vec3(lp.x * c + lp.z * s, lp.y, -lp.x * s + lp.z * c);
   vWorld = wp;
   vNrm = normalize(vec3(s, 0.0, c));
-  vUv = (aUv + aInstMeta.zw) * 0.25;
+  vUv = (aUv + aInstMeta.zw) * vec2(0.25, 0.20);
   gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+const DECAL_VS = HEAD + `
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec2 aUv;
+uniform mat4 uViewProj;
+out vec3 vWorld;
+out vec3 vNrm;
+out vec2 vUv;
+void main(){
+  vWorld = aPos;
+  vNrm = aNrm;
+  vUv = aUv;
+  gl_Position = uViewProj * vec4(aPos, 1.0);
 }
 `;
 
@@ -2547,6 +2563,199 @@ void main(){
   o = vec4(col, 1.0);
 }
 `;
+
+const DECAL_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uSignTex;
+in vec3 vWorld;
+in vec3 vNrm;
+in vec2 vUv;
+out vec4 o;
+void main(){
+  vec4 tex = texture(uSignTex, vUv);
+  if (tex.a < 0.25) discard;
+  vec3 toF = vWorld - uCam;
+  float dist = length(toF);
+  vec3 rd = toF / max(dist, 0.001);
+  vec3 N = normalize(vNrm);
+  // Subtle weathered asphalt aggregate grain through thermoplastic white/yellow road paint
+  float wear = 0.84 + 0.16 * vnoise(vWorld.xz * 7.5);
+  vec3 baseCol = pow(max(tex.rgb, vec3(0.02)), vec3(1.75)) * wear;
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float sh = sampleSunShadow(vWorld, N);
+  vec3 amb = mix(vec3(0.28, 0.30, 0.33), uSkyHorizon * 0.52 + uSkyZenith * 0.36, 0.6) * mix(1.0, 0.26, uAtmo.y);
+  vec3 hl = carHeadlights(vWorld, N) * 2.2;
+  vec3 col = baseCol * (amb + uSunCol * ndl * sh * mix(0.95, 0.18, uAtmo.y) + hl) + baseCol * mix(0.12, 0.03, uAtmo.y);
+  col = applyHaze(col, rd, dist, vWorld.y);
+  o = vec4(col, 1.0);
+}
+`;
+
+// ======================== TRUE 3D FIRST-PERSON COCKPIT SHADER (GR86-GRADE PBR LIGHTING + LIVE CLUSTER + LIVE MIRROR) ========================
+const COCKPIT_VS = HEAD + `
+layout(location=0) in vec3 aPos;  // cockpit local meters: +X right, +Y up, +Z forward (toward windshield!)
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec4 aCol;  // rgb = base albedo, a = baked cabin ambient occlusion (0.15..1.0)
+layout(location=3) in vec4 aMeta; // xy = UV (for cluster/mirror), z = matId (0=leather,1=alcantara/glove,2=metal,3=glass/screen,4=bodyPaint,5=cluster,6=mirror), w = glow
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;   // eye world pos
+uniform vec3 uFwd;      // cabin forward basis (world)
+uniform vec3 uRight;    // cabin right basis (world)
+uniform vec3 uUp;       // cabin up basis (world)
+uniform vec3 uPivot;    // local pivot for rotating wheel / moving shifter
+uniform vec3 uOffset;   // local translation offset (e.g. shift throw / cabin G-force bob)
+uniform vec4 uRot;      // x: roll around Z (steering wheel!), y: pitch around X, z: yaw around Y, w: unused
+out vec3 vWorld;
+out vec3 vLocal;
+out vec3 vNrm;
+out vec4 vCol;
+out vec4 vMeta;
+
+vec3 rotLocal(vec3 p, vec3 r) {
+  // Steering roll around Z, then pitch around X, then yaw around Y
+  float cz = cos(r.x), sz = sin(r.x);
+  p = vec3(p.x * cz - p.y * sz, p.x * sz + p.y * cz, p.z);
+  float cx = cos(r.y), sx = sin(r.y);
+  p = vec3(p.x, p.y * cx - p.z * sx, p.y * sx + p.z * cx);
+  float cy = cos(r.z), sy = sin(r.z);
+  p = vec3(p.x * cy + p.z * sy, p.y, -p.x * sy + p.z * cy);
+  return p;
+}
+
+void main(){
+  vec3 lp = rotLocal(aPos - uPivot, uRot.xyz) + uPivot + uOffset;
+  vec3 ln = normalize(rotLocal(aNrm, uRot.xyz));
+  vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
+  vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
+  vWorld = wp;
+  vLocal = lp;
+  vNrm = wn;
+  vCol = aCol;
+  vMeta = aMeta;
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+const COCKPIT_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uClusterTex;
+uniform sampler2D uMirrorTex;
+uniform vec3 uPaintMain;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform float uCabinOpen; // 0 = enclosed car/truck cabin (roof shadow), 1 = open motorcycle/scooter
+in vec3 vWorld;
+in vec3 vLocal;
+in vec3 vNrm;
+in vec4 vCol;
+in vec4 vMeta;
+out vec4 o;
+
+void main(){
+  vec3 V = normalize(uCam - vWorld);
+  vec3 N = normalize(vNrm);
+  float matId = vMeta.z;
+  float ao = vCol.a;
+
+  // 1) Live Digital Instrument Cluster (recessed inside gauge hood behind steering wheel!)
+  if (matId > 4.5 && matId < 5.5) {
+    vec4 ct = texture(uClusterTex, vMeta.xy);
+    vec3 screenCol = pow(max(ct.rgb, vec3(0.005)), vec3(1.65)) * mix(1.35, 1.05, uAtmo.y);
+    // Subtle anti-glare glass sheen across the gauge cluster
+    float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
+    screenCol += (uSkyHorizon * 0.14 + vec3(0.04)) * fres * (1.0 - uAtmo.y * 0.7);
+    o = vec4(screenCol, 1.0);
+    return;
+  }
+
+  // 2) Live Rearview / Side Mirror Glass (real-time backward road & traffic reflection!)
+  if (matId > 5.5) {
+    vec2 muv = vec2(1.0 - vMeta.x, 1.0 - vMeta.y); // horizontally flipped like a real mirror + FBO upright Y!
+    vec3 mt = texture(uMirrorTex, clamp(muv, vec2(0.01), vec2(0.99))).rgb;
+    // Slight automotive blue-tint anti-dazzle mirror coating + subtle bevel darkening
+    float edge = smoothstep(0.0, 0.07, vMeta.x) * smoothstep(1.0, 0.93, vMeta.x) *
+                 smoothstep(0.0, 0.10, vMeta.y) * smoothstep(1.0, 0.90, vMeta.y);
+    vec3 col = mt * vec3(0.92, 0.96, 1.0) * (0.72 + 0.28 * edge);
+    o = vec4(col, 1.0);
+    return;
+  }
+
+  // Procedural fine automotive leather / soft-touch plastic micro-grain normal!
+  if (matId < 1.5) {
+    float g1 = vnoise(vLocal.xz * 155.0 + vLocal.y * 95.0);
+    float g2 = vnoise(vLocal.xy * 155.0 - vLocal.z * 95.0);
+    float grainAmt = matId < 0.5 ? 0.075 : 0.045;
+    N = normalize(N + (uRight * (g1 - 0.5) + uUp * (g2 - 0.5)) * grainAmt);
+  }
+
+  vec3 baseCol = (matId > 3.5 && matId < 4.5) ? uPaintMain : vCol.rgb;
+  // Subtle leather grain tonal variation so dark dash surfaces look tactile, never flat grey
+  if (matId < 0.5) {
+    float gr = vnoise(vLocal.xz * 120.0 + vLocal.y * 80.0);
+    baseCol *= (0.90 + 0.20 * gr);
+  }
+
+  // Material roughness & specular response
+  float rough = 0.78;
+  float metallic = 0.0;
+  float specScale = 0.35;
+  if (matId > 0.5 && matId < 1.5) { rough = 0.86; specScale = 0.20; }       // Alcantara & racing glove fabric
+  else if (matId > 1.5 && matId < 2.5) { rough = 0.26; metallic = 0.82; specScale = 1.15; } // Satin silver / chrome trim
+  else if (matId > 2.5 && matId < 3.5) { rough = 0.14; specScale = 1.25; }  // Infotainment glass / piano black bezel
+  else if (matId > 3.5 && matId < 4.5) { rough = 0.16; metallic = 0.35; specScale = 1.30; } // Exterior hood & side-mirror paint!
+
+  // Dynamic Windshield & Side-Window Sunlight Sweep!
+  // Project world sun direction into cabin-local coordinates so sunlight genuinely sweeps across the dashboard on corners!
+  vec3 sunLoc = vec3(dot(uSunDir, uRight), dot(uSunDir, uUp), dot(uSunDir, uFwd));
+  float sunThroughGlass = 1.0;
+  if (uCabinOpen < 0.5) {
+    // Upper dashboard & hood receive direct sunlight through windshield (+Z) and side windows (±X);
+    // deep footwell & lower console stay in rich cabin shadow just like real GR86 POV!
+    float windWin = smoothstep(-0.32, 0.08, vLocal.y + max(0.0, vLocal.z - 0.35) * 0.42);
+    float sideBeam = smoothstep(-0.38, 0.15, vLocal.y + vLocal.x * sign(sunLoc.x + 0.001) * 0.55);
+    float frontSun = smoothstep(-0.25, 0.35, sunLoc.z);
+    float sideSun  = smoothstep(0.15, 0.75, abs(sunLoc.x));
+    // Crisp diagonal sun patch sweeping across dashboard top & passenger trim!
+    float dashSun = max(windWin * (0.45 + 0.55 * frontSun), sideBeam * sideSun * 0.92);
+    // Hood & side mirror outside windshield get full sun
+    float outsideMask = smoothstep(0.76, 0.92, vLocal.z) + smoothstep(0.95, 1.12, abs(vLocal.x));
+    sunThroughGlass = clamp(max(dashSun, outsideMask), 0.10, 1.0);
+  }
+
+  float ndl = max(dot(N, uSunDir), 0.0);
+  float ndv = max(dot(N, V), 0.001);
+  vec3 H = normalize(uSunDir + V);
+  float ndh = max(dot(N, H), 0.0);
+  float specPow = mix(110.0, 10.0, rough * rough);
+  float spec = pow(ndh, specPow) * specScale * (0.18 + 0.82 * (1.0 - rough));
+  float fres = pow(1.0 - ndv, 4.0);
+
+  // Sky-dome bounce lighting entering through windshield & side glass
+  float skyExpose = mix(0.28 + 0.72 * smoothstep(-0.35, 0.15, vLocal.y), 1.0, uCabinOpen);
+  vec3 ambSky = mix(vec3(0.08, 0.09, 0.11), uSkyHorizon * 0.55 + uSkyZenith * 0.38, N.y * 0.5 + 0.5);
+  vec3 amb = ambSky * skyExpose * ao * mix(0.95, 0.24, uAtmo.y);
+
+  // Subtle warm gauge/infotainment cabin bounce light at night!
+  vec3 dashNightGlow = vec3(0.06, 0.10, 0.16) * smoothstep(0.9, 0.15, length(vLocal - vec3(0.16, -0.10, 0.55))) * uAtmo.y;
+
+  vec3 diffCol = baseCol * (1.0 - metallic * 0.75);
+  vec3 specCol = mix(vec3(1.0), baseCol * 1.4 + 0.2, metallic);
+  vec3 sunLit = uSunCol * ndl * sunThroughGlass * mix(0.95, 0.14, uAtmo.y);
+
+  // Glossy screen / paint sky reflection
+  vec3 envRefl = mix(uSkyHorizon * 0.45, uSkyZenith * 0.65, clamp(reflect(-V, N).y * 0.6 + 0.4, 0.0, 1.0));
+  envRefl *= mix(1.0, 0.22, uAtmo.y) * (1.0 - rough) * (0.20 + 0.80 * fres) * sunThroughGlass;
+
+  vec3 col = diffCol * (amb + sunLit + dashNightGlow)
+           + specCol * (uSunCol * spec * sunThroughGlass * mix(1.0, 0.18, uAtmo.y) + envRefl * (0.35 + 0.65 * metallic));
+
+  // Emissive accents (climate control LED rings, push-start button glow, infotainment subtle backlight!)
+  if (vMeta.w > 0.01) {
+    col += baseCol * vMeta.w * mix(0.55, 1.45, uAtmo.y);
+  }
+  o = vec4(col, 1.0);
+}
+`;
+
 
 
 // === src/jdm_car.js ===
@@ -3638,6 +3847,7 @@ class BeiyiWorld {
     if (gpu.signs) {
       delMesh(gpu.signs.panels);
       delMesh(gpu.signs.poles);
+      delMesh(gpu.signs.decals);
     }
     if (gpu.leafTex) gl.deleteTexture(gpu.leafTex);
     if (gpu.landTex) gl.deleteTexture(gpu.landTex);
@@ -4041,34 +4251,24 @@ class BeiyiWorld {
     reflM.box(0, 0.92, 0, 0.032, 0.16, 0.032, 0.76, 0.76, 0.78, 0); // short white mount post on guardrail
     reflM.box(0, 1.12, 0, 0.13, 0.13, 0.035, 0.98, 0.52, 0.04, 0.78); // bright orange circular reflector!
 
-    // 7c) Red-Border White Triangle Curve Warning Sign (f_11.jpg: 紅邊白底三角急彎警示牌)
+    // 7c) (Legacy blank triangle replaced by high-res textured Taiwan warning signs in _buildRoadSigns!)
     const warnSignM = makeMesh();
-    warnSignM.box(0, 1.15, 0, 0.045, 1.15, 0.045, 0.62, 0.63, 0.65, 0);
-    warnSignM.cone(0, 2.05, 0.03, 0.48, 0.76, 3, 0.84, 0.10, 0.10, 0.35); // bold red triangle border
-    warnSignM.cone(0, 2.13, 0.055, 0.34, 0.54, 3, 0.96, 0.96, 0.95, 0.40); // white inner triangle
-    warnSignM.box(0, 2.32, 0.075, 0.08, 0.15, 0.01, 0.08, 0.08, 0.08, 0); // black curve arrow
-    warnSignM.box(0, 1.82, 0.04, 0.16, 0.20, 0.02, 0.94, 0.94, 0.94, 0.25); // white sub-plate
+    warnSignM.box(0, 0.1, 0, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5, 0);
 
-    // 7d) 56.5K Shipei County Line Iconic Cantilever Gate + Fan Palms (shipei_525.jpg / f_01.jpg: 頭城鎮綠牌 + 禁行大貨車 + 警廣藍牌 + 蒲葵樹!)
+    // 7d) 56.5K / 37.4K Iconic Overhead Cantilever Gate Steel Mast & Arm (textured Taiwan signboards mounted in _buildRoadSigns!)
     const shipeiGateM = makeMesh();
     shipeiGateM.box(0, 3.0, 0, 0.14, 3.0, 0.14, 0.60, 0.62, 0.64, 0); // steel vertical mast on right edge
-    shipeiGateM.box(-2.1, 5.4, 0, 2.2, 0.10, 0.10, 0.60, 0.62, 0.64, 0); // cantilever arm over right lane
-    shipeiGateM.box(-2.85, 5.35, 0.08, 1.15, 0.48, 0.04, 0.04, 0.48, 0.24, 0.42); // Green "頭城鎮 Toucheng Township" plate!
-    shipeiGateM.box(-2.85, 5.42, 0.125, 0.88, 0.12, 0.01, 0.96, 0.96, 0.96, 0.45);
-    shipeiGateM.box(-1.25, 5.42, 0.08, 0.34, 0.34, 0.04, 0.86, 0.10, 0.10, 0.40); // Red circular No-Large-Trucks sign
-    shipeiGateM.box(-1.25, 5.42, 0.125, 0.22, 0.22, 0.01, 0.96, 0.96, 0.96, 0.40);
-    shipeiGateM.box(-0.15, 3.85, 0.08, 0.28, 0.56, 0.04, 0.08, 0.36, 0.82, 0.36); // Blue Police Radio FM 101.3 sign
+    shipeiGateM.box(-2.2, 5.4, 0, 2.3, 0.10, 0.10, 0.60, 0.62, 0.64, 0); // cantilever arm over right lane
 
-    // 8) Beiyi Average Speed Camera Gantry (北宜區間測速龍門架)
+    // 8) Beiyi Average Speed Camera Gantry Steel Truss + Dual Radar Lenses (textured overhead board mounted in _buildRoadSigns!)
     const gantryM = makeMesh();
     gantryM.box(-5.3, 3.0, 0, 0.18, 3.0, 0.18, 0.52, 0.54, 0.56, 0);
     gantryM.box( 5.3, 3.0, 0, 0.18, 3.0, 0.18, 0.52, 0.54, 0.56, 0);
     gantryM.box( 0.0, 5.8, 0, 5.6,  0.22, 0.22, 0.52, 0.54, 0.56, 0);
-    gantryM.box(-2.0, 5.5, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
-    gantryM.box( 2.0, 5.5, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
-    gantryM.box( 0.0, 6.25, 0.18, 1.85, 0.38, 0.06, 0.04, 0.44, 0.22, 0.35);
-    gantryM.box(-2.0, 5.5, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
-    gantryM.box( 2.0, 5.5, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
+    gantryM.box(-2.0, 5.45, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
+    gantryM.box( 2.0, 5.45, 0.22, 0.36, 0.22, 0.18, 0.12, 0.12, 0.14, 0);
+    gantryM.box(-2.0, 5.45, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
+    gantryM.box( 2.0, 5.45, 0.42, 0.08, 0.08, 0.02, 1.4, 0.15, 0.10, 0.9);
 
     // 9) Taiwan Real OSM Buildings (透天厝白牆 + 台灣藍綠鐵皮屋頂)
     const bldHouseM = makeMesh();
@@ -4370,16 +4570,11 @@ class BeiyiWorld {
     camWarnM.box(0, 1.66, 0, 0.36, 0.15, 0.03, 0.96, 0.96, 0.96, 0.32);      // white lower speed-limit sub-plate
 
     const speedCamInst = [];
-    const camWarnInst = [];
+    const camWarnInst = []; // Replaced by high-res textured 警52 signs in _buildRoadSigns!
     for (const sc of this.speedCameras) {
       this.sampleRoad(sc.s, rf);
       const yaw = Math.atan2(-rf.fx, -rf.fz);
       speedCamInst.push(rf.x + rf.rx * 5.25, rf.y + rf.ry * 5.25, rf.z + rf.rz * 5.25, yaw, 1, 1, 1, 0.5);
-      if (sc.s > 160) {
-        this.sampleRoad(sc.s - 140, rf);
-        const wy = Math.atan2(-rf.fx, -rf.fz);
-        camWarnInst.push(rf.x + rf.rx * 5.15, rf.y + rf.ry * 5.15, rf.z + rf.rz * 5.15, wy, 1, 1, 1, 0.5);
-      }
     }
 
     return [
@@ -4936,9 +5131,9 @@ class BeiyiWorld {
     ];
   }
 
-  // ===== PROCEDURAL 1024x512 TAIWAN 台9線 HIGHWAY SIGNBOARD ATLAS (WARNING + ROUTE DISTANCE BOARDS!) =====
+  // ===== PROCEDURAL 1024x640 (4x5) TAIWAN 台9線 HIGHWAY SIGNBOARD + ASPHALT STENCIL ATLAS =====
   _createSignAtlas(gl) {
-    const W = 1024, H = 512;
+    const W = 1024, H = 640;
     const cw = 256, ch = 128;
     const cv = document.createElement('canvas');
     cv.width = W; cv.height = H;
@@ -4951,7 +5146,6 @@ class BeiyiWorld {
       const ox = col * cw, oy = row * ch;
       c.save();
       c.translate(ox, oy);
-      // Authentic Taiwan Red-Border White Triangle (centered upper portion)
       const cx = 128, topY = 8, botY = 92, halfW = 50;
       c.beginPath();
       c.moveTo(cx, topY);
@@ -4965,7 +5159,6 @@ class BeiyiWorld {
       c.strokeStyle = '#dc2626';
       c.stroke();
       drawIcon(c, cx, 60);
-      // Lower rectangular Chinese sub-plate (附牌)
       c.fillStyle = subBg;
       c.strokeStyle = '#1e293b';
       c.lineWidth = 3;
@@ -4977,43 +5170,38 @@ class BeiyiWorld {
       c.restore();
     };
 
-    const drawGreenDist = (col, row, kmBadge, line1, line2) => {
+    const drawGreenDist = (col, row, kmBadge, line1, line2, bgHex = '#046a38') => {
       const ox = col * cw, oy = row * ch;
       c.save();
       c.translate(ox, oy);
-      // Authentic Taiwan Provincial Highway Green Reflective Board (#006b3f) + white outer rim
-      c.fillStyle = '#046a38';
-      c.fillRect(8, 8, 240, 112);
+      c.fillStyle = bgHex;
+      c.fillRect(6, 6, 244, 116);
       c.strokeStyle = '#f8fafc';
       c.lineWidth = 5;
-      c.strokeRect(13, 13, 230, 102);
-      // Blue-shield 台9線 badge top-left
+      c.strokeRect(11, 11, 234, 106);
       c.fillStyle = '#1d4ed8';
-      c.fillRect(22, 22, 82, 30);
+      c.fillRect(20, 20, 88, 30);
       c.strokeStyle = '#ffffff';
       c.lineWidth = 2.5;
-      c.strokeRect(22, 22, 82, 30);
+      c.strokeRect(20, 20, 88, 30);
       c.fillStyle = '#ffffff';
-      c.font = '900 18px "Noto Sans TC", system-ui, sans-serif';
-      c.fillText(kmBadge, 63, 38);
-      // Right header tag
+      c.font = '900 17px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(kmBadge, 64, 36);
       c.fillStyle = '#fef08a';
       c.font = '900 17px "Noto Sans TC", system-ui, sans-serif';
       c.textAlign = 'right';
-      c.fillText('北宜公路', 232, 38);
-      // Primary destination + remaining km
+      c.fillText('北宜公路', 234, 36);
       c.textAlign = 'center';
       c.fillStyle = '#ffffff';
-      c.font = '900 27px "Noto Sans TC", system-ui, sans-serif';
-      c.fillText(line1, 128, 76);
+      c.font = '900 26px "Noto Sans TC", system-ui, sans-serif';
+      c.fillText(line1, 128, 75);
       c.fillStyle = '#fde68a';
-      c.font = '800 18px "Noto Sans TC", system-ui, sans-serif';
+      c.font = '800 17px "Noto Sans TC", system-ui, sans-serif';
       c.fillText(line2, 128, 103);
       c.restore();
     };
 
     // --- ROW 0: 4 Classic Taiwan Mountain Warning Triangles ---
-    // (0,0) 連續彎路
     drawWarnTri(0, 0, (ctx, cx, cy) => {
       ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
@@ -5024,14 +5212,12 @@ class BeiyiWorld {
       ctx.beginPath(); ctx.moveTo(cx + 8, cy - 28); ctx.lineTo(cx - 2, cy - 24); ctx.lineTo(cx + 6, cy - 17); ctx.fill();
     }, '連續彎路');
 
-    // (1,0) 險降坡 / 險坡減速
     drawWarnTri(1, 0, (ctx, cx, cy) => {
       ctx.fillStyle = '#0f172a';
       ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx + 26, cy + 18); ctx.lineTo(cx - 24, cy - 4); ctx.closePath(); ctx.fill();
       ctx.font = '900 18px monospace'; ctx.fillText('8%', cx + 8, cy - 4);
     }, '險坡減速');
 
-    // (2,0) 注意落石
     drawWarnTri(2, 0, (ctx, cx, cy) => {
       ctx.fillStyle = '#0f172a';
       ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx - 24, cy - 16); ctx.lineTo(cx - 6, cy + 18); ctx.closePath(); ctx.fill();
@@ -5040,7 +5226,6 @@ class BeiyiWorld {
       }
     }, '注意落石');
 
-    // (3,0) 前方急彎 · 慢
     drawWarnTri(3, 0, (ctx, cx, cy) => {
       ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath(); ctx.moveTo(cx - 10, cy + 20); ctx.lineTo(cx - 10, cy - 6); ctx.lineTo(cx + 12, cy - 6); ctx.stroke();
@@ -5049,7 +5234,6 @@ class BeiyiWorld {
     }, '前方急彎 慢', '#dc2626', '#ffffff');
 
     // --- ROW 1: Regulatory, Speed Limit, Camera, Fog/Headlights ---
-    // (0,1) 速限 40 (Red circle)
     c.save(); c.translate(0, ch);
     c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
     c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
@@ -5058,7 +5242,6 @@ class BeiyiWorld {
     c.fillStyle = '#0f172a'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區速限 40', 128, 110);
     c.restore();
 
-    // (1,1) 警52 前有測速照相 (Yellow reflective)
     c.save(); c.translate(cw, ch);
     c.fillStyle = '#facc15'; c.fillRect(36, 8, 184, 112);
     c.strokeStyle = '#0f172a'; c.lineWidth = 5; c.strokeRect(40, 12, 176, 104);
@@ -5070,19 +5253,17 @@ class BeiyiWorld {
     c.fillStyle = '#0f172a'; c.font = '900 22px "Noto Sans TC", system-ui, sans-serif'; c.fillText('前有測速照相', 128, 96);
     c.restore();
 
-    // (2,1) 雙黃線 禁止超車
     c.save(); c.translate(cw * 2, ch);
     c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
     c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
     c.fillStyle = '#dc2626'; c.fillRect(96, 38, 24, 28);
     c.fillStyle = '#0f172a'; c.fillRect(134, 38, 24, 28);
     c.strokeStyle = '#dc2626'; c.lineWidth = 7;
-    c.beginPath(); c.moveTo(100, 24); ctxLine(c, 156, 80); c.stroke();
+    c.beginPath(); c.moveTo(100, 24); c.lineTo(156, 80); c.stroke();
     c.fillStyle = '#dc2626'; c.fillRect(42, 96, 172, 26);
     c.fillStyle = '#ffffff'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('雙黃線禁止超車', 128, 110);
     c.restore();
 
-    // (3,1) 山區濃霧 請開頭燈
     c.save(); c.translate(cw * 3, ch);
     c.fillStyle = '#1d4ed8'; c.fillRect(20, 10, 216, 108);
     c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.strokeRect(25, 15, 206, 98);
@@ -5112,7 +5293,36 @@ class BeiyiWorld {
       drawGreenDist(3, 3, '台9線 終點', '距離終點   1 km', '請依速限行駛 · 準備衝線');
     }
 
-    function ctxLine(ctx, x, y) { ctx.lineTo(x, y); }
+    // --- ROW 4: Overhead Welcome Gate Board + Average Speed Gantry Board + Asphalt Pavement 「慢」 & 「速限40」 Stencils! ---
+    // (0,4) Overhead Welcome Cantilever Gate Board (directly above starting line!)
+    if (isPing) {
+      drawGreenDist(0, 4, '台9線 37.4K', '新北市 坪林區', 'PINGLIN · 往石牌縣界 19km');
+    } else {
+      drawGreenDist(0, 4, '台9線 56.5K', '宜蘭縣 頭城鎮', 'TOUCHENG · 九彎十八拐 13km');
+    }
+    // (1,4) Overhead Average Speed Camera Gantry Board
+    drawGreenDist(1, 4, '區間測速', '平均速率執法 速限40', '請依速限行駛 · 違規自動拍照', '#0f3b68');
+
+    // (2,4) Authentic Taiwan Bold Thermoplastic Asphalt Pavement Stencil: 「慢」 (elongated for low-angle legibility!)
+    c.save(); c.translate(cw * 2, ch * 4);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(255, 255, 255, 0.96)';
+    c.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+    c.lineWidth = 4;
+    c.font = '900 100px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
+    c.fillText('慢', 128, 66);
+    c.strokeText('慢', 128, 66);
+    c.restore();
+
+    // (3,4) Authentic Taiwan White Asphalt Pavement Stencil: 「40 速限」 road marking!
+    c.save(); c.translate(cw * 3, ch * 4);
+    c.textAlign = 'center'; c.textBaseline = 'middle';
+    c.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    c.font = '900 76px system-ui, sans-serif';
+    c.fillText('40', 128, 48);
+    c.font = '900 32px "Noto Sans TC", system-ui, sans-serif';
+    c.fillText('速 限', 128, 102);
+    c.restore();
 
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
@@ -5131,19 +5341,26 @@ class BeiyiWorld {
     const panelInst = []; // 8 floats per sign: wx, wy, wz, yaw, wM, hM, tileCol, tileRow
     const poleInst = [];  // 8 floats per pole (PROP format): wx, wy, wz, yaw, sx, sy, sz, seed
 
+    const addOverheadSign = (s, dOff, dir, wM, hM, tileCol, tileRow, liftY) => {
+      if (s < 20 || s > this.lengthM - 20) return;
+      this.sampleRoad(s, rf);
+      const wx = rf.x + rf.rx * dOff;
+      const wy = rf.y + rf.ry * dOff;
+      const wz = rf.z + rf.rz * dOff;
+      const yaw = Math.atan2(-dir * rf.fx, -dir * rf.fz);
+      panelInst.push(wx, wy + liftY, wz, yaw, wM, hM, tileCol, tileRow);
+    };
+
     const addSign = (s, dir, wM, hM, tileCol, tileRow, liftY = 1.65) => {
       if (s < 45 || s > this.lengthM - 45) return;
       this.sampleRoad(s, rf);
-      // Place on approaching driver's right shoulder (dir=+1 -> +5.25m, dir=-1 -> -5.25m)
       const side = dir > 0 ? 1 : -1;
       const dOff = side * (wM > 1.8 ? 5.65 : 5.20);
       const wx = rf.x + rf.rx * dOff;
       const wy = rf.y + rf.ry * dOff;
       const wz = rf.z + rf.rz * dOff;
-      // Front normal points back toward approaching driver (-dir * rf.fwd)
       const yaw = Math.atan2(-dir * rf.fx, -dir * rf.fz);
       panelInst.push(wx, wy + liftY, wz, yaw, wM, hM, tileCol, tileRow);
-      // Twin poles for wide green distance signboards, single pole for warning signs
       if (wM > 1.8) {
         const px = Math.cos(yaw) * (wM * 0.34), pz = -Math.sin(yaw) * (wM * 0.34);
         poleInst.push(wx - px, wy, wz - pz, yaw, 1, liftY + hM * 0.45, 1, 0.5);
@@ -5153,10 +5370,30 @@ class BeiyiWorld {
       }
     };
 
-    // 1) Forward & Reverse Major Green Distance Signboards along the whole highway (every ~2.2-3.0km + 1km final countdown!)
     const L = this.lengthM;
+    const isPinglin = this.meta.id === 'pinglin';
+
+    // 0) Mount CRISP TEXTURED TAIWAN BOARDS directly onto the Start Cantilever Gate & ALL 4 Overhead Gantries (ZERO blank boards!)
+    const gateSpots = isPinglin ? [54, L - 42] : [54];
+    for (const gs of gateSpots) {
+      addOverheadSign(gs - 0.12, 2.35, 1, 2.85, 1.32, 0, 4, 4.74); // 宜蘭縣 頭城鎮 / 新北市 坪林區
+      addOverheadSign(gs - 0.12, 4.10, 1, 0.96, 0.96, 0, 1, 4.92); // 山區速限 40 right next to green board!
+      addOverheadSign(gs - 0.12, 5.05, 1, 1.15, 0.72, 3, 1, 3.25); // 請開頭燈 減速慢行 on right mast!
+    }
+    const gantrySpots = [160, Math.round(L * 0.34), Math.round(L * 0.68), L - 95];
+    gantrySpots.forEach((gs, gi) => {
+      const isFin = gi === gantrySpots.length - 1;
+      addOverheadSign(gs - 0.25, 0.0,  1, 4.20, 1.18, isFin ? 3 : 1, isFin ? 3 : 4, 5.68);
+      addOverheadSign(gs + 0.25, 0.0, -1, 4.20, 1.18, gi === 0 ? 3 : 1, gi === 0 ? 3 : 4, 5.68);
+    });
+
+    // Immediate visible warning + speed signs right after start so drivers see rich real signage from second 1!
+    addSign(92,  1, 1.55, 0.96, 0, 0, 1.58); // 連續彎路
+    addSign(132, 1, 1.55, 0.96, 1, 0, 1.58); // 險坡減速 8%
+
+    // 1) Forward & Reverse Major Green Distance Signboards along the whole highway (every ~2.2-3.0km + 1km final countdown!)
     const fwdDistFracs = [0.025, 0.25, 0.52, 0.78];
-    fwdDistFracs.forEach((f, idx) => addSign(Math.max(110, L * f), 1, 2.75, 1.38, idx, 2, 1.85));
+    fwdDistFracs.forEach((f, idx) => addSign(Math.max(195, L * f), 1, 2.75, 1.38, idx, 2, 1.85));
     addSign(L - 1095, 1, 2.75, 1.38, 3, 3, 1.85); // 1 KM to finish (forward)!
 
     const revDistFracs = [0.96, 0.66, 0.34];
@@ -5175,9 +5412,9 @@ class BeiyiWorld {
     }
 
     // 3) Periodic Taiwan Mountain Safety Warnings (險坡減速, 注意落石, 速限40, 禁止超車, 請開頭燈) along BOTH directions!
-    for (let s = 320; s < L - 300; s += 620) {
+    for (let s = 320; s < L - 300; s += 560) {
       this.sampleRoad(s, rf);
-      const idx = Math.floor(s / 620);
+      const idx = Math.floor(s / 560);
       if (Math.abs(rf.grade) > 0.048 && idx % 2 === 0) {
         addSign(s, 1, 1.55, 0.96, 1, 0, 1.58);      // 險坡減速 8%
         addSign(s + 90, -1, 1.55, 0.96, 1, 0, 1.58);
@@ -5199,6 +5436,58 @@ class BeiyiWorld {
     for (const sc of this.speedCameras) {
       addSign(sc.s - 185, 1, 1.65, 1.02, 1, 1, 1.62);
       addSign(sc.s + 185, -1, 1.65, 1.02, 1, 1, 1.62);
+    }
+
+    // 5) Flush World-Aligned Taiwan Asphalt Pavement Stencils: 「慢」 before hairpins + 「速限 40」 before speed cameras & starts!
+    const decVerts = []; // 8 floats: pos(3), nrm(3), uv(2)
+    const decIdx = [];
+    const rfA = {}, rfB = {};
+    const addAsphaltDecal = (s, dir, tileCol, tileRow, halfW = 1.25, halfLen = 2.40) => {
+      if (s < 32 || s > L - 35) return;
+      const dLane = dir > 0 ? 2.05 : -2.05;
+      const lift = 0.060;
+      const lSign = dir > 0 ? 1 : -1;
+      const u0 = tileCol * 0.25, u1 = (tileCol + 1) * 0.25;
+      const v0 = tileRow * 0.20, v1 = (tileRow + 1) * 0.20;
+      const SEGS = 4;
+      const base = decVerts.length / 8;
+      for (let i = 0; i <= SEGS; i++) {
+        const f = i / SEGS; // 0 = back (closer to driver), 1 = front (ahead)
+        const si = s + dir * (-halfLen + f * 2 * halfLen);
+        this.sampleRoad(si, rfA);
+        const vi = v1 + (v0 - v1) * f;
+        for (const sideMul of [-1, 1]) {
+          const dd = dLane + sideMul * lSign * halfW;
+          const ui = sideMul < 0 ? u0 : u1;
+          decVerts.push(
+            rfA.x + rfA.rx * dd + rfA.ux * lift,
+            rfA.y + rfA.ry * dd + rfA.uy * lift,
+            rfA.z + rfA.rz * dd + rfA.uz * lift,
+            rfA.ux, rfA.uy, rfA.uz,
+            ui, vi
+          );
+        }
+      }
+      for (let i = 0; i < SEGS; i++) {
+        const r0 = base + i * 2;
+        const r1 = r0 + 2;
+        decIdx.push(r0, r0 + 1, r1 + 1, r0, r1 + 1, r1);
+      }
+    };
+
+    // Place 「慢」 & 「速限 40」 right near start + before every major hairpin (both directions!)
+    addAsphaltDecal(44, 1, 2, 4, 1.25, 2.40);
+    addAsphaltDecal(82, 1, 2, 4, 1.25, 2.40);
+    addAsphaltDecal(114, 1, 3, 4, 1.25, 2.40);
+    for (let i = 0; i < this.hairpins.length; i++) {
+      const [, ps] = this.hairpins[i];
+      addAsphaltDecal(ps - 38,  1, 2, 4, 1.25, 2.35);
+      addAsphaltDecal(ps + 38, -1, 2, 4, 1.25, 2.35);
+    }
+    // Place 「速限 40」 right on asphalt before every speed camera (both directions!)
+    for (const sc of this.speedCameras) {
+      addAsphaltDecal(sc.s - 120,  1, 3, 4, 1.25, 2.35);
+      addAsphaltDecal(sc.s + 120, -1, 3, 4, 1.25, 2.35);
     }
 
     // Upload Sign Panel Instanced Quad (unit quad x in [-0.5, 0.5], y in [0, 1], z = 0)
@@ -5241,6 +5530,20 @@ class BeiyiWorld {
     gl.enableVertexAttribArray(3);
     gl.vertexAttribPointer(3, 4, gl.FLOAT, false, 32, 16);
     gl.vertexAttribDivisor(3, 1);
+    gl.bindVertexArray(null);
+
+    // Upload Asphalt Pavement Stencils Static Mesh (for DECAL_VS + SIGN_FS!)
+    const dVao = gl.createVertexArray();
+    gl.bindVertexArray(dVao);
+    const dVbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, dVbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(decVerts), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 32, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 32, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, 32, 24);
+    const dEbo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, dEbo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(decIdx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
 
     // Upload Galvanized Steel Signpost Instanced Mesh (compatible with PROP_VS/PROP_FS!)
@@ -5292,6 +5595,7 @@ class BeiyiWorld {
     return {
       panels: { vao: pVao, vbo: pVbo, ebo: pEbo, ibo: pIbo, idxCount: 6, instCount: panelInst.length / 8 },
       poles:  { vao: sVao, vbo: sVbo, ebo: sEbo, ibo: sIbo, idxCount: poleIdx.length, instCount: poleInst.length / 8 },
+      decals: { vao: dVao, vbo: dVbo, ebo: dEbo, count: decIdx.length },
     };
   }
 }
@@ -6567,9 +6871,607 @@ function buildCockpitMarkup(vehicleId) {
   return buildJdmCockpit();
 }
 
+// === src/cockpit3d.js ===
+// True 3D First-Person WebGL 2 Cockpit Geometry & Live Digital Cluster Renderer
+// Inspired directly by real Toyota GR86 helmet-cam POV:
+// - Sculpted 3D A-pillars, matte leather multi-tier dash, satin silver trim, round turbine vents,
+//   8-inch glossy infotainment screen, 3 rotary LED climate dials, red push-start, painted hood lip,
+//   hanging live rearview mirror + right exterior mirror, 3D torus wheel + racing gloves + animated 6MT shifter!
+// - Full custom 3D cockpits for all 7 vehicles: JDM Coupe, 4x4 SUV, Taiwan Blue Truck, Dump/Cargo Trucks,
+//   Superbike (clip-ons + gold Ohlins fork caps + TFT + twin mirrors), and 150 Scooter!
+
+function makeCockpitBuilder() {
+  const verts = []; // 14 floats per vert: pos(3), nrm(3), col+ao(4), uv+mat+glow(4)
+  const idx = [];
+
+  const pushVert = (px, py, pz, nx, ny, nz, r, g, b, ao, u, v, mat, glow) => {
+    const id = verts.length / 14;
+    verts.push(px, py, pz, nx, ny, nz, r, g, b, ao, u, v, mat, glow);
+    return id;
+  };
+
+  const quad = (p0, p1, p2, p3, r, g, b, ao = 0.85, mat = 0, glow = 0, uv = null) => {
+    const ax = p1[0] - p0[0], ay = p1[1] - p0[1], az = p1[2] - p0[2];
+    const bx = p2[0] - p0[0], by = p2[1] - p0[1], bz = p2[2] - p0[2];
+    let nx = ay * bz - az * by, ny = az * bx - ax * bz, nz = ax * by - ay * bx;
+    const nl = Math.hypot(nx, ny, nz) || 1;
+    nx /= nl; ny /= nl; nz /= nl;
+    const u0 = uv ? uv[0] : 0, v0 = uv ? uv[1] : 0;
+    const u1 = uv ? uv[2] : 1, v1 = uv ? uv[3] : 0;
+    const u2 = uv ? uv[4] : 1, v2 = uv ? uv[5] : 1;
+    const u3 = uv ? uv[6] : 0, v3 = uv ? uv[7] : 1;
+    const i0 = pushVert(p0[0], p0[1], p0[2], nx, ny, nz, r, g, b, ao, u0, v0, mat, glow);
+    const i1 = pushVert(p1[0], p1[1], p1[2], nx, ny, nz, r, g, b, ao, u1, v1, mat, glow);
+    const i2 = pushVert(p2[0], p2[1], p2[2], nx, ny, nz, r, g, b, ao, u2, v2, mat, glow);
+    const i3 = pushVert(p3[0], p3[1], p3[2], nx, ny, nz, r, g, b, ao, u3, v3, mat, glow);
+    idx.push(i0, i1, i2, i0, i2, i3);
+  };
+
+  // Oriented 3D box (rx, ry, rz Euler angles in radians)
+  const box = (cx, cy, cz, sx, sy, sz, r, g, b, ao = 0.85, mat = 0, glow = 0, rx = 0, ry = 0, rz = 0) => {
+    const rot = (x, y, z) => {
+      if (rz) { const c = Math.cos(rz), s = Math.sin(rz); const nx = x * c - y * s; y = x * s + y * c; x = nx; }
+      if (rx) { const c = Math.cos(rx), s = Math.sin(rx); const ny = y * c - z * s; z = y * s + z * c; y = ny; }
+      if (ry) { const c = Math.cos(ry), s = Math.sin(ry); const nx = x * c + z * s; z = -x * s + z * c; x = nx; }
+      return [cx + x, cy + y, cz + z];
+    };
+    const faces = [
+      [[-sx, -sy,  sz], [ sx, -sy,  sz], [ sx,  sy,  sz], [-sx,  sy,  sz]], // +Z
+      [[ sx, -sy, -sz], [-sx, -sy, -sz], [-sx,  sy, -sz], [ sx,  sy, -sz]], // -Z (facing driver!)
+      [[ sx, -sy,  sz], [ sx, -sy, -sz], [ sx,  sy, -sz], [ sx,  sy,  sz]], // +X
+      [[-sx, -sy, -sz], [-sx, -sy,  sz], [-sx,  sy,  sz], [-sx,  sy, -sz]], // -X
+      [[-sx,  sy,  sz], [ sx,  sy,  sz], [ sx,  sy, -sz], [-sx,  sy, -sz]], // +Y (top)
+      [[-sx, -sy, -sz], [ sx, -sy, -sz], [ sx, -sy,  sz], [-sx, -sy,  sz]], // -Y (bottom)
+    ];
+    for (const f of faces) {
+      quad(rot(...f[0]), rot(...f[1]), rot(...f[2]), rot(...f[3]), r, g, b, ao, mat, glow);
+    }
+  };
+
+  // Smooth 3D cylinder / tapered tube along arbitrary segment pA -> pB
+  const tube = (pA, pB, rA, rB, segs, r, g, b, ao = 0.85, mat = 0, glow = 0, capA = true, capB = true) => {
+    const dx = pB[0] - pA[0], dy = pB[1] - pA[1], dz = pB[2] - pA[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ax = dx / len, ay = dy / len, az = dz / len;
+    // Build orthonormal basis (u, v) perpendicular to axis a
+    let ux = 0, uy = 1, uz = 0;
+    if (Math.abs(ay) > 0.9) { ux = 1; uy = 0; uz = 0; }
+    let vx = ay * uz - az * uy, vy = az * ux - ax * uz, vz = ax * uy - ay * ux;
+    const vl = Math.hypot(vx, vy, vz) || 1;
+    vx /= vl; vy /= vl; vz /= vl;
+    ux = vy * az - vz * ay; uy = vz * ax - vx * az; uz = vx * ay - vy * ax;
+
+    const ringA = [], ringB = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = ux * ca + vx * sa, ny = uy * ca + vy * sa, nz = uz * ca + vz * sa;
+      ringA.push(pushVert(pA[0] + nx * rA, pA[1] + ny * rA, pA[2] + nz * rA, nx, ny, nz, r, g, b, ao, 0, 0, mat, glow));
+      ringB.push(pushVert(pB[0] + nx * rB, pB[1] + ny * rB, pB[2] + nz * rB, nx, ny, nz, r, g, b, ao, 0, 0, mat, glow));
+    }
+    for (let i = 0; i < segs; i++) {
+      idx.push(ringA[i], ringA[i + 1], ringB[i + 1], ringA[i], ringB[i + 1], ringB[i]);
+    }
+    if (capA && rA > 0.002) {
+      const cA = pushVert(pA[0], pA[1], pA[2], -ax, -ay, -az, r, g, b, ao, 0, 0, mat, glow);
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const p0x = pA[0] + (ux * Math.cos(a0) + vx * Math.sin(a0)) * rA;
+        const p0y = pA[1] + (uy * Math.cos(a0) + vy * Math.sin(a0)) * rA;
+        const p0z = pA[2] + (uz * Math.cos(a0) + vz * Math.sin(a0)) * rA;
+        const p1x = pA[0] + (ux * Math.cos(a1) + vx * Math.sin(a1)) * rA;
+        const p1y = pA[1] + (uy * Math.cos(a1) + vy * Math.sin(a1)) * rA;
+        const p1z = pA[2] + (uz * Math.cos(a1) + vz * Math.sin(a1)) * rA;
+        const v0 = pushVert(p0x, p0y, p0z, -ax, -ay, -az, r, g, b, ao, 0, 0, mat, glow);
+        const v1 = pushVert(p1x, p1y, p1z, -ax, -ay, -az, r, g, b, ao, 0, 0, mat, glow);
+        idx.push(cA, v1, v0);
+      }
+    }
+    if (capB && rB > 0.002) {
+      const cB = pushVert(pB[0], pB[1], pB[2], ax, ay, az, r, g, b, ao, 0, 0, mat, glow);
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+        const p0x = pB[0] + (ux * Math.cos(a0) + vx * Math.sin(a0)) * rB;
+        const p0y = pB[1] + (uy * Math.cos(a0) + vy * Math.sin(a0)) * rB;
+        const p0z = pB[2] + (uz * Math.cos(a0) + vz * Math.sin(a0)) * rB;
+        const p1x = pB[0] + (ux * Math.cos(a1) + vx * Math.sin(a1)) * rB;
+        const p1y = pB[1] + (uy * Math.cos(a1) + vy * Math.sin(a1)) * rB;
+        const p1z = pB[2] + (uz * Math.cos(a1) + vz * Math.sin(a1)) * rB;
+        const v0 = pushVert(p0x, p0y, p0z, ax, ay, az, r, g, b, ao, 0, 0, mat, glow);
+        const v1 = pushVert(p1x, p1y, p1z, ax, ay, az, r, g, b, ao, 0, 0, mat, glow);
+        idx.push(cB, v0, v1);
+      }
+    }
+  };
+
+  // Smooth 3D Torus ring in XY plane centered at (cx, cy, cz), with optional top-center racing stripe!
+  const torusZ = (cx, cy, cz, R, tubeR, segU, segV, r, g, b, ao = 0.88, mat = 1, stripeCol = null) => {
+    const grid = [];
+    for (let i = 0; i <= segU; i++) {
+      const u = (i / segU) * Math.PI * 2;
+      const cu = Math.cos(u), su = Math.sin(u);
+      // Top-center 12-o'clock stripe around u ≈ PI/2
+      const isTopStripe = stripeCol && Math.abs(u - Math.PI * 0.5) < 0.14;
+      const cr = isTopStripe ? stripeCol[0] : r;
+      const cg = isTopStripe ? stripeCol[1] : g;
+      const cb = isTopStripe ? stripeCol[2] : b;
+      // Subtle 10-and-2 ergonomic thumb bolsters
+      const bolster = (Math.abs(u - 0.55) < 0.22 || Math.abs(u - (Math.PI - 0.55)) < 0.22) ? 1.15 : 1.0;
+      const row = [];
+      for (let j = 0; j <= segV; j++) {
+        const v = (j / segV) * Math.PI * 2;
+        const cv = Math.cos(v), sv = Math.sin(v);
+        const rad = R + tubeR * bolster * cv;
+        const px = cx + rad * cu;
+        const py = cy + rad * su;
+        const pz = cz + tubeR * bolster * sv;
+        const nx = cu * cv, ny = su * cv, nz = sv;
+        const vAo = ao * (0.72 + 0.28 * Math.max(0, -nz * 0.6 + ny * 0.5 + 0.4));
+        row.push(pushVert(px, py, pz, nx, ny, nz, cr, cg, cb, vAo, 0, 0, mat, 0));
+      }
+      grid.push(row);
+    }
+    for (let i = 0; i < segU; i++) {
+      for (let j = 0; j < segV; j++) {
+        const a = grid[i][j], b0 = grid[i + 1][j], c0 = grid[i + 1][j + 1], d0 = grid[i][j + 1];
+        idx.push(a, b0, c0, a, c0, d0);
+      }
+    }
+  };
+
+  // Sculpted 3D Alpinestars-style Racing Glove + Forearm gripping a target point
+  const addGlove = (gx, gy, gz, armEnd, sideSign, style = 'race') => {
+    const isRace = style === 'race';
+    const isWork = style === 'work';
+    const glv = isRace ? [0.80, 0.83, 0.88] : (isWork ? [0.22, 0.24, 0.28] : [0.16, 0.17, 0.20]);
+    const trim = isRace ? [0.06, 0.22, 0.58] : [0.10, 0.11, 0.13];
+    const cuff = isRace ? [0.08, 0.10, 0.14] : [0.12, 0.13, 0.16];
+    const skin = [0.64, 0.45, 0.34];
+
+    // Forearm (coming from lower driver edge up to wrist)
+    const wrist = [
+      gx + (armEnd[0] - gx) * 0.24,
+      gy + (armEnd[1] - gy) * 0.24,
+      gz + (armEnd[2] - gz) * 0.24,
+    ];
+    tube(armEnd, wrist, 0.044, 0.036, 10, skin[0], skin[1], skin[2], 0.82, 1, 0, false, true);
+    // Racing glove cuff with blue/black panel accent
+    const palm = [gx, gy, gz];
+    tube(wrist, palm, 0.041, 0.038, 10, cuff[0], cuff[1], cuff[2], 0.86, 1, 0, true, true);
+    tube(
+      [wrist[0] * 0.55 + palm[0] * 0.45, wrist[1] * 0.55 + palm[1] * 0.45, wrist[2] * 0.55 + palm[2] * 0.45],
+      [palm[0], palm[1] + 0.008, palm[2] + 0.005],
+      0.039, 0.036, 10, glv[0], glv[1], glv[2], 0.92, 1, 0
+    );
+    // Knuckle accent stripe
+    box(gx - sideSign * 0.005, gy + 0.022, gz - 0.012, 0.030, 0.012, 0.014, trim[0], trim[1], trim[2], 0.9, 1, 0);
+    // 4 curved gripped fingers wrapping around the rim/knob
+    for (let f = 0; f < 4; f++) {
+      const fy = gy + 0.026 - f * 0.017;
+      const fx = gx - sideSign * 0.012;
+      tube(
+        [fx, fy, gz - 0.018],
+        [fx + sideSign * 0.026, fy + 0.004, gz + 0.014],
+        0.011, 0.0095, 7, glv[0], glv[1], glv[2], 0.90, 1, 0
+      );
+      tube(
+        [fx + sideSign * 0.026, fy + 0.004, gz + 0.014],
+        [fx + sideSign * 0.004, fy - 0.002, gz + 0.026],
+        0.0095, 0.008, 7, trim[0], trim[1], trim[2], 0.78, 1, 0
+      );
+    }
+    // Articulated thumb resting on top-inner spoke
+    tube(
+      [gx + sideSign * 0.012, gy + 0.016, gz - 0.015],
+      [gx + sideSign * 0.036, gy + 0.038, gz - 0.004],
+      0.013, 0.010, 7, glv[0], glv[1], glv[2], 0.94, 1, 0
+    );
+  };
+
+  // Textured front-facing screen / mirror panel (normal points toward -Z driver!)
+  const screenQuad = (cx, cy, cz, w, h, matId, tiltX = 0, yawY = 0) => {
+    const hw = w * 0.5, hh = h * 0.5;
+    const xf = (x, y) => {
+      let z = 0;
+      if (tiltX) { const c = Math.cos(tiltX), s = Math.sin(tiltX); const ny = y * c - z * s; z = y * s + z * c; y = ny; }
+      if (yawY)  { const c = Math.cos(yawY), s = Math.sin(yawY); const nx = x * c + z * s; z = -x * s + z * c; x = nx; }
+      return [cx + x, cy + y, cz + z];
+    };
+    // Facing -Z (driver): p0=bottom-right, p1=bottom-left, p2=top-left, p3=top-right -> cross points -Z!
+    // Wait: let's verify normal = (p1-p0)x(p2-p0):
+    // p0=(-hw,-hh), p1=(-hw,+hh), p2=(+hw,+hh), p3=(+hw,-hh)
+    // p1-p0 = (0, 2hh, 0); p2-p0 = (2hw, 2hh, 0); cross = (0, 0, -4*hw*hh) -> points STRICTLY -Z (toward driver)!
+    quad(
+      xf(-hw, -hh), xf(-hw,  hh), xf( hw,  hh), xf( hw, -hh),
+      1, 1, 1, 1.0, matId, 0,
+      [0, 1,  0, 0,  1, 0,  1, 1]
+    );
+  };
+
+  const upload = (gl) => {
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
+    const stride = 14 * 4;
+    gl.enableVertexAttribArray(0); gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+    gl.enableVertexAttribArray(1); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+    gl.enableVertexAttribArray(2); gl.vertexAttribPointer(2, 4, gl.FLOAT, false, stride, 24);
+    gl.enableVertexAttribArray(3); gl.vertexAttribPointer(3, 4, gl.FLOAT, false, stride, 40);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, vbo, ebo, count: idx.length };
+  };
+
+  return { quad, box, tube, torusZ, addGlove, screenQuad, upload };
+}
+
+// ===== BUILD ENCLOSED CAR / SUV / TRUCK 3D CABIN (GR86 HELMET-CAM POV!) =====
+function buildCarCabin3D(gl, id) {
+  const isJdm   = id === 'jdm';
+  const isSuv   = id === 'suv';
+  const isBlue  = id === 'truck';
+  const isHeavy = id === 'dump' || id === 'cargo';
+
+  const dashCol   = isJdm ? [0.11, 0.115, 0.128] : (isSuv ? [0.145, 0.135, 0.122] : (isBlue ? [0.12, 0.145, 0.185] : [0.115, 0.125, 0.14]));
+  const lowerCol  = [0.055, 0.06, 0.07];
+  const trimCol   = isJdm ? [0.72, 0.75, 0.80] : (isSuv ? [0.60, 0.48, 0.32] : [0.48, 0.52, 0.58]);
+  const accentCol = isJdm ? [0.94, 0.14, 0.12] : (isSuv ? [0.95, 0.60, 0.10] : [0.16, 0.64, 0.96]);
+
+  const wheelX = -0.22;
+  const wheelY = isHeavy ? -0.175 : -0.165;
+  const wheelZ = 0.45;
+  const wheelR = isHeavy ? 0.172 : (isBlue ? 0.158 : 0.146);
+  const dY     = isHeavy ? -0.165 : -0.155;
+
+  // --- PART 1: STATIC 3D CABIN SHELL ---
+  const cab = makeCockpitBuilder();
+
+  // 1) Painted Exterior Hood Lip visible right above windshield cowl (cars & SUV; cab-over trucks have flat nose!)
+  if (isJdm || isSuv) {
+    const hoodY = isSuv ? -0.052 : -0.064;
+    cab.box(0.12, hoodY, 1.24, 0.72, 0.018, 0.32, 1, 1, 1, 0.98, 4, 0, 0.035, 0, 0);
+    // Subtle sculpted fender-arch creases along left & right hood edges
+    cab.box(-0.34, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0, -0.08);
+    cab.box( 0.58, hoodY + 0.012, 1.22, 0.14, 0.011, 0.28, 1, 1, 1, 0.96, 4, 0, 0.035, 0,  0.08);
+  }
+
+  // 2) Dark Roof Headliner + Swept Left & Right A-Pillars framing the panoramic mountain windshield
+  const roofY = isHeavy ? 0.39 : 0.35;
+  const pillTopX_L = -0.54, pillTopX_R = 0.74;
+  const pillBotX_L = -0.78, pillBotX_R = 0.96;
+  cab.box(0.10, roofY + 0.052, 0.30, 0.88, 0.048, 0.34, 0.055, 0.06, 0.07, 0.44, 1, 0);
+  const pilCol = isBlue ? [0.10, 0.28, 0.62] : [0.085, 0.09, 0.10];
+  cab.tube([pillBotX_L, -0.14, 0.78], [pillTopX_L, roofY, 0.42], 0.044, 0.038, 8, pilCol[0], pilCol[1], pilCol[2], 0.65, isBlue ? 4 : 0);
+  cab.tube([pillBotX_R, -0.14, 0.84], [pillTopX_R, roofY, 0.46], 0.046, 0.040, 8, pilCol[0], pilCol[1], pilCol[2], 0.68, isBlue ? 4 : 0);
+  // Side door upper sills + lower door cards (completely enclose left & right cabin edges!)
+  cab.box(pillBotX_L - 0.06, -0.20, 0.46, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, 0.14);
+  cab.box(pillBotX_R + 0.04, -0.20, 0.52, 0.07, 0.055, 0.38, 0.075, 0.08, 0.09, 0.55, 0, 0, 0, 0, -0.14);
+  cab.box(pillBotX_L - 0.08, -0.38, 0.42, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+  cab.box(pillBotX_R + 0.06, -0.38, 0.48, 0.07, 0.18, 0.42, 0.045, 0.05, 0.058, 0.36, 0, 0);
+
+  // 3) Hanging Center Rearview Mirror (cleanly positioned in upper-center windshield gap between HUD pills!)
+  const mirX = -0.02, mirY = roofY - 0.082, mirZ = 0.54;
+  cab.tube([mirX, roofY + 0.02, mirZ + 0.02], [mirX, mirY + 0.018, mirZ + 0.02], 0.010, 0.009, 6, 0.065, 0.07, 0.08, 0.5, 0);
+  cab.box(mirX, mirY, mirZ + 0.014, 0.105, 0.032, 0.011, 0.045, 0.05, 0.06, 0.65, 0, 0);
+  cab.screenQuad(mirX, mirY, mirZ, 0.194, 0.054, 6, 0.03, -0.04);
+
+  // 4) Right Exterior Side Mirror outside right A-pillar window (body-colored cap + LIVE mirror!)
+  const smX = pillBotX_R + 0.10, smY = -0.04, smZ = 0.84;
+  cab.box(smX, smY, smZ + 0.022, 0.076, 0.048, 0.022, 1, 1, 1, 0.95, 4, 0, 0, -0.18, 0);
+  cab.box(smX - 0.004, smY, smZ + 0.005, 0.070, 0.043, 0.008, 0.06, 0.065, 0.075, 0.72, 0, 0, 0, -0.18, 0);
+  cab.screenQuad(smX - 0.006, smY, smZ - 0.004, 0.124, 0.072, 6, 0.0, -0.18);
+
+  // 5) Full Enclosed Dark Firewall & Footwell Bulkhead (ZERO road/asphalt ever peeks through floor!)
+  cab.box(0.10, -0.42, 0.73, 0.98, 0.24, 0.06, 0.032, 0.035, 0.042, 0.24, 0, 0);
+  cab.box(0.10, -0.50, 0.42, 0.98, 0.05, 0.36, 0.028, 0.030, 0.036, 0.20, 0, 0);
+
+  // 6) Multi-Tier Sculpted Matte Soft-Touch Dashboard (lowered for wide windshield + clear hood view!)
+  // Upper sloped cowl deck sweeping forward to windshield glass base
+  cab.box(0.12, dY + 0.026, 0.84, 0.88, 0.020, 0.14, dashCol[0] * 1.06, dashCol[1] * 1.06, dashCol[2] * 1.06, 0.94, 0, 0, -0.09, 0, 0);
+  // Passenger-side sculpted upper tier & mid face (leaves driver binnacle & center stack completely unobstructed!)
+  cab.box(0.49, dY - 0.032, 0.72, 0.36, 0.050, 0.075, dashCol[0], dashCol[1], dashCol[2], 0.86, 0, 0);
+  // Lower dashboard knee bolster tucked behind center stack & below steering column (never blocks infotainment/climate dials!)
+  cab.box(0.12, dY - 0.145, 0.73, 0.88, 0.052, 0.075, lowerCol[0], lowerCol[1], lowerCol[2], 0.58, 0, 0, 0.06, 0, 0);
+  // GR86 Iconic Satin-Silver Horizontal Dash Trim Bar!
+  cab.box(0.48, dY - 0.018, 0.635, 0.25, 0.006, 0.010, trimCol[0], trimCol[1], trimCol[2], 0.96, 2, 0);
+  if (isSuv) {
+    cab.tube([0.36, dY - 0.038, 0.60], [0.62, dY - 0.038, 0.60], 0.013, 0.013, 8, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+  }
+
+  // 7) Deep Recessed Instrument Binnacle Hood + 100% UNOBSTRUCTED LIVE TFT DIGITAL CLUSTER (mat = 5)!
+  cab.box(wheelX, dY + 0.118, 0.680, 0.154, 0.014, 0.082, dashCol[0] * 1.08, dashCol[1] * 1.08, dashCol[2] * 1.08, 0.94, 0, 0, -0.05, 0, 0);
+  cab.box(wheelX - 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0, -0.15);
+  cab.box(wheelX + 0.150, dY + 0.064, 0.680, 0.015, 0.060, 0.078, dashCol[0] * 0.82, dashCol[1] * 0.82, dashCol[2] * 0.82, 0.68, 0, 0, 0, 0,  0.15);
+  // Dark recessed backing behind cluster at z = 0.720
+  cab.box(wheelX, dY + 0.064, 0.720, 0.142, 0.058, 0.010, 0.015, 0.018, 0.025, 0.35, 0, 0);
+  // LIVE TFT DIGITAL CLUSTER SCREEN at z = 0.665 (entire RPM bar, yellow gear & speed shine cleanly through wheel!)
+  cab.screenQuad(wheelX, dY + 0.068, 0.665, 0.248, 0.104, 5, -0.06, 0.0);
+
+  // 8) Iconic Left & Right Round Turbine Air Vents with Satin Metallic Bezel Rings
+  for (const vx of [0.64, -0.56]) {
+    cab.torusZ(vx, dY - 0.015, 0.638, 0.042, 0.0075, 16, 8, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
+    cab.tube([vx, dY - 0.015, 0.642], [vx, dY - 0.015, 0.692], 0.036, 0.032, 12, 0.025, 0.03, 0.035, 0.35, 0);
+    for (let s = -1; s <= 1; s++) {
+      cab.box(vx, dY - 0.015 + s * 0.013, 0.642, 0.030, 0.0028, 0.006, 0.16, 0.17, 0.19, 0.7, 2, 0);
+    }
+  }
+
+  // 9) Center Stack (Twin Horizontal A/C Vents + 8-Inch Glossy Infotainment Screen + Red Push-Start + 3 Glowing Climate Dials!)
+  const cx = 0.135;
+  // Solid sculpted center console tower backing behind vents, screen & dials
+  cab.box(cx, dY - 0.060, 0.662, 0.162, 0.105, 0.035, dashCol[0] * 0.85, dashCol[1] * 0.85, dashCol[2] * 0.85, 0.72, 0, 0);
+  // Twin horizontal A/C vents + glowing red hazard triangle switch
+  cab.box(cx, dY + 0.024, 0.625, 0.155, 0.019, 0.014, 0.04, 0.045, 0.055, 0.58, 0, 0);
+  cab.box(cx - 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
+  cab.box(cx + 0.072, dY + 0.024, 0.614, 0.056, 0.0035, 0.005, 0.20, 0.21, 0.23, 0.78, 2, 0);
+  cab.box(cx, dY + 0.024, 0.612, 0.013, 0.010, 0.005, 0.92, 0.12, 0.10, 0.95, 0, 0.60);
+
+  // 8-Inch Center Infotainment Bezel + Glossy Screen + UI Accent Bars + Metallic Volume/Tune Knobs
+  cab.box(cx, dY - 0.040, 0.622, 0.142, 0.044, 0.014, 0.065, 0.07, 0.082, 0.78, 0, 0);
+  cab.box(cx, dY - 0.040, 0.610, 0.104, 0.036, 0.005, 0.08, 0.16, 0.26, 0.95, 3, 0.24);
+  // Subtle glowing infotainment map/status accent bars on screen
+  cab.box(cx - 0.054, dY - 0.030, 0.606, 0.034, 0.014, 0.002, 0.18, 0.72, 0.98, 1.0, 0, 0.55);
+  cab.box(cx + 0.024, dY - 0.030, 0.606, 0.040, 0.014, 0.002, 0.16, 0.76, 0.52, 1.0, 0, 0.45);
+  cab.box(cx, dY - 0.056, 0.606, 0.088, 0.005, 0.002, 0.90, 0.92, 0.96, 0.92, 0, 0.35);
+  cab.torusZ(cx - 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+  cab.torusZ(cx + 0.122, dY - 0.024, 0.608, 0.0085, 0.0028, 10, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+
+  // Red Engine Start/Stop Push Button + 3 Circular Climate Dials with Glowing LED Rings (100% visible above shifter!)
+  const dialY = dY - 0.106;
+  cab.torusZ(cx - 0.145, dialY, 0.605, 0.015, 0.0035, 14, 6, trimCol[0], trimCol[1], trimCol[2], 0.94, 2);
+  cab.tube([cx - 0.145, dialY, 0.603], [cx - 0.145, dialY, 0.614], 0.012, 0.012, 12, accentCol[0], accentCol[1], accentCol[2], 0.96, 0, 0.72);
+  for (let d = -1; d <= 1; d++) {
+    const dx = cx + d * 0.062;
+    cab.torusZ(dx, dialY, 0.605, 0.019, 0.0044, 14, 6, trimCol[0], trimCol[1], trimCol[2], 0.92, 2);
+    cab.tube([dx, dialY, 0.602], [dx, dialY, 0.618], 0.016, 0.017, 12, 0.045, 0.05, 0.058, 0.62, 0);
+    cab.torusZ(dx, dialY, 0.601, 0.011, 0.0024, 12, 5, accentCol[0], accentCol[1], accentCol[2], 1.0, 0, 0.92);
+  }
+
+  // 10) Solid Center Console Tunnel + Metallic Shift Surround + Slim Steering Column Shroud + Seated Thighs
+  cab.box(cx - 0.02, -0.40, 0.50, 0.148, 0.105, 0.30, 0.055, 0.06, 0.07, 0.40, 0, 0);
+  cab.box(cx - 0.02, -0.295, 0.46, 0.095, 0.010, 0.14, 0.14, 0.15, 0.17, 0.65, 2, 0);
+  cab.tube([wheelX, wheelY - 0.032, 0.67], [wheelX, wheelY - 0.012, wheelZ + 0.042], 0.036, 0.032, 12, 0.055, 0.06, 0.07, 0.52, 0);
+  cab.tube([wheelX - 0.10, -0.46, 0.16], [wheelX - 0.09, -0.36, 0.46], 0.072, 0.062, 10, 0.075, 0.08, 0.095, 0.40, 1);
+  cab.tube([wheelX + 0.09, -0.46, 0.16], [wheelX + 0.08, -0.36, 0.46], 0.072, 0.062, 10, 0.075, 0.08, 0.095, 0.40, 1);
+
+  // --- PART 2: ROTATING 3D STEERING WHEEL + LEFT RACING GLOVE ---
+  const wh = makeCockpitBuilder();
+  const stripe = isJdm ? [0.96, 0.78, 0.06] : (isSuv ? [0.92, 0.38, 0.08] : null);
+  wh.torusZ(wheelX, wheelY, wheelZ, wheelR, 0.0185, 32, 10, 0.085, 0.09, 0.102, 0.90, 1, stripe);
+  // 3 Sculpted Spokes (Left, Right, Bottom) with brushed satin-silver inlays!
+  wh.box(wheelX - wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
+  wh.box(wheelX + wheelR * 0.48, wheelY - 0.008, wheelZ + 0.006, wheelR * 0.45, 0.017, 0.012, 0.115, 0.12, 0.135, 0.85, 0);
+  wh.box(wheelX, wheelY - wheelR * 0.50, wheelZ + 0.006, 0.022, wheelR * 0.44, 0.012, 0.115, 0.12, 0.135, 0.82, 0);
+  wh.box(wheelX - wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
+  wh.box(wheelX + wheelR * 0.48, wheelY - 0.014, wheelZ - 0.005, wheelR * 0.35, 0.006, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
+  wh.box(wheelX, wheelY - wheelR * 0.62, wheelZ - 0.005, 0.014, 0.026, 0.004, trimCol[0], trimCol[1], trimCol[2], 0.95, 2);
+  // Central Airbag Horn Pad + Chrome Emblem Ring (compact so upper gauge opening stays wide!)
+  wh.tube([wheelX, wheelY - 0.004, wheelZ - 0.016], [wheelX, wheelY - 0.004, wheelZ + 0.020], 0.048, 0.055, 18, 0.075, 0.08, 0.09, 0.88, 0);
+  wh.torusZ(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.019, 0.0034, 16, 6, 0.84, 0.87, 0.92, 1.0, 2);
+  wh.box(wheelX, wheelY - 0.004, wheelZ - 0.017, 0.014, 0.0035, 0.003, 0.84, 0.87, 0.92, 1.0, 2);
+  if (isJdm) {
+    wh.box(wheelX, wheelY - wheelR + 0.011, wheelZ - 0.016, 0.013, 0.006, 0.004, 0.94, 0.14, 0.12, 0.95, 0, 0.28);
+  }
+  const gloveStyle = isJdm ? 'race' : (isBlue || isHeavy ? 'work' : 'dark');
+  wh.addGlove(
+    wheelX - wheelR + 0.005, wheelY + 0.012, wheelZ - 0.008,
+    [wheelX - wheelR - 0.16, wheelY - 0.26, wheelZ - 0.22],
+    1, gloveStyle
+  );
+
+  // --- PART 3: ANIMATED 6MT SHIFTER + RIGHT GLOVED HAND ---
+  const sh = makeCockpitBuilder();
+  const shX = cx - 0.025, shY = -0.245, shZ = 0.44;
+  sh.tube([shX, -0.315, shZ], [shX, shY - 0.020, shZ], 0.040, 0.013, 12, 0.055, 0.06, 0.07, 0.55, 1);
+  sh.tube([shX, shY - 0.024, shZ], [shX, shY, shZ], 0.007, 0.007, 8, trimCol[0], trimCol[1], trimCol[2], 0.9, 2);
+  sh.tube([shX, shY - 0.004, shZ], [shX, shY + 0.032, shZ], 0.020, 0.022, 14, 0.085, 0.09, 0.105, 0.92, 0);
+  sh.torusZ(shX, shY + 0.028, shZ, 0.012, 0.0028, 12, 5, accentCol[0], accentCol[1], accentCol[2], 0.95, 2);
+  sh.addGlove(
+    shX + 0.014, shY + 0.014, shZ - 0.014,
+    [shX + 0.14, shY - 0.24, shZ - 0.24],
+    -1, gloveStyle
+  );
+
+  return {
+    isMoto: false,
+    cabin: cab.upload(gl),
+    wheel: wh.upload(gl),
+    shifter: sh.upload(gl),
+    wheelPivot: [wheelX, wheelY, wheelZ],
+    shifterPivot: [shX, -0.30, shZ],
+  };
+}
+
+// ===== BUILD SLEEK AERODYNAMIC 3D SUPERBIKE & SCOOTER COCKPITS =====
+function buildMotoCabin3D(gl, id) {
+  const isScoot = id === 'scooter';
+  const cab = makeCockpitBuilder();
+  const bar = makeCockpitBuilder();
+
+  if (!isScoot) {
+    // --- SUPERBIKE: Matte Carbon Inner Cowl + Swept Painted Aero Fairing Lips + Smooth Curved Windscreen + Live TFT + Gold Ohlins ---
+    // Low sleek matte-carbon inner fairing deck (never bulky!)
+    cab.box(0.0, -0.225, 0.67, 0.22, 0.016, 0.11, 0.06, 0.065, 0.075, 0.78, 0, 0, -0.24, 0, 0);
+    // Thin swept body-colored aero fairing side lips framing left & right
+    cab.box(-0.24, -0.175, 0.64, 0.022, 0.062, 0.15, 1, 1, 1, 0.94, 4, 0, -0.20,  0.32, -0.52);
+    cab.box( 0.24, -0.175, 0.64, 0.022, 0.062, 0.15, 1, 1, 1, 0.94, 4, 0, -0.20, -0.32,  0.52);
+    cab.box( 0.0,  -0.195, 0.75, 0.21,  0.014, 0.055, 1, 1, 1, 0.96, 4, 0, -0.35, 0, 0);
+
+    // Smooth 10-segment curved aerodynamic bubble windscreen arch rim!
+    const archPts = [];
+    for (let i = 0; i <= 10; i++) {
+      const t = (i / 10) * Math.PI; // 0 = right base, PI/2 = top center, PI = left base
+      const ax = Math.cos(t) * 0.255;
+      const ay = -0.11 + Math.sin(t) * 0.195;
+      const az = 0.62 + Math.sin(t) * 0.065;
+      archPts.push([ax, ay, az]);
+    }
+    for (let i = 0; i < 10; i++) {
+      cab.tube(archPts[i], archPts[i + 1], 0.0085, 0.0085, 7, 0.05, 0.055, 0.065, 0.85, 3);
+    }
+
+    // Sculpted Painted Fuel Tank + Aluminum Racing Gas Cap at lower foreground
+    cab.box(0.0, -0.36, 0.32, 0.16, 0.055, 0.18, 1, 1, 1, 0.86, 4, 0, 0.18, 0, 0);
+    cab.torusZ(0.0, -0.295, 0.33, 0.032, 0.0045, 16, 6, 0.76, 0.79, 0.84, 0.96, 2);
+
+    // UNOBSTRUCTED Angled LIVE Racing TFT Dash (screen at z = 0.618 strictly IN FRONT of matte housing at z = 0.638!)
+    cab.box(0.0, -0.132, 0.638, 0.115, 0.054, 0.011, 0.055, 0.06, 0.07, 0.82, 0, 0, -0.24, 0, 0);
+    cab.screenQuad(0.0, -0.128, 0.616, 0.208, 0.092, 5, -0.24, 0.0);
+
+    // Twin Stalked Superbike Side Mirrors (LIVE Mirror Texture mat = 6!)
+    for (const s of [-1, 1]) {
+      cab.tube([s * 0.225, -0.075, 0.64], [s * 0.355, 0.025, 0.60], 0.0085, 0.007, 7, 0.065, 0.07, 0.08, 0.82, 0);
+      cab.box(s * 0.415, 0.042, 0.605, 0.074, 0.032, 0.012, 0.055, 0.06, 0.07, 0.86, 0, 0, 0, -s * 0.18, 0);
+      cab.screenQuad(s * 0.415, 0.042, 0.590, 0.132, 0.054, 6, 0, -s * 0.18);
+    }
+
+    // --- STEERING BAR + CNC BILLET TRIPLE CLAMP + GOLD OHLINS FORKS + BLUE PRELOAD CAPS + BOTH GLOVES ---
+    bar.box(0.0, -0.225, 0.48, 0.138, 0.012, 0.036, 0.72, 0.76, 0.80, 0.94, 2);
+    // Steering stem nut in center
+    bar.tube([0.0, -0.225, 0.48], [0.0, -0.206, 0.48], 0.018, 0.016, 6, 0.20, 0.22, 0.25, 0.9, 2);
+    // Brake fluid reservoir cup on right clip-on!
+    bar.tube([0.165, -0.205, 0.51], [0.165, -0.172, 0.51], 0.016, 0.016, 10, 0.85, 0.82, 0.66, 0.92, 3);
+    bar.tube([0.165, -0.172, 0.51], [0.165, -0.165, 0.51], 0.017, 0.017, 10, 0.07, 0.075, 0.085, 0.85, 0);
+
+    for (const s of [-1, 1]) {
+      // Gold anodized inverted Ohlins fork tops + blue anodized preload adjuster caps!
+      bar.tube([s * 0.112, -0.255, 0.48], [s * 0.112, -0.198, 0.48], 0.024, 0.024, 14, 0.94, 0.72, 0.14, 0.98, 2);
+      bar.tube([s * 0.112, -0.198, 0.48], [s * 0.112, -0.188, 0.48], 0.011, 0.011, 10, 0.12, 0.46, 0.95, 0.98, 2);
+      // Clip-on handlebar + textured grip + aluminum brake/clutch lever + racing glove
+      bar.tube([s * 0.118, -0.215, 0.48], [s * 0.34, -0.238, 0.42], 0.014, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
+      bar.tube([s * 0.20, -0.215, 0.51], [s * 0.335, -0.228, 0.465], 0.0055, 0.0045, 6, 0.76, 0.80, 0.84, 0.94, 2);
+      bar.addGlove(
+        s * 0.27, -0.220, 0.435,
+        [s * 0.44, -0.45, 0.14],
+        -s, 'race'
+      );
+    }
+  } else {
+    // --- 150 SCOOTER: Compact Front Handlebar Cowl + Dual Chrome Round Live Mirrors + Unobstructed Speedo + Both Hands ---
+    cab.box(0.0, -0.35, 0.58, 0.21, 0.095, 0.075, 1, 1, 1, 0.88, 4, 0, -0.15, 0, 0);
+    bar.box(0.0, -0.188, 0.555, 0.195, 0.052, 0.065, 1, 1, 1, 0.92, 4, 0, -0.16, 0, 0);
+    bar.box(0.0, -0.162, 0.538, 0.128, 0.046, 0.011, 0.065, 0.07, 0.08, 0.82, 0, 0, -0.26, 0, 0);
+    bar.screenQuad(0.0, -0.158, 0.516, 0.220, 0.086, 5, -0.26, 0.0);
+    for (const s of [-1, 1]) {
+      bar.tube([s * 0.165, -0.14, 0.54], [s * 0.295, 0.035, 0.54], 0.0055, 0.0055, 6, 0.78, 0.82, 0.86, 0.95, 2);
+      bar.tube([s * 0.305, 0.055, 0.552], [s * 0.305, 0.055, 0.538], 0.050, 0.052, 14, 0.075, 0.08, 0.09, 0.88, 0);
+      bar.screenQuad(s * 0.305, 0.055, 0.534, 0.084, 0.084, 6, 0, -s * 0.14);
+      bar.tube([s * 0.175, -0.195, 0.52], [s * 0.355, -0.205, 0.46], 0.015, 0.015, 10, 0.08, 0.085, 0.095, 0.88, 1);
+      bar.tube([s * 0.215, -0.195, 0.55], [s * 0.355, -0.202, 0.50], 0.0055, 0.0045, 6, 0.74, 0.78, 0.82, 0.94, 2);
+      bar.addGlove(
+        s * 0.285, -0.190, 0.475,
+        [s * 0.44, -0.43, 0.18],
+        -s, 'dark'
+      );
+    }
+  }
+
+  return {
+    isMoto: true,
+    cabin: cab.upload(gl),
+    wheel: bar.upload(gl),
+    shifter: null,
+    wheelPivot: [0.0, -0.215, 0.48],
+    shifterPivot: [0, 0, 0],
+  };
+}
+
+function createCockpitFleet3D(gl) {
+  const ids = ['jdm', 'superbike', 'scooter', 'suv', 'truck', 'dump', 'cargo'];
+  const map = {};
+  for (const id of ids) {
+    map[id] = (id === 'superbike' || id === 'scooter')
+      ? buildMotoCabin3D(gl, id)
+      : buildCarCabin3D(gl, id);
+  }
+
+  // Live 256x128 Canvas2D TFT Digital Instrument Cluster Texture!
+  const cv = document.createElement('canvas');
+  cv.width = 256; cv.height = 128;
+  const ctx = cv.getContext('2d');
+  const clusterTex = gl.createTexture();
+  gl.bindTexture(gl.TEXTURE_2D, clusterTex);
+  gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+
+  let lastUpdateMs = 0;
+  function updateCluster(phys, nowMs) {
+    if (nowMs - lastUpdateMs < 40) return; // crisp 25 Hz TFT refresh
+    lastUpdateMs = nowMs;
+    const sp = phys.spec;
+    const kmh = Math.round(Math.abs(phys.v) * 3.6);
+    const gear = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'D' : String(phys.gear));
+    const redline = sp.redline || 8400;
+    const rpmFrac = Math.max(0, Math.min(1, phys.rpm / redline));
+    const isRed = rpmFrac > 0.86;
+
+    // Deep motorsport OLED cluster background (GR86 Track Mode style!)
+    ctx.fillStyle = '#050810';
+    ctx.fillRect(0, 0, 256, 128);
+
+    // Sweeping segmented RPM bar across top (just like GR86 Track Mode!)
+    const segs = 22;
+    const litSegs = Math.round(rpmFrac * segs);
+    for (let i = 0; i < segs; i++) {
+      const x = 14 + i * 10.5;
+      const h = 14 + Math.min(14, i * 0.8);
+      const y = 34 - h;
+      if (i < litSegs) {
+        ctx.fillStyle = i >= 18 ? '#ef4444' : (i >= 14 ? '#facc15' : '#38bdf8');
+      } else {
+        ctx.fillStyle = '#162032';
+      }
+      ctx.fillRect(x, y, 8, h);
+    }
+
+    // Center-Left Giant Glowing Gear Indicator (matching GR86's bright gear "2" visible through the wheel!)
+    ctx.fillStyle = isRed ? '#ef4444' : '#facc15';
+    ctx.font = '900 56px monospace';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(gear, 64, 80);
+    ctx.fillStyle = '#94a3b8';
+    ctx.font = '700 11px system-ui, sans-serif';
+    ctx.fillText('GEAR', 64, 114);
+
+    // Center-Right Digital Speedometer
+    ctx.fillStyle = '#f8fafc';
+    ctx.font = '900 46px monospace';
+    ctx.textAlign = 'right';
+    ctx.fillText(String(kmh), 238, 76);
+    ctx.fillStyle = '#38bdf8';
+    ctx.font = '800 13px monospace';
+    ctx.fillText('KM/H', 238, 104);
+
+    // Bottom Boost / Lean / RPM Telemetry Line
+    ctx.textAlign = 'left';
+    ctx.fillStyle = sp.isMoto ? '#fb923c' : '#34d399';
+    ctx.font = '800 12px monospace';
+    const sub = sp.isMoto
+      ? `LEAN ${phys.leanDeg}°  ${Math.round(phys.rpm)} RPM`
+      : (sp.hasTurbo ? `BOOST ${phys.boost >= 0 ? '+' : ''}${phys.boost.toFixed(1)} BAR` : `${Math.round(phys.rpm)} RPM`);
+    ctx.fillText(sub, 106, 115);
+
+    gl.bindTexture(gl.TEXTURE_2D, clusterTex);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  }
+
+  return { map, clusterTex, updateCluster };
+}
+
 // === src/main.js ===
 // Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
 // pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
+
 
 
 
@@ -6714,6 +7616,8 @@ function bootBeiyiGame() {
     prop:     new Program(gl, PROP_VS, PROP_FS, 'prop'),
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
     sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
+    decal:    new Program(gl, DECAL_VS, DECAL_FS, 'decal'),
+    cockpit:  new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
     car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
     shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
     shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
@@ -6723,6 +7627,7 @@ function bootBeiyiGame() {
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
   const tShadow = makeShadowTarget(gl, 1024);
+  const tMirror = makeTarget(gl, 256, 96, useHDR, true);
 
   const routeCache = { shipei: BEIYI_DATA };
   let activeRouteId = 'shipei';
@@ -6730,6 +7635,7 @@ function bootBeiyiGame() {
   let world = new BeiyiWorld(BEIYI_DATA);
   let gpu = world.buildGPU(gl);
   const fleet = createVehicleFleet(gl);
+  const cockpit3D = createCockpitFleet3D(gl);
   let vehicleIdx = 0;
   const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
   const audio = new JdmAudio();
@@ -9220,7 +10126,97 @@ function bootBeiyiGame() {
   let lastTs = performance.now();
   let tSec = 0;
 
-  function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0) {
+  const ckProjM  = new Float32Array(16);
+  const ckViewM  = new Float32Array(16);
+  const ckVpM    = new Float32Array(16);
+  const mirProjM = new Float32Array(16);
+  const mirViewM = new Float32Array(16);
+  const mirVpM   = new Float32Array(16);
+  const mirInvM  = new Float32Array(16);
+  const trafficRotM = new Float32Array(9);
+  let lastShiftGear = 1;
+  let shiftAnim = 0;
+
+  function renderMirrorPass(eye, tm, tSecNow) {
+    if (!tMirror || !tMirror.ok) return;
+    const mEye = [
+      eye[0] - phys.fwd[0] * 0.25,
+      eye[1] + 0.14,
+      eye[2] - phys.fwd[2] * 0.25,
+    ];
+    const mTgt = [
+      mEye[0] - phys.fwd[0] * 32,
+      mEye[1] - phys.fwd[1] * 32 - 0.65,
+      mEye[2] - phys.fwd[2] * 32,
+    ];
+    perspective(mirProjM, (44 * Math.PI) / 180, tMirror.w / tMirror.h, 0.35, 2200);
+    lookAt(mirViewM, mEye, mTgt, [0, 1, 0]);
+    mul4(mirVpM, mirProjM, mirViewM);
+    invert4(mirInvM, mirVpM);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tMirror.fb);
+    gl.viewport(0, 0, tMirror.w, tMirror.h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.depthMask(false);
+    P.sky.use().set('uInvViewProj', mirInvM);
+    setCommonUniforms(P.sky, tm, tSecNow, mEye);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+
+    gl.activeTexture(gl.TEXTURE4);
+    gl.bindTexture(gl.TEXTURE_2D, gpu.landTex);
+    const lb = gpu.landBounds;
+    P.terrain.use()
+      .set('uViewProj', mirVpM)
+      .set('uLandTex', 4)
+      .set('uLandBounds', lb[0], lb[1], lb[2], lb[3])
+      .set('uHasLandTex', gpu.hasLandTex ? 1.0 : 0.0);
+    setCommonUniforms(P.terrain, tm, tSecNow, mEye);
+    gl.bindVertexArray(gpu.localTerrain.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
+
+    P.road.use().set('uViewProj', mirVpM);
+    setCommonUniforms(P.road, tm, tSecNow, mEye);
+    gl.bindVertexArray(gpu.road.vao);
+    gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+    if (trafficOn) {
+      P.car.use().set('uViewProj', mirVpM);
+      setCommonUniforms(P.car, tm, tSecNow, mEye);
+      for (const tc of traffic) {
+        if (Math.abs(tc.s - phys.s) > 220) continue;
+        const rf = world.sampleRoad(tc.s, tc.rf);
+        const dir = tc.dir;
+        const tMesh = fleet[tc.vIdx];
+        const fx = rf.fx * dir, fy = rf.fy * dir, fz = rf.fz * dir;
+        const rx = rf.rx * dir, ry = rf.ry * dir, rz = rf.rz * dir;
+        trafficRotM[0] = rx; trafficRotM[1] = ry; trafficRotM[2] = rz;
+        trafficRotM[3] = rf.ux; trafficRotM[4] = rf.uy; trafficRotM[5] = rf.uz;
+        trafficRotM[6] = fx; trafficRotM[7] = fy; trafficRotM[8] = fz;
+        const px = rf.x + rf.rx * tc.d, py = rf.y + rf.ry * tc.d, pz = rf.z + rf.rz * tc.d;
+        P.car
+          .set('uPos', px, py, pz)
+          .set('uRot', trafficRotM)
+          .set('uPaint', tc.color[0], tc.color[1], tc.color[2])
+          .set('uPaintAccent', tc.color[0], tc.color[1], tc.color[2])
+          .set('uCarLights', Math.max(0.6, tm.headlights), tc.braking ? 0.95 : 0.15, tc.speed, 0.0)
+          .set('uWheelPiv', 0, 0, 0, 0)
+          .set('uWheelSpin', 0, 0);
+        gl.bindVertexArray(tMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, tMesh.body.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+  }
+
+  function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0, drawCockpit = false) {
     const aspect = curW / curH;
     perspective(projM, vFov, aspect, 0.28, 36000);
     lookAt(viewM, eye, tgt, up);
@@ -9274,6 +10270,19 @@ function bootBeiyiGame() {
     setCommonUniforms(P.road, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
+
+    // Flush Taiwan asphalt road-surface markings (「慢」 & 「速限 40」)
+    if (gpu.signTex && gpu.signs?.decals?.count) {
+      gl.activeTexture(gl.TEXTURE5);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.signTex);
+      gl.enable(gl.POLYGON_OFFSET_FILL);
+      gl.polygonOffset(-1.0, -1.0);
+      P.decal.use().set('uViewProj', vpM).set('uSignTex', 5);
+      setCommonUniforms(P.decal, tm, tSecNow, eye);
+      gl.bindVertexArray(gpu.signs.decals.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.signs.decals.count, gl.UNSIGNED_INT, 0);
+      gl.disable(gl.POLYGON_OFFSET_FILL);
+    }
 
     P.prop.use().set('uViewProj', vpM);
     setCommonUniforms(P.prop, tm, tSecNow, eye);
@@ -9331,7 +10340,7 @@ function bootBeiyiGame() {
 
     // Nearby mixed two-way Beiyi mountain traffic (convoys + in-lane overtaking motorcycles!)
     if (trafficOn) {
-      const tRot = new Float32Array(9);
+      const tRot = trafficRotM;
       P.car.use().set('uViewProj', vpM);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       for (const tc of traffic) {
@@ -9397,6 +10406,83 @@ function bootBeiyiGame() {
       gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, nFx);
       gl.depthMask(true);
       gl.disable(gl.BLEND);
+    }
+
+    // ========= PASS 1.5: TRUE 3D LIT FIRST-PERSON COCKPIT (CLOSE-RANGE DEPTH PASS) =========
+    if (drawCockpit) {
+      const ck = cockpit3D.map[sp.id] || cockpit3D.map.jdm;
+      if (ck) {
+        gl.clear(gl.DEPTH_BUFFER_BIT);
+        gl.enable(gl.DEPTH_TEST);
+        gl.depthFunc(gl.LEQUAL);
+        gl.depthMask(true);
+        gl.disable(gl.BLEND);
+        gl.disable(gl.CULL_FACE);
+
+        perspective(ckProjM, vFov, aspect, 0.05, 6.0);
+        lookAt(ckViewM, eye, tgt, up);
+        mul4(ckVpM, ckProjM, ckViewM);
+
+        // Orthonormal chassis frame so cockpit sits naturally with vehicle pitch/roll & sunlight direction
+        const fLen = Math.hypot(phys.fwd[0], phys.fwd[1], phys.fwd[2]) || 1;
+        const fx = phys.fwd[0] / fLen, fy = phys.fwd[1] / fLen, fz = phys.fwd[2] / fLen;
+        const rLen = Math.hypot(phys.right[0], phys.right[1], phys.right[2]) || 1;
+        const rx = phys.right[0] / rLen, ry = phys.right[1] / rLen, rz = phys.right[2] / rLen;
+        const uLen = Math.hypot(phys.up[0], phys.up[1], phys.up[2]) || 1;
+        const ux = phys.up[0] / uLen, uy = phys.up[1] / uLen, uz = phys.up[2] / uLen;
+
+        gl.activeTexture(gl.TEXTURE6);
+        gl.bindTexture(gl.TEXTURE_2D, cockpit3D.clusterTex);
+        gl.activeTexture(gl.TEXTURE7);
+        gl.bindTexture(gl.TEXTURE_2D, tMirror.tex);
+
+        const gLat = Math.max(-0.012, Math.min(0.012, -phys.steer * Math.min(1, Math.abs(phys.v) * 0.04) * 0.011));
+        const gLong = Math.max(-0.014, Math.min(0.016, (phys.accelG || 0) * 0.015));
+        const vibY = ck.isMoto
+          ? Math.sin(tSecNow * (sp.id === 'superbike' ? 24 : 15)) * Math.min(0.0038, Math.abs(phys.v) * 0.00012 + phys.throttle * 0.0014)
+          : Math.sin(tSecNow * 19) * Math.min(0.0016, Math.abs(phys.v) * 0.000045);
+
+        P.cockpit.use()
+          .set('uViewProj', ckVpM)
+          .set('uCamPos', eye[0], eye[1], eye[2])
+          .set('uFwd', fx, fy, fz)
+          .set('uRight', rx, ry, rz)
+          .set('uUp', ux, uy, uz)
+          .set('uPaintMain', paint.main[0], paint.main[1], paint.main[2])
+          .set('uClusterTex', 6)
+          .set('uMirrorTex', 7)
+          .set('uCabinOpen', ck.isMoto ? 1.0 : 0.0)
+          .set('uPivot', 0, 0, 0)
+          .set('uOffset', gLat, vibY, -gLong)
+          .set('uRot', 0, 0, 0, 0);
+        setCommonUniforms(P.cockpit, tm, tSecNow, eye);
+
+        // 1) 3D Cabin Shell / Dashboard / A-Pillars / Hood / Mirrors / Live TFT Cluster
+        gl.bindVertexArray(ck.cabin.vao);
+        gl.drawElements(gl.TRIANGLES, ck.cabin.count, gl.UNSIGNED_INT, 0);
+
+        // 2) Rotating 3D Steering Wheel + Racing Gloves (or Motorcycle Clip-Ons / Scooter Handlebar)
+        const wp = ck.wheelPivot;
+        P.cockpit
+          .set('uPivot', wp[0], wp[1], wp[2])
+          .set('uOffset', gLat, vibY, -gLong)
+          .set('uRot', ck.isMoto ? 0 : -phys.steer * 2.15, 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
+        gl.bindVertexArray(ck.wheel.vao);
+        gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
+
+        // 3) Animated 6MT Shifter + Right Racing Glove (throws forward/back on gear changes!)
+        if (ck.shifter) {
+          const spiv = ck.shifterPivot;
+          const gearSign = (phys.gear % 2 === 1) ? 1 : -1;
+          const throwPitch = Math.sin(shiftAnim * Math.PI) * 0.14 * gearSign + (phys.gear % 2 === 1 ? 0.035 : -0.035);
+          P.cockpit
+            .set('uPivot', spiv[0], spiv[1], spiv[2])
+            .set('uOffset', gLat, vibY, -gLong)
+            .set('uRot', 0, throwPitch, 0, 0);
+          gl.bindVertexArray(ck.shifter.vao);
+          gl.drawElements(gl.TRIANGLES, ck.shifter.count, gl.UNSIGNED_INT, 0);
+        }
+      }
     }
 
     // ========= PASS 2: BLOOM PYRAMID =========
@@ -9472,6 +10558,11 @@ function bootBeiyiGame() {
         phys.step(input, DT, rainLevel);
         accum -= DT;
       }
+      if (phys.gear !== lastShiftGear) {
+        lastShiftGear = phys.gear;
+        shiftAnim = 1.0;
+      }
+      if (shiftAnim > 0) shiftAnim = Math.max(0, shiftAnim - rawDt * 4.2);
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
@@ -9552,23 +10643,25 @@ function bootBeiyiGame() {
         camTgt[i] += (desTgt[i] - camTgt[i]) * kT;
       }
     } else if (camMode === 1) {
-      // First-Person Cockpit (LHD Driver Seat for Cars/Trucks, Helmet POV with Horizon Bank for Motorcycles!)
+      // True 3D First-Person Helmet-Cam POV (GR86 LHD Interior for Cars/Trucks, Leaning Cockpit for Motorcycles!)
       const fwdOff = sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28);
       const sideOff = sp.isMoto ? 0.0 : -0.28;
       const eyeH = sp.eyeY || 1.32;
-      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.32;
-      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.32;
+      camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
+      camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
       camEye[2] = phys.pos[2] + phys.fwd[2] * fwdOff + phys.right[2] * sideOff + phys.up[2] * eyeH;
-      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * 3.0);
-      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - (sp.halfL > 3.0 ? 1.7 : 1.0);
-      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * 3.0);
+      const headLook = sp.isMoto ? 2.0 : 1.35;
+      const pitchDown = sp.halfL > 3.0 ? 0.95 : (sp.isMoto ? 0.55 : 0.42);
+      camTgt[0] = camEye[0] + phys.fwd[0] * 28 + phys.right[0] * (phys.steer * headLook);
+      camTgt[1] = camEye[1] + phys.fwd[1] * 28 - pitchDown;
+      camTgt[2] = camEye[2] + phys.fwd[2] * 28 + phys.right[2] * (phys.steer * headLook);
       if (sp.isMoto) {
         // Bank POV horizon naturally ~44% of motorcycle cornering lean!
         const b = phys.roll * 0.44;
         const cb = Math.cos(b), sb = Math.sin(b);
         camUp = [-phys.right[0] * sb, cb, -phys.right[2] * sb];
       }
-      fovDeg = 68 + Math.min(6, Math.abs(phys.v) * 0.14) + accelFov * 0.85;
+      fovDeg = (sp.isMoto ? 66 : 64) + Math.min(5, Math.abs(phys.v) * 0.12) + accelFov * 0.65;
     } else if (camMode === 2) {
       // Exact per-vehicle clip-free Hood / Cab-Brow Cam (never clips inside SUV cabin or cab-over truck walls!)
       const fwdOff = sp.hoodZ ?? (sp.halfL * 0.42);
@@ -9593,34 +10686,8 @@ function bootBeiyiGame() {
       fovDeg = 64 + Math.min(7, Math.abs(phys.v) * 0.15) + accelFov * 0.7;
     }
 
-    // Bespoke First-Person Cockpit Animation (Steering Wheel + Gripping Hands + Live Gauges + Wipers!)
-    if (elCockpit) {
-      const isFp = (camMode === 1 && !phys.finished);
-      if (isFp && builtCockpitId !== sp.id) rebuildCockpit(sp.id);
-      elCockpit.classList.toggle('show', isFp);
-      elCockpit.classList.toggle('moto-fp', !!sp.isMoto);
-      elCockpit.classList.toggle('rain-on', rainLevel > 0.1);
-      if (isFp) {
-        if (!sp.isMoto && elFpWheel) {
-          elFpWheel.style.transform = `translateX(-50%) rotate(${(phys.steer * 195).toFixed(1)}deg)`;
-        } else if (sp.isMoto && elFpMoto) {
-          const vibe = Math.sin(tSec * (sp.id === 'superbike' ? 22 : 14)) * Math.min(2.6, Math.abs(phys.v) * 0.07 + phys.throttle * 1.1);
-          const wheelieLift = Math.max(0, -phys.pitch * 45);
-          elFpMoto.style.transform = `translateX(-50%) rotate(${(phys.steer * 13).toFixed(1)}deg) translateY(${(vibe - wheelieLift).toFixed(1)}px)`;
-          if (elFpThrottleHand) {
-            elFpThrottleHand.style.transform = `translateY(${(phys.throttle * 3.5).toFixed(1)}px)`;
-          }
-        }
-        // Live Dashboard Cluster Gauges inside Cockpit!
-        if (elFpSpd) elFpSpd.textContent = String(Math.round(Math.abs(phys.v) * 3.6));
-        if (elFpGear) elFpGear.textContent = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'CVT' : String(phys.gear));
-        if (elFpRpm) {
-          const maxW = sp.id === 'superbike' ? 102 : (sp.id === 'scooter' ? 88 : 128);
-          const pct = Math.min(1, Math.max(0.05, phys.rpm / (sp.redline || 8400)));
-          elFpRpm.setAttribute('width', (maxW * pct).toFixed(1));
-        }
-      }
-    }
+    // Legacy 2D SVG cockpit stays hidden — true 3D WebGL 2 cockpit now renders inside HDR scene!
+    if (elCockpit) elCockpit.classList.remove('show');
 
     // Natural perspective FOV on tall portrait phones (avoids fish-eye speed distortion)
     let vFovRad = (fovDeg * Math.PI) / 180;
@@ -9687,14 +10754,19 @@ function bootBeiyiGame() {
     // Renders the full 3D player vehicle directly from the roadside fixed speed camera pole lens!
     if (pendingPhoto && pendingPhoto.poleEye && pendingPhoto.poleTgt) {
       const poleFov = (36 * Math.PI) / 180; // authentic 36° telephoto fixed radar surveillance lens!
-      renderScenePass(pendingPhoto.poleEye, pendingPhoto.poleTgt, [0, 1, 0], poleFov, true, tm, tSec, paint, vMesh, sp, 1.18, 0.25);
+      renderScenePass(pendingPhoto.poleEye, pendingPhoto.poleTgt, [0, 1, 0], poleFov, true, tm, tSec, paint, vMesh, sp, 1.18, 0.25, false);
       captureSpeedPhoto(pendingPhoto);
       pendingPhoto = null;
     }
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
+    const drawCockpit = (camMode === 1 && !phys.finished);
+    if (drawCockpit) {
+      cockpit3D.updateCluster(phys, now);
+      renderMirrorPass(camEye, tm, tSec);
+    }
     const drawPlayer = phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
-    renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0);
+    renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
   }
 
   requestAnimationFrame(frame);

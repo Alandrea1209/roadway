@@ -16,6 +16,7 @@ ORDER = [
     'src/physics.js',
     'src/audio.js',
     'src/cockpits.js',
+    'src/cockpit3d.js',
     'src/main.js',
 ]
 
