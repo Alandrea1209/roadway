@@ -8,9 +8,9 @@ import {
   SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20261230v26';
-import { BEIYI_DATA } from './beiyi_data.js?v=20261230v26';
-import { BeiyiWorld } from './road_world.js?v=20261230v26';
+} from './shaders.js?v=20261230v27';
+import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
+import { BeiyiWorld } from './road_world.js?v=20261230v27';
 import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js';
 import { JdmPhysics } from './physics.js';
 import { JdmAudio } from './audio.js';

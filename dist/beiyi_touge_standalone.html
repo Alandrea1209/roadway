@@ -996,7 +996,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>台9線 北宜公路 · 駕駛設定 v25.1</h2>
+      <h2>台9線 北宜公路 · 駕駛設定 v25.2</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1219,7 +1219,7 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v25.1 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v25.2 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -4343,7 +4343,80 @@ class BeiyiWorld {
           }
         }
       };
-      return { box, cone, dome, pos, nrm, col, idx };
+      const cyl = (cx, y0, cz, r0, r1, h, segs, r, g, b, e = 0) => {
+        for (let i = 0; i < segs; i++) {
+          const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+          const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+          const p00 = [cx + c0 * r0, y0,     cz + s0 * r0];
+          const p10 = [cx + c1 * r0, y0,     cz + s1 * r0];
+          const p11 = [cx + c1 * r1, y0 + h, cz + s1 * r1];
+          const p01 = [cx + c0 * r1, y0 + h, cz + s0 * r1];
+          const nx = (c0 + c1) * 0.5, nz = (s0 + s1) * 0.5;
+          const nl = Math.hypot(nx, nz) || 1;
+          const base = vc;
+          for (const p of [p00, p10, p11, p01]) {
+            pos.push(...p); nrm.push(nx / nl, 0, nz / nl); col.push(r, g, b, e);
+          }
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          vc += 4;
+        }
+      };
+      const tube = (ax, ay, az, bx, by, bz, r0, r1, segs, r, g, b, e = 0) => {
+        const dx = bx - ax, dy = by - ay, dz = bz - az;
+        const len = Math.hypot(dx, dy, dz) || 1;
+        const tx = dx / len, ty = dy / len, tz = dz / len;
+        // Orthonormal frame (u, v) perpendicular to segment
+        const upx = Math.abs(ty) < 0.9 ? 0 : 1, upy = Math.abs(ty) < 0.9 ? 1 : 0, upz = 0;
+        let ux = ty * upz - tz * upy, uy = tz * upx - tx * upz, uz = tx * upy - ty * upx;
+        const ul = Math.hypot(ux, uy, uz) || 1; ux /= ul; uy /= ul; uz /= ul;
+        const vx = ty * uz - tz * uy, vy = tz * ux - tx * uz, vz = tx * uy - ty * ux;
+        for (let i = 0; i < segs; i++) {
+          const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+          const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+          const n0x = ux * c0 + vx * s0, n0y = uy * c0 + vy * s0, n0z = uz * c0 + vz * s0;
+          const n1x = ux * c1 + vx * s1, n1y = uy * c1 + vy * s1, n1z = uz * c1 + vz * s1;
+          const base = vc;
+          pos.push(
+            ax + n0x * r0, ay + n0y * r0, az + n0z * r0,
+            ax + n1x * r0, ay + n1y * r0, az + n1z * r0,
+            bx + n1x * r1, by + n1y * r1, bz + n1z * r1,
+            bx + n0x * r1, by + n0y * r1, bz + n0z * r1
+          );
+          const nx = (n0x + n1x) * 0.5, ny = (n0y + n1y) * 0.5, nz = (n0z + n1z) * 0.5;
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          for (let k = 0; k < 4; k++) { nrm.push(nx / nl, ny / nl, nz / nl); col.push(r, g, b, e); }
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          vc += 4;
+        }
+      };
+      const discZ = (cx, cy, cz, rad, halfT, segs, r, g, b, e = 0) => {
+        // Front face (+Z), back face (-Z), and circular rim
+        const cFront = vc;
+        pos.push(cx, cy, cz + halfT); nrm.push(0, 0, 1); col.push(r, g, b, e); vc++;
+        const cBack = vc;
+        pos.push(cx, cy, cz - halfT); nrm.push(0, 0, -1); col.push(r * 0.78, g * 0.78, b * 0.78, e * 0.3); vc++;
+        const ringF = [], ringB = [];
+        for (let i = 0; i < segs; i++) {
+          const a = (i / segs) * Math.PI * 2;
+          const px = cx + Math.cos(a) * rad, py = cy + Math.sin(a) * rad;
+          ringF.push(vc); pos.push(px, py, cz + halfT); nrm.push(0, 0, 1); col.push(r, g, b, e); vc++;
+          ringB.push(vc); pos.push(px, py, cz - halfT); nrm.push(0, 0, -1); col.push(r * 0.78, g * 0.78, b * 0.78, e * 0.3); vc++;
+        }
+        for (let i = 0; i < segs; i++) {
+          const ni = (i + 1) % segs;
+          idx.push(cFront, ringF[i], ringF[ni]);
+          idx.push(cBack, ringB[ni], ringB[i]);
+          const a = ((i + 0.5) / segs) * Math.PI * 2;
+          const base = vc;
+          const ax = cx + Math.cos((i / segs) * Math.PI * 2) * rad, ay = cy + Math.sin((i / segs) * Math.PI * 2) * rad;
+          const bx = cx + Math.cos((ni / segs) * Math.PI * 2) * rad, by = cy + Math.sin((ni / segs) * Math.PI * 2) * rad;
+          pos.push(ax, ay, cz + halfT, bx, by, cz + halfT, bx, by, cz - halfT, ax, ay, cz - halfT);
+          for (let k = 0; k < 4; k++) { nrm.push(Math.cos(a), Math.sin(a), 0); col.push(r * 0.86, g * 0.86, b * 0.86, e * 0.4); }
+          idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
+          vc += 4;
+        }
+      };
+      return { box, cone, dome, cyl, tube, discZ, pos, nrm, col, idx };
     };
 
     const uploadInstanced = (mesh, instances) => {
@@ -4379,49 +4452,57 @@ class BeiyiWorld {
 
     // (Foliage trees, overhanging canopies, tree ferns & elephant-ear undergrowth moved to _buildBotanicalFoliage with alpha-cutout leaf cards!)
 
-    // 3) Taiwan Hairpin Chevron Sign (黃黑反光彎道導標)
+    // 3) (Legacy untextured chevron replaced by official vertical Taiwan 輔2 single-chevron boards in _buildRoadSigns!)
     const chevM = makeMesh();
-    chevM.box(0, 0.9, 0, 0.04, 0.9, 0.04, 0.55, 0.55, 0.58, 0);
-    chevM.box(0, 1.65, 0.03, 0.44, 0.34, 0.03, 0.96, 0.72, 0.04, 0.48);
-    chevM.box(0, 1.65, 0.065, 0.14, 0.22, 0.01, 0.05, 0.05, 0.05, 0);
+    chevM.box(0, 0.1, 0, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5, 0);
 
     // 4) Taiwan Orange Flexible Delineator Bollard (台灣山道必備橘白反光防撞軟桿)
     const bollardM = makeMesh();
-    bollardM.box(0, 0.38, 0, 0.045, 0.38, 0.045, 0.95, 0.30, 0.04, 0.30);
-    bollardM.box(0, 0.58, 0, 0.048, 0.07, 0.048, 0.96, 0.96, 0.98, 0.55); // reflective white band
+    bollardM.cyl(0, 0.0, 0, 0.044, 0.040, 0.74, 8, 0.94, 0.30, 0.04, 0.18);
+    bollardM.cyl(0, 0.50, 0, 0.044, 0.043, 0.11, 8, 0.95, 0.95, 0.97, 0.32); // reflective white band
 
-    // 5) Taiwan Mountain Street Light & Taipower Utility Pole (台電水泥電線桿 + 黃黑反光條 + 瓷絕緣子 + 路燈)
+    // 5) Authentic Taiwan Provincial Highway Galvanized Tapered Curved-Arm LED Streetlight (台灣省道熱浸鍍鋅圓錐型單臂弧形路燈)
     const lampM = makeMesh();
-    lampM.box(0, 4.2, 0, 0.13, 4.2, 0.13, 0.40, 0.41, 0.40, 0); // weathered concrete utility pole
-    lampM.box(0, 1.35, 0, 0.145, 0.22, 0.145, 0.94, 0.72, 0.04, 0.35); // Taiwan yellow warning band
-    lampM.box(0, 1.72, 0, 0.145, 0.16, 0.145, 0.08, 0.08, 0.08, 0);    // black warning stripe
-    lampM.box(0, 2.04, 0, 0.145, 0.20, 0.145, 0.94, 0.72, 0.04, 0.35); // Taiwan yellow warning band
-    lampM.box(0, 8.1, 0, 0.78, 0.08, 0.08, 0.30, 0.32, 0.34, 0); // transverse steel crossarm
-    for (const ox of [-0.62, 0.0, 0.62]) {
-      lampM.box(ox, 8.24, 0, 0.055, 0.10, 0.055, 0.78, 0.78, 0.76, 0); // ceramic insulators
+    lampM.cyl(0, 0.0,  0, 0.18, 0.16, 0.30, 8, 0.42, 0.44, 0.46, 0);       // concrete footing plinth
+    lampM.cyl(0, 0.30, 0, 0.115, 0.055, 7.35, 8, 0.64, 0.67, 0.70, 0);    // tapered hot-dip galvanized steel pole
+    lampM.cyl(0, 1.15, 0, 0.110, 0.107, 0.22, 8, 0.92, 0.72, 0.06, 0.16); // §17 yellow reflective warning wrap
+    lampM.cyl(0, 1.37, 0, 0.107, 0.104, 0.20, 8, 0.08, 0.08, 0.09, 0);    // black warning wrap
+    lampM.cyl(0, 1.57, 0, 0.104, 0.101, 0.22, 8, 0.92, 0.72, 0.06, 0.16); // yellow warning wrap
+    // Graceful 5-segment arched gooseneck cantilever arm curving out over the highway lane
+    const armPts = [
+      [0.00, 7.55, 0.052],
+      [0.24, 7.98, 0.046],
+      [0.68, 8.28, 0.042],
+      [1.24, 8.44, 0.038],
+      [1.82, 8.48, 0.034],
+      [2.26, 8.44, 0.030],
+    ];
+    for (let i = 0; i < armPts.length - 1; i++) {
+      const [x0, y0, r0] = armPts[i], [x1, y1, r1] = armPts[i + 1];
+      lampM.tube(x0, y0, 0, x1, y1, 0, r0, r1, 7, 0.64, 0.67, 0.70, 0);
     }
-    lampM.box(0.85, 7.2, 0, 0.95, 0.055, 0.055, 0.40, 0.42, 0.44, 0); // streetlight arm
-    lampM.box(1.65, 7.05, 0, 0.24, 0.09, 0.14, 1.25, 0.78, 0.32, 0.95); // warm sodium lamp glow
+    // Streamlined cobra-head aluminum LED luminaire (dark metallic upper shell + downward-facing warm-white LED diffuser)
+    lampM.box(2.44, 8.44, 0, 0.28, 0.048, 0.125, 0.42, 0.45, 0.49, 0);     // aluminum cobra-head housing
+    lampM.box(2.50, 8.48, 0, 0.20, 0.025, 0.105, 0.36, 0.39, 0.43, 0);     // tapered top cooling fin shell
+    lampM.box(2.48, 8.385, 0, 0.21, 0.014, 0.092, 1.25, 0.95, 0.68, 0.95); // recessed LED lens on underside only!
 
-    // 6) Taiwan Convex Mirror (橘框彎道反光凸面鏡)
+    // 6) Authentic Taiwan Round Orange-Hooded Convex Road Mirror (圓形橘框附遮雨罩彎道反光凸面鏡)
     const mirM = makeMesh();
-    mirM.box(0, 1.35, 0, 0.05, 1.35, 0.05, 0.65, 0.65, 0.68, 0);
-    mirM.box(0, 2.65, 0, 0.44, 0.44, 0.07, 0.95, 0.32, 0.04, 0.35);
-    mirM.box(0, 2.65, 0.06, 0.34, 0.34, 0.03, 0.85, 0.90, 0.96, 0.30);
+    mirM.cyl(0, 0.0,  0, 0.045, 0.042, 2.58, 8, 0.62, 0.64, 0.67, 0);      // round galvanized post
+    mirM.cyl(0, 0.95, 0, 0.048, 0.048, 0.20, 8, 0.92, 0.72, 0.05, 0.14);   // yellow hazard band
+    mirM.cyl(0, 1.15, 0, 0.048, 0.048, 0.18, 8, 0.08, 0.08, 0.09, 0);      // black hazard band
+    mirM.discZ(0, 2.58, 0.02, 0.42, 0.042, 14, 0.88, 0.30, 0.04, 0.03);    // round safety-orange housing (matte, no white glow!)
+    mirM.discZ(0, 2.58, 0.055, 0.35, 0.022, 14, 0.46, 0.56, 0.64, 0.05);   // round reflective silver-blue convex glass!
+    mirM.box(0, 2.97, 0.10, 0.28, 0.028, 0.10, 0.86, 0.28, 0.04, 0.02);    // curved orange top rain visor hood
 
-    // 7) Authentic 3-Tier Taiwan Highway 9 KM Signpost (f_02.jpg: 藍盾牌台9線 + 綠底里程牌 + 藍底公路局附牌)
+    // 7) (Legacy blank 3-tier KM post replaced by 2048x2048 textured per-0.5KM mileposts in _buildRoadSigns!)
     const kmM = makeMesh();
-    kmM.box(0, 1.35, 0, 0.05, 1.35, 0.05, 0.62, 0.63, 0.65, 0);
-    kmM.box(0, 2.75, 0.04, 0.24, 0.24, 0.025, 0.08, 0.36, 0.78, 0.32); // Blue 台9線 highway shield
-    kmM.box(0, 2.77, 0.068, 0.12, 0.12, 0.01, 0.96, 0.96, 0.96, 0.35);
-    kmM.box(0, 2.32, 0.04, 0.36, 0.16, 0.025, 0.04, 0.56, 0.26, 0.35); // Bright green KM plate (57..68)
-    kmM.box(0, 2.32, 0.068, 0.20, 0.09, 0.01, 0.96, 0.96, 0.96, 0.38);
-    kmM.box(0, 1.96, 0.04, 0.36, 0.16, 0.025, 0.10, 0.42, 0.80, 0.28); // Blue lower maintenance sub-plate
+    kmM.box(0, 0.1, 0, 0.01, 0.01, 0.01, 0.5, 0.5, 0.5, 0);
 
-    // 7b) Iconic Round Orange Guardrail-Top Reflector Disc (f_02/f_09/f_11: 鍍鋅護欄上方圓形橘黃反光片!)
+    // 7b) Compact Taiwan Guardrail-Top Orange Reflector Stud (鍍鋅護欄頂部小型橘色反光導標，不發白塊!)
     const reflM = makeMesh();
-    reflM.box(0, 0.92, 0, 0.032, 0.16, 0.032, 0.76, 0.76, 0.78, 0); // short white mount post on guardrail
-    reflM.box(0, 1.12, 0, 0.13, 0.13, 0.035, 0.98, 0.52, 0.04, 0.78); // bright orange circular reflector!
+    reflM.box(0, 0.84, 0, 0.018, 0.07, 0.018, 0.65, 0.67, 0.70, 0);        // slim galvanized clip on guardrail
+    reflM.discZ(0, 0.94, 0.0, 0.068, 0.018, 10, 0.94, 0.46, 0.04, 0.22);   // compact round amber-orange reflector disc!
 
     // 7c) (Legacy blank triangle replaced by high-res textured Taiwan warning signs in _buildRoadSigns!)
     const warnSignM = makeMesh();
@@ -4613,23 +4694,6 @@ class BeiyiWorld {
       const wz = rf.z + rf.rz * side * 5.4;
       const yaw = Math.atan2(-rf.rz, rf.rx);
       lamps.push(wx, wy, wz, yaw, 1, 1, 1, 0.5);
-      const curPole = { wx, wy, wz, rx: rf.rx, rz: rf.rz };
-      if (prevPole) {
-        // 3 upper high-voltage lines on crossarm insulators + 1 lower telecom bundle!
-        for (const ox of [-0.62, 0.0, 0.62]) {
-          addCable(
-            prevPole.wx + prevPole.rx * ox, prevPole.wy + 8.30, prevPole.wz + prevPole.rz * ox,
-            curPole.wx + curPole.rx * ox, curPole.wy + 8.30, curPole.wz + curPole.rz * ox,
-            1.15, 0.032
-          );
-        }
-        addCable(
-          prevPole.wx + prevPole.rx * 0.16, prevPole.wy + 6.35, prevPole.wz + prevPole.rz * 0.16,
-          curPole.wx + curPole.rx * 0.16, curPole.wy + 6.35, curPole.wz + curPole.rz * 0.16,
-          1.45, 0.042
-        );
-      }
-      prevPole = curPole;
     }
 
     // (3-Tier 台9線 Highway KM Posts with real mileage numbers 38K..69.5K are now built with crisp Canvas textures in _buildRoadSigns!)
@@ -5298,30 +5362,68 @@ class BeiyiWorld {
       c.restore();
     };
 
-    const drawWarnTri = (col, row, drawIcon, label, subBg = '#f8fafc', subCol = '#0f172a') => {
-      inWideCell(col, row, () => {
-        const cx = 128, topY = 8, botY = 92, halfW = 50;
-        c.beginPath();
-        c.moveTo(cx, topY);
-        c.lineTo(cx + halfW, botY);
-        c.lineTo(cx - halfW, botY);
-        c.closePath();
+    // Official Taiwan Warning Sign: Exact Equilateral Triangle (白底、粗紅邊 7:90、黑色圖案) + Standard White Sub-Plate (白底黑框黑字附牌)
+    const drawWarnTri = (col, row, drawIcon, label) => {
+      c.save();
+      c.translate(col * cw, row * ch);
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      // Exact equilateral triangle in 256x256 cell (when rendered at wM=1.06, hM=1.28 -> aspect 0.83:1, triangle width=220/256*1.06=0.91m, height=160/256*1.28=0.80m -> 0.88 exact!)
+      const cx = 128, topY = 14, botY = 176, halfW = 110;
+      c.beginPath();
+      c.moveTo(cx, topY);
+      c.lineTo(cx + halfW, botY);
+      c.lineTo(cx - halfW, botY);
+      c.closePath();
+      c.fillStyle = '#ffffff';
+      c.fill();
+      c.lineWidth = 17;
+      c.lineJoin = 'round';
+      c.strokeStyle = '#dc2626';
+      c.stroke();
+      drawIcon(c, cx, 120);
+      if (label) {
+        // Official Taiwan white auxiliary sub-plate (白底黑框黑字附牌)
         c.fillStyle = '#ffffff';
-        c.fill();
-        c.lineWidth = 9;
-        c.lineJoin = 'round';
-        c.strokeStyle = '#dc2626';
+        c.strokeStyle = '#0f172a';
+        c.lineWidth = 5;
+        c.fillRect(26, 194, 204, 52);
+        c.strokeRect(26, 194, 204, 52);
+        c.fillStyle = '#0f172a';
+        c.font = '900 32px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
+        c.fillText(label, 128, 221);
+      }
+      c.restore();
+    };
+
+    // Official Taiwan Circular Regulatory Sign (限5 / 禁22 / 遵29) + Standard White Sub-Plate
+    const drawRegCircle = (col, row, bgHex, ringHex, drawIcon, label) => {
+      c.save();
+      c.translate(col * cw, row * ch);
+      c.textAlign = 'center';
+      c.textBaseline = 'middle';
+      const cx = 128, cy = 96, rx = 86, ry = 72; // Compensates wM=1.06, hM=1.28 so it renders as a PERFECT 3D circle!
+      c.beginPath();
+      c.ellipse(cx, cy, rx, ry, 0, 0, Math.PI * 2);
+      c.fillStyle = bgHex;
+      c.fill();
+      if (ringHex) {
+        c.lineWidth = 18;
+        c.strokeStyle = ringHex;
         c.stroke();
-        drawIcon(c, cx, 60);
-        c.fillStyle = subBg;
-        c.strokeStyle = '#1e293b';
-        c.lineWidth = 3;
-        c.fillRect(48, 96, 160, 28);
-        c.strokeRect(48, 96, 160, 28);
-        c.fillStyle = subCol;
-        c.font = '900 20px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
-        c.fillText(label, 128, 111);
-      });
+      }
+      drawIcon(c, cx, cy);
+      if (label) {
+        c.fillStyle = '#ffffff';
+        c.strokeStyle = '#0f172a';
+        c.lineWidth = 5;
+        c.fillRect(26, 194, 204, 52);
+        c.strokeRect(26, 194, 204, 52);
+        c.fillStyle = '#0f172a';
+        c.font = '900 32px "Noto Sans TC", "PingFang TC", system-ui, sans-serif';
+        c.fillText(label, 128, 221);
+      }
+      c.restore();
     };
 
     const drawGreenDist = (col, row, kmBadge, line1, line2, bgHex = '#046a38') => {
@@ -5388,7 +5490,7 @@ class BeiyiWorld {
       c.font = `900 ${fontSz}px system-ui, sans-serif`;
       c.fillText(kmText, 128, 140);
 
-      // Tier 3: Blue Highway Bureau Maintenance Sub-Plate (北宜公路 / 公路局)
+      // Tier 3: Blue Highway Bureau Maintenance Sub-Plate (北宜公路 / 宜蘭頭城)
       c.fillStyle = '#1e40af';
       c.fillRect(14, 184, 228, 62);
       c.lineWidth = 5;
@@ -5401,70 +5503,103 @@ class BeiyiWorld {
       c.restore();
     };
 
-    // Authentic Taiwan Yellow/Black Reflective Hairpin Chevron Sign (》》 right / 《《 left)
+    // Official Taiwan §134 「輔2」安全方向導引標誌: Vertical 45x60cm Yellow Reflective Plate + SINGLE Bold Black Chevron (> or <)
     const drawChevron = (col, row, dirSign) => {
       c.save();
       c.translate(col * cw, row * ch);
+      // Full-bleed CNS yellow reflective sheeting with subtle clean outer rim (NO thick black box!)
       c.fillStyle = '#facc15';
-      c.fillRect(8, 12, 240, 232);
-      c.lineWidth = 10;
-      c.strokeStyle = '#0f172a';
-      c.strokeRect(13, 17, 230, 222);
+      c.fillRect(6, 6, 244, 244);
+      c.lineWidth = 4;
+      c.strokeStyle = '#1e293b';
+      c.strokeRect(10, 10, 236, 236);
+      // Single bold black directional chevron arrow filling 74% height (法條明定：每鏡面只能有單一箭頭圖案)
       c.fillStyle = '#0f172a';
-      for (const offset of [-54, 34]) {
-        c.save();
-        c.translate(128 + offset * dirSign, 128);
-        c.scale(dirSign, 1);
-        c.beginPath();
-        c.moveTo(-36, -86);
-        c.lineTo(14, -86);
-        c.lineTo(66, 0);
-        c.lineTo(14, 86);
-        c.lineTo(-36, 86);
-        c.lineTo(16, 0);
-        c.closePath();
-        c.fill();
-        c.restore();
-      }
+      c.save();
+      c.translate(128, 128);
+      c.scale(dirSign, 1);
+      c.beginPath();
+      c.moveTo(-66, -96);
+      c.lineTo(  4, -96);
+      c.lineTo( 78,   0);
+      c.lineTo(  4,  96);
+      c.lineTo(-66,  96);
+      c.lineTo(  8,   0);
+      c.closePath();
+      c.fill();
+      c.restore();
       c.restore();
     };
 
-    // --- ROW 0 (cols 0..3): 4 Classic Taiwan Mountain Warning Triangles ---
+    // --- ROW 0 (cols 0..3): Official Taiwan Mountain Warning Triangles (警3, 警6, 警46, 警1) ---
+    // (0,0) 警3 連續彎路先向右彎
     drawWarnTri(0, 0, (ctx, cx, cy) => {
-      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 6.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 14; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - 8, cy + 20); ctx.lineTo(cx - 8, cy + 8);
-      ctx.lineTo(cx + 9, cy - 2); ctx.lineTo(cx - 6, cy - 12); ctx.lineTo(cx + 5, cy - 24);
+      ctx.moveTo(cx - 12, cy + 36);
+      ctx.lineTo(cx - 12, cy + 16);
+      ctx.bezierCurveTo(cx - 12, cy + 2, cx + 20, cy + 4, cx + 20, cy - 8);
+      ctx.bezierCurveTo(cx + 20, cy - 20, cx - 12, cy - 22, cx - 12, cy - 34);
+      ctx.lineTo(cx - 12, cy - 42);
       ctx.stroke();
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.moveTo(cx + 8, cy - 28); ctx.lineTo(cx - 2, cy - 24); ctx.lineTo(cx + 6, cy - 17); ctx.fill();
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 60);
+      ctx.lineTo(cx - 28, cy - 36);
+      ctx.lineTo(cx + 4, cy - 36);
+      ctx.closePath();
+      ctx.fill();
     }, '連續彎路');
 
+    // (1,0) 警6 險降坡 (descending slope top-left -> bottom-right + 8%)
     drawWarnTri(1, 0, (ctx, cx, cy) => {
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx + 26, cy + 18); ctx.lineTo(cx - 24, cy - 4); ctx.closePath(); ctx.fill();
-      ctx.font = '900 18px monospace'; ctx.fillText('8%', cx + 8, cy - 4);
-    }, '險坡減速');
+      ctx.beginPath();
+      ctx.moveTo(cx - 50, cy + 36);
+      ctx.lineTo(cx + 52, cy + 36);
+      ctx.lineTo(cx - 50, cy - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = '900 32px system-ui, sans-serif';
+      ctx.fillText('8%', cx + 14, cy - 12);
+    }, '險降坡 8%');
 
+    // (2,0) 警46 注意落石
     drawWarnTri(2, 0, (ctx, cx, cy) => {
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.moveTo(cx - 24, cy + 18); ctx.lineTo(cx - 24, cy - 16); ctx.lineTo(cx - 6, cy + 18); ctx.closePath(); ctx.fill();
-      for (const [rx, ry, rr] of [[2, -6, 4.5], [10, 4, 5.5], [18, 13, 4.5], [4, 10, 4]]) {
+      ctx.beginPath();
+      ctx.moveTo(cx + 46, cy + 36);
+      ctx.lineTo(cx + 46, cy - 28);
+      ctx.lineTo(cx + 12, cy + 36);
+      ctx.closePath();
+      ctx.fill();
+      for (const [rx, ry, rr] of [[-4, -14, 9], [-20, 6, 11], [-34, 24, 9], [-6, 22, 8], [-18, -2, 6]]) {
         ctx.beginPath(); ctx.arc(cx + rx, cy + ry, rr, 0, Math.PI * 2); ctx.fill();
       }
     }, '注意落石');
 
+    // (3,0) 警1 右彎 (official curved right-turn arrow + white sub-plate)
     drawWarnTri(3, 0, (ctx, cx, cy) => {
-      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 7; ctx.lineCap = 'round'; ctx.lineJoin = 'round';
-      ctx.beginPath(); ctx.moveTo(cx - 10, cy + 20); ctx.lineTo(cx - 10, cy - 6); ctx.lineTo(cx + 12, cy - 6); ctx.stroke();
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 15; ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx - 18, cy + 36);
+      ctx.lineTo(cx - 18, cy - 4);
+      ctx.quadraticCurveTo(cx - 18, cy - 24, cx + 6, cy - 24);
+      ctx.lineTo(cx + 18, cy - 24);
+      ctx.stroke();
       ctx.fillStyle = '#0f172a';
-      ctx.beginPath(); ctx.moveTo(cx + 19, cy - 6); ctx.lineTo(cx + 7, cy - 15); ctx.lineTo(cx + 7, cy + 3); ctx.fill();
-    }, '前方急彎 慢', '#dc2626', '#ffffff');
+      ctx.beginPath();
+      ctx.moveTo(cx + 38, cy - 24);
+      ctx.lineTo(cx + 12, cy - 42);
+      ctx.lineTo(cx + 12, cy - 6);
+      ctx.closePath();
+      ctx.fill();
+    }, '右急彎 慢');
 
-    // --- ROW 0 (cols 4..7): Hairpin Chevrons + Route-Accurate Reverse & County-Line Gates ---
+    // --- ROW 0 (cols 4..7): Official 輔2 Single-Chevron Boards + Route-Accurate Gates ---
     const isPing = this.meta.id === 'pinglin';
-    drawChevron(4, 0,  1); // 》》 Right-turn chevron
-    drawChevron(5, 0, -1); // 《《 Left-turn chevron
+    drawChevron(4, 0,  1); // 輔2 Right-turn single chevron >
+    drawChevron(5, 0, -1); // 輔2 Left-turn single chevron <
     drawGreenDist(6, 0, '台9線 56.5K', '石牌縣界公園', 'SHIPEI · 新北 / 宜蘭縣界');
     if (isPing) {
       drawGreenDist(7, 0, '台9線 37.4K', '坪林老街 · 牌樓', 'PINGLIN · 往新店台北方向');
@@ -5472,43 +5607,71 @@ class BeiyiWorld {
       drawGreenDist(7, 0, '台9線 56.5K', '新北市 坪林區', 'PINGLIN · 往坪林新店方向');
     }
 
-    // --- ROW 1 (cols 0..3): Regulatory, Speed Limit, Camera, Fog/Headlights ---
-    inWideCell(0, 1, () => {
-      c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
-      c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
-      c.fillStyle = '#0f172a'; c.font = '900 40px system-ui, sans-serif'; c.fillText('40', 128, 54);
-      c.fillStyle = '#ffffff'; c.fillRect(50, 96, 156, 26); c.strokeStyle = '#0f172a'; c.lineWidth = 3; c.strokeRect(50, 96, 156, 26);
-      c.fillStyle = '#0f172a'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區速限 40', 128, 110);
-    });
+    // --- ROW 1 (cols 0..3): Official 限5, 警52 (Red Triangle!), 禁22, 遵29 (Blue Circle!) ---
+    // (0,1) 限5 最高速限 40
+    drawRegCircle(0, 1, '#ffffff', '#dc2626', (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.font = '900 74px system-ui, sans-serif';
+      ctx.fillText('40', cx, cy + 4);
+    }, '速限 40');
 
-    inWideCell(1, 1, () => {
-      c.fillStyle = '#facc15'; c.fillRect(36, 8, 184, 112);
-      c.strokeStyle = '#0f172a'; c.lineWidth = 5; c.strokeRect(40, 12, 176, 104);
-      c.fillStyle = '#0f172a';
-      c.fillRect(92, 26, 72, 44);
-      c.fillRect(108, 18, 28, 10);
-      c.beginPath(); c.arc(128, 48, 14, 0, Math.PI * 2); c.fillStyle = '#facc15'; c.fill();
-      c.beginPath(); c.arc(128, 48, 8, 0, Math.PI * 2); c.fillStyle = '#0f172a'; c.fill();
-      c.fillStyle = '#0f172a'; c.font = '900 22px "Noto Sans TC", system-ui, sans-serif'; c.fillText('前有測速照相', 128, 96);
-    });
+    // (1,1) 警52 測速取締 (Official Taiwan §55-2 Red-Bordered White Triangle + Black Camera Icon + White Sub-Plate!)
+    drawWarnTri(1, 1, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      // Classic Taiwan 警52 camera body + top viewfinder + lens + tripod stem
+      ctx.fillRect(cx - 34, cy - 12, 68, 42);
+      ctx.fillRect(cx - 18, cy - 24, 28, 14);
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath(); ctx.arc(cx + 2, cy + 9, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath(); ctx.arc(cx + 2, cy + 9, 8, 0, Math.PI * 2); ctx.fill();
+      // Small flash dot
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 26, cy - 6, 10, 7);
+    }, '前有測速照相');
 
-    inWideCell(2, 1, () => {
-      c.beginPath(); c.arc(128, 52, 42, 0, Math.PI * 2); c.fillStyle = '#ffffff'; c.fill();
-      c.lineWidth = 10; c.strokeStyle = '#dc2626'; c.stroke();
-      c.fillStyle = '#dc2626'; c.fillRect(96, 38, 24, 28);
-      c.fillStyle = '#0f172a'; c.fillRect(134, 38, 24, 28);
-      c.strokeStyle = '#dc2626'; c.lineWidth = 7;
-      c.beginPath(); c.moveTo(100, 24); c.lineTo(156, 80); c.stroke();
-      c.fillStyle = '#dc2626'; c.fillRect(42, 96, 172, 26);
-      c.fillStyle = '#ffffff'; c.font = '900 18px "Noto Sans TC", system-ui, sans-serif'; c.fillText('雙黃線禁止超車', 128, 110);
-    });
+    // (2,1) 禁22 禁止超車 (Official White Circle + Red Ring + 45° Slash + Left Red Car / Right Black Car)
+    drawRegCircle(2, 1, '#ffffff', '#dc2626', (ctx, cx, cy) => {
+      // Left red car silhouette
+      ctx.fillStyle = '#dc2626';
+      ctx.fillRect(cx - 52, cy - 8, 40, 26);
+      ctx.fillRect(cx - 46, cy - 22, 28, 16);
+      ctx.fillRect(cx - 48, cy + 16, 10, 10);
+      ctx.fillRect(cx - 26, cy + 16, 10, 10);
+      // Right black car silhouette
+      ctx.fillStyle = '#0f172a';
+      ctx.fillRect(cx + 12, cy - 8, 40, 26);
+      ctx.fillRect(cx + 18, cy - 22, 28, 16);
+      ctx.fillRect(cx + 16, cy + 16, 10, 10);
+      ctx.fillRect(cx + 38, cy + 16, 10, 10);
+      // Official 45° red prohibition slash (top-left -> bottom-right)
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(cx - 54, cy - 48);
+      ctx.lineTo(cx + 54, cy + 48);
+      ctx.stroke();
+    }, '禁止超車');
 
-    inWideCell(3, 1, () => {
-      c.fillStyle = '#1d4ed8'; c.fillRect(20, 10, 216, 108);
-      c.strokeStyle = '#ffffff'; c.lineWidth = 5; c.strokeRect(25, 15, 206, 98);
-      c.fillStyle = '#fef08a'; c.font = '900 26px "Noto Sans TC", system-ui, sans-serif'; c.fillText('請開頭燈', 128, 48);
-      c.fillStyle = '#ffffff'; c.font = '900 21px "Noto Sans TC", system-ui, sans-serif'; c.fillText('山區彎多 減速慢行', 128, 86);
-    });
+    // (3,1) 遵29 開亮頭燈 (Official Taiwan §78 Blue Circle + White Headlight & Beams + White Sub-Plate!)
+    drawRegCircle(3, 1, '#1d4ed8', '#ffffff', (ctx, cx, cy) => {
+      ctx.fillStyle = '#ffffff';
+      // Headlight dome (left)
+      ctx.beginPath();
+      ctx.arc(cx - 6, cy, 28, Math.PI * 0.5, Math.PI * 1.5);
+      ctx.closePath();
+      ctx.fill();
+      // 4 crisp white light beams pointing right-downward
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      for (const [y0, y1] of [[-22, -14], [-8, 0], [6, 14], [20, 28]]) {
+        ctx.beginPath();
+        ctx.moveTo(cx + 8, cy + y0);
+        ctx.lineTo(cx + 46, cy + y1);
+        ctx.stroke();
+      }
+    }, '請開頭燈');
 
     // --- ROW 2 & ROW 3 (cols 0..3): Route-Specific Taiwan 台9線 Green Highway Distance Signboards (Forward + Reverse!) ---
     if (isPing) {
@@ -5558,10 +5721,41 @@ class BeiyiWorld {
       c.fillText('速 限', 128, 102);
     });
 
-    // --- 40 DEDICATED SLOTS (cols 4..7 rows 1..4 + cols 0..7 rows 5..7): Exact Per-0.5KM 3-Tier 台9線 Mileposts! ---
+    // --- (6,7) 警2 左彎 + (7,7) 警5 險升坡 (Directional Left-Turn & Uphill official warning triangles!) ---
+    drawWarnTri(6, 7, (ctx, cx, cy) => {
+      ctx.strokeStyle = '#0f172a'; ctx.lineWidth = 15; ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(cx + 18, cy + 36);
+      ctx.lineTo(cx + 18, cy - 4);
+      ctx.quadraticCurveTo(cx + 18, cy - 24, cx - 6, cy - 24);
+      ctx.lineTo(cx - 18, cy - 24);
+      ctx.stroke();
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(cx - 38, cy - 24);
+      ctx.lineTo(cx - 12, cy - 42);
+      ctx.lineTo(cx - 12, cy - 6);
+      ctx.closePath();
+      ctx.fill();
+    }, '左急彎 慢');
+
+    drawWarnTri(7, 7, (ctx, cx, cy) => {
+      ctx.fillStyle = '#0f172a';
+      ctx.beginPath();
+      ctx.moveTo(cx - 52, cy + 36);
+      ctx.lineTo(cx + 50, cy + 36);
+      ctx.lineTo(cx + 50, cy - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.font = '900 32px system-ui, sans-serif';
+      ctx.fillText('8%', cx - 14, cy - 12);
+    }, '險升坡 8%');
+
+    // --- 38 DEDICATED SLOTS (cols 4..7 rows 1..4 + rows 5..7 except 6,7 & 7,7): Exact Per-0.5KM 3-Tier 台9線 Mileposts! ---
     const kmSlots = [];
     for (let r = 1; r <= 4; r++) for (let col = 4; col <= 7; col++) kmSlots.push([col, r]);
-    for (let r = 5; r <= 7; r++) for (let col = 0; col <= 7; col++) kmSlots.push([col, r]);
+    for (let r = 5; r <= 6; r++) for (let col = 0; col <= 7; col++) kmSlots.push([col, r]);
+    for (let col = 0; col <= 5; col++) kmSlots.push([col, 7]);
 
     this._kmPosts = [];
     const startKm = this.meta.startKm;
@@ -5620,7 +5814,7 @@ class BeiyiWorld {
         poleInst.push(wx - px, wy, wz - pz, yaw, 1, liftY + hM * 0.48, 1, 0.5);
         poleInst.push(wx + px, wy, wz + pz, yaw, 1, liftY + hM * 0.48, 1, 0.5);
       } else {
-        const poleTop = liftY + hM * (hM > 1.25 ? 0.84 : 0.62);
+        const poleTop = liftY + hM * (hM > 1.25 ? 0.80 : 0.62);
         poleInst.push(wx, wy, wz, yaw, 1, poleTop, 1, 0.5);
       }
     };
@@ -5635,12 +5829,12 @@ class BeiyiWorld {
     for (const gd of gateDefs) {
       // Forward face
       addOverheadSign(gd.gs - 0.16, 2.35,  1, 2.85, 1.32, gd.fwdTile[0], gd.fwdTile[1], 4.74);
-      addOverheadSign(gd.gs - 0.16, 4.10,  1, 0.96, 0.96, 0, 1, 4.92); // 山區速限 40
-      addOverheadSign(gd.gs - 0.16, 5.05,  1, 1.15, 0.72, 3, 1, 3.25); // 請開頭燈 減速慢行
+      addOverheadSign(gd.gs - 0.16, 4.10,  1, 0.92, 1.12, 0, 1, 4.82); // 限5 速限 40
+      addOverheadSign(gd.gs - 0.16, 5.05,  1, 0.92, 1.12, 3, 1, 3.05); // 遵29 請開頭燈 on right mast!
       // Reverse face
       addOverheadSign(gd.gs + 0.16, 2.35, -1, 2.85, 1.32, gd.revTile[0], gd.revTile[1], 4.74);
-      addOverheadSign(gd.gs + 0.16, 4.10, -1, 0.96, 0.96, 0, 1, 4.92);
-      addOverheadSign(gd.gs + 0.16, 5.05, -1, 1.15, 0.72, 3, 1, 3.25);
+      addOverheadSign(gd.gs + 0.16, 4.10, -1, 0.92, 1.12, 0, 1, 4.82);
+      addOverheadSign(gd.gs + 0.16, 5.05, -1, 0.92, 1.12, 3, 1, 3.05);
     }
     const gantrySpots = [160, Math.round(L * 0.34), Math.round(L * 0.68), L - 95];
     gantrySpots.forEach((gs, gi) => {
@@ -5649,9 +5843,9 @@ class BeiyiWorld {
       addOverheadSign(gs + 0.28, 0.0, -1, 4.20, 1.18, gi === 0 ? 3 : 1, gi === 0 ? 3 : 4, 5.68);
     });
 
-    // Immediate visible warning + speed signs right after start so drivers see rich real signage from second 1!
-    addSign(92,  1, 1.55, 0.96, 0, 0, 1.58); // 連續彎路
-    addSign(132, 1, 1.55, 0.96, 1, 0, 1.58); // 險坡減速 8%
+    // Immediate visible official warning signs right after start (警3 連續彎路 + 警6 險降坡 / 警5 險升坡)
+    addSign(92,  1, 1.06, 1.28, 0, 0, 1.48); // 警3 連續彎路
+    addSign(132, 1, 1.06, 1.28, isPinglin ? 7 : 1, isPinglin ? 7 : 0, 1.48); // 警5 險升坡 / 警6 險降坡
 
     // 1) Forward & Reverse Major Green Distance Signboards along the whole highway (every ~2.2-3.0km + 1km final countdown!)
     const fwdDistFracs = [0.025, 0.25, 0.52, 0.78];
@@ -5669,8 +5863,8 @@ class BeiyiWorld {
       addSign(kp.s, -1, 0.88, 1.48, kp.col, kp.row, 1.38);
     }
 
-    // 1c) Double-Sided Directional Yellow/Black Hairpin Chevron Signs (》》 / 《《) on outer curves along BOTH routes!
-    for (let s = 40; s < L - 40; s += 12) {
+    // 1c) Official Taiwan §134 Vertical 「輔2」安全方向導引標誌 (45x60cm single chevron > / <) on outer curves along BOTH routes!
+    for (let s = 40; s < L - 40; s += 13) {
       this.sampleRoad(s, rf);
       if (Math.abs(rf.k) > 0.012) {
         const side = rf.k > 0 ? -1 : 1; // outer shoulder of curve
@@ -5679,50 +5873,54 @@ class BeiyiWorld {
         const wz = rf.z + rf.rz * side * 5.25;
         const yawF = Math.atan2(-rf.fx, -rf.fz);
         const yawR = Math.atan2(rf.fx, rf.fz);
-        const colF = rf.k > 0 ? 4 : 5; // rf.k > 0 = right turn -> 》》 (4,0); left turn -> 《《 (5,0)
+        const colF = rf.k > 0 ? 4 : 5; // rf.k > 0 = right turn -> > (4,0); left turn -> < (5,0)
         const colR = rf.k > 0 ? 5 : 4; // reverse direction flips left/right turn!
         poleInst.push(wx, wy, wz, yawF, 1, 1.72, 1, 0.5);
-        panelInst.push(wx - rf.fx * 0.01, wy + 1.24, wz - rf.fz * 0.01, yawF, 0.90, 0.68, colF, 0);
-        panelInst.push(wx + rf.fx * 0.11, wy + 1.24, wz + rf.fz * 0.11, yawR, 0.90, 0.68, colR, 0);
+        panelInst.push(wx - rf.fx * 0.01, wy + 1.15, wz - rf.fz * 0.01, yawF, 0.58, 0.78, colF, 0);
+        panelInst.push(wx + rf.fx * 0.11, wy + 1.15, wz + rf.fz * 0.11, yawR, 0.58, 0.78, colR, 0);
       }
     }
 
-    // 2) Authentic Taiwan Warning Signs before Hairpins (BOTH directions!): 前方急彎 慢 + 連續彎路
+    // 2) Official Directional Taiwan Warning Triangles before Hairpins (警1 右彎 / 警2 左彎 / 警3 連續彎路)
     for (let i = 0; i < this.hairpins.length; i++) {
       const [, ps, pk] = this.hairpins[i];
       const tight = Math.abs(pk) > 0.022;
-      const tileCol = tight ? 3 : 0; // 3 = 前方急彎 慢, 0 = 連續彎路
       if (i % 2 === 0 || tight) {
-        addSign(ps - 52, 1, 1.55, 0.96, tileCol, 0, 1.58);
-        addSign(ps + 52, -1, 1.55, 0.96, tileCol, 0, 1.58);
+        // Forward approach: pk > 0 is right turn (警1: 3,0), pk < 0 is left turn (警2: 6,7)
+        const [fCol, fRow] = tight ? (pk > 0 ? [3, 0] : [6, 7]) : [0, 0];
+        // Reverse approach flips turn direction!
+        const [rCol, rRow] = tight ? (pk > 0 ? [6, 7] : [3, 0]) : [0, 0];
+        addSign(ps - 52,  1, 1.06, 1.28, fCol, fRow, 1.48);
+        addSign(ps + 52, -1, 1.06, 1.28, rCol, rRow, 1.48);
       }
     }
 
-    // 3) Periodic Taiwan Mountain Safety Warnings (險坡減速, 注意落石, 速限40, 禁止超車, 請開頭燈) along BOTH directions!
+    // 3) Periodic Official Taiwan Mountain Safety Warnings (警5/警6 險坡, 警46 注意落石, 限5 速限40, 禁22 禁止超車, 遵29 請開頭燈)
     for (let s = 320; s < L - 300; s += 560) {
       this.sampleRoad(s, rf);
       const idx = Math.floor(s / 560);
-      if (Math.abs(rf.grade) > 0.048 && idx % 2 === 0) {
-        addSign(s, 1, 1.55, 0.96, 1, 0, 1.58);      // 險坡減速 8%
-        addSign(s + 90, -1, 1.55, 0.96, 1, 0, 1.58);
+      if (Math.abs(rf.grade) > 0.045 && idx % 2 === 0) {
+        const fwdUp = rf.grade > 0;
+        addSign(s,      1, 1.06, 1.28, fwdUp ? 7 : 1, fwdUp ? 7 : 0, 1.48); // 警5 險升坡 / 警6 險降坡
+        addSign(s + 90, -1, 1.06, 1.28, fwdUp ? 1 : 7, fwdUp ? 0 : 7, 1.48);
       } else {
         const seq = [
-          [2, 0], // 注意落石
-          [0, 1], // 速限 40
-          [2, 1], // 雙黃線禁止超車
-          [3, 1], // 請開頭燈 減速慢行
+          [2, 0], // 警46 注意落石
+          [0, 1], // 限5 速限 40
+          [2, 1], // 禁22 禁止超車
+          [3, 1], // 遵29 請開頭燈
         ];
         const [tc, tr] = seq[idx % seq.length];
-        addSign(s, 1, 1.55, 0.96, tc, tr, 1.58);
+        addSign(s, 1, 1.06, 1.28, tc, tr, 1.48);
         const [tc2, tr2] = seq[(idx + 1) % seq.length];
-        addSign(s + 110, -1, 1.55, 0.96, tc2, tr2, 1.58);
+        addSign(s + 110, -1, 1.06, 1.28, tc2, tr2, 1.48);
       }
     }
 
-    // 4) High-Visibility 警52 「前有測速照相」 signs 180m BEFORE every fixed speed camera (BOTH directions!)
+    // 4) Official Red-Triangle 警52 「前有測速照相」 signs 185m BEFORE every fixed speed camera (BOTH directions!)
     for (const sc of this.speedCameras) {
-      addSign(sc.s - 185, 1, 1.65, 1.02, 1, 1, 1.62);
-      addSign(sc.s + 185, -1, 1.65, 1.02, 1, 1, 1.62);
+      addSign(sc.s - 185,  1, 1.08, 1.32, 1, 1, 1.48);
+      addSign(sc.s + 185, -1, 1.08, 1.32, 1, 1, 1.48);
     }
 
     // 5) Flush World-Aligned Taiwan Asphalt Pavement Stencils: 「慢」 before hairpins + 「速限 40」 before speed cameras & starts!
