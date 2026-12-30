@@ -1216,7 +1216,7 @@ export const SIGN_VS = HEAD + `
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec2 aUv;
 layout(location=2) in vec4 aInstPosYaw; // xyz = world pos at sign base, w = yaw (front normal = sin(yaw), 0, cos(yaw))
-layout(location=3) in vec4 aInstMeta;   // xy = width/height (m), zw = tileCol, tileRow (in 4x4 atlas)
+layout(location=3) in vec4 aInstMeta;   // xy = width/height (m), zw = tileCol, tileRow (in 8x8 atlas)
 uniform mat4 uViewProj;
 out vec3 vWorld;
 out vec3 vNrm;
@@ -1227,7 +1227,7 @@ void main(){
   vec3 wp = aInstPosYaw.xyz + vec3(lp.x * c + lp.z * s, lp.y, -lp.x * s + lp.z * c);
   vWorld = wp;
   vNrm = normalize(vec3(s, 0.0, c));
-  vUv = (aUv + aInstMeta.zw) * vec2(0.25, 0.20);
+  vUv = (mix(vec2(0.006), vec2(0.994), aUv) + aInstMeta.zw) * vec2(0.125, 0.125);
   gl_Position = uViewProj * vec4(wp, 1.0);
 }
 `;
@@ -1264,12 +1264,14 @@ void main(){
   // Real brushed-aluminum back plate when viewed from behind!
   vec3 baseCol = gl_FrontFacing ? pow(max(tex.rgb, vec3(0.01)), vec3(1.85)) : vec3(0.24, 0.26, 0.28);
   float ndl = max(dot(N, uSunDir), 0.0);
-  vec3 amb = mix(vec3(0.26, 0.28, 0.30), uSkyHorizon * 0.55 + uSkyZenith * 0.35, 0.5) * mix(1.0, 0.34, uAtmo.y);
-  // Retro-reflective 3M highway sheeting bounces headlights strongly back toward the driver!
-  vec3 hl = carHeadlights(vWorld, N) * (gl_FrontFacing ? 2.4 : 0.35);
-  vec3 col = baseCol * (amb + uSunCol * ndl * mix(0.92, 0.16, uAtmo.y) + hl);
-  // Gentle daytime legibility boost on front face
-  if (gl_FrontFacing) col += baseCol * mix(0.14, 0.04, uAtmo.y);
+  vec3 amb = mix(vec3(0.28, 0.30, 0.32), uSkyHorizon * 0.55 + uSkyZenith * 0.35, 0.5) * mix(1.0, 0.34, uAtmo.y);
+  // Retro-reflective 3M highway sheeting: glows crisply at night without HDR-blooming sign text into white!
+  vec3 hlRaw = carHeadlights(vWorld, N) * (gl_FrontFacing ? 0.90 : 0.22);
+  vec3 hl = hlRaw / (vec3(1.0) + hlRaw * 1.10);
+  vec3 lightSum = min(amb + uSunCol * ndl * mix(0.86, 0.16, uAtmo.y) + hl, vec3(1.12));
+  vec3 col = baseCol * lightSum;
+  // Crisp daytime legibility boost on front face (stays legible even in sunrise backlight)
+  if (gl_FrontFacing) col += baseCol * mix(0.14, 0.05, uAtmo.y);
   col = applyHaze(col, rd, dist, vWorld.y);
   o = vec4(col, 1.0);
 }
@@ -1294,8 +1296,10 @@ void main(){
   float ndl = max(dot(N, uSunDir), 0.0);
   float sh = sampleSunShadow(vWorld, N);
   vec3 amb = mix(vec3(0.28, 0.30, 0.33), uSkyHorizon * 0.52 + uSkyZenith * 0.36, 0.6) * mix(1.0, 0.26, uAtmo.y);
-  vec3 hl = carHeadlights(vWorld, N) * 2.2;
-  vec3 col = baseCol * (amb + uSunCol * ndl * sh * mix(0.95, 0.18, uAtmo.y) + hl) + baseCol * mix(0.12, 0.03, uAtmo.y);
+  vec3 hlRaw = carHeadlights(vWorld, N) * 1.15;
+  vec3 hl = hlRaw / (vec3(1.0) + hlRaw * 0.95);
+  vec3 lightSum = min(amb + uSunCol * ndl * sh * mix(0.90, 0.18, uAtmo.y) + hl, vec3(1.18));
+  vec3 col = baseCol * lightSum + baseCol * mix(0.10, 0.03, uAtmo.y);
   col = applyHaze(col, rd, dist, vWorld.y);
   o = vec4(col, 1.0);
 }
