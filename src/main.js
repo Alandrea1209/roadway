@@ -231,7 +231,7 @@ export function bootBeiyiGame() {
   let isForcedRot = false;
 
   // ===== REALISTIC WINDSHIELD / HELMET-VISOR RAIN, WIPERS & DYNAMIC WEATHER ENGINE (v27.0) =====
-  let wiperMode = 2; // 0=OFF, 1=INT, 2=LO, 3=HI (auto-starts on LO in rain; user can toggle anytime!)
+  let wiperMode = 0; // 0=OFF, 1=INT, 2=LO, 3=HI (auto-starts on LO in rain; user can toggle anytime!)
   let wiperPhase = 0; // 0..1 sweep position (0=parked, 1=full sweep)
   let wiperDir = 1;
   let wiperWait = 0;
@@ -297,11 +297,19 @@ export function bootBeiyiGame() {
     dynFogLabel = dynFogDensity > 0.00072 ? '濃霧' : (dynFogDensity > 0.00036 ? '山嵐薄霧' : '');
   }
 
+  let wiperAutoForRain = false;
   function stepWipers(dt, rainLevel, isMoto) {
     if (visorWipeAnim > 0) {
       visorWipeAnim = Math.max(0, visorWipeAnim - dt * 1.85);
     }
     if (isMoto) return;
+    if (rainLevel > 0.08 && !wiperAutoForRain) {
+      wiperAutoForRain = true;
+      if (wiperMode === 0) wiperMode = 2;
+    } else if (rainLevel <= 0.02 && wiperAutoForRain) {
+      wiperAutoForRain = false;
+      wiperMode = 0;
+    }
     if (wiperMode === 0) {
       // Smoothly return blades to parked position
       if (wiperPhase > 0.001) wiperPhase = Math.max(0, wiperPhase - dt * 2.2);

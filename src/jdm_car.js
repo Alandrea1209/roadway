@@ -165,8 +165,74 @@ function makeBuilder() {
     vcount += (segsV + 1) * stride;
   }
 
+  // Smooth 3D cylinder / tapered tube along arbitrary segment pA -> pB
+  function addTube(pA, pB, rA, rB, segs, mat, ao = 0.88) {
+    const dx = pB[0] - pA[0], dy = pB[1] - pA[1], dz = pB[2] - pA[2];
+    const len = Math.hypot(dx, dy, dz) || 1;
+    const ax = dx / len, ay = dy / len, az = dz / len;
+    let ux = 0, uy = 1, uz = 0;
+    if (Math.abs(ay) > 0.9) { ux = 1; uy = 0; uz = 0; }
+    let vx = ay * uz - az * uy, vy = az * ux - ax * uz, vz = ax * uy - ay * ux;
+    const vl = Math.hypot(vx, vy, vz) || 1;
+    vx /= vl; vy /= vl; vz /= vl;
+    ux = vy * az - vz * ay; uy = vz * ax - vx * az; uz = vx * ay - vy * ax;
+
+    const ringA = [], ringB = [];
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const ca = Math.cos(a), sa = Math.sin(a);
+      const nx = ux * ca + vx * sa, ny = uy * ca + vy * sa, nz = uz * ca + vz * sa;
+      const idA = vcount++;
+      pos.push(pA[0] + nx * rA, pA[1] + ny * rA, pA[2] + nz * rA);
+      nrm.push(nx, ny, nz);
+      matAo.push(mat, ao);
+      ringA.push(idA);
+
+      const idB = vcount++;
+      pos.push(pB[0] + nx * rB, pB[1] + ny * rB, pB[2] + nz * rB);
+      nrm.push(nx, ny, nz);
+      matAo.push(mat, ao);
+      ringB.push(idB);
+    }
+    for (let i = 0; i < segs; i++) {
+      idx.push(ringA[i], ringA[i + 1], ringB[i + 1], ringA[i], ringB[i + 1], ringB[i]);
+    }
+  }
+
+  // Z-axis cylinder / ring (ideal for round headlights, round spare tires, round exhaust cannons!)
+  function addCylinderZ(cx, cy, cz, r0, r1, halfL, segs, mat, ao = 0.88) {
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2;
+      const a1 = ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
+      addQuad(
+        [cx + c0 * r0, cy + s0 * r0, cz - halfL],
+        [cx + c0 * r0, cy + s0 * r0, cz + halfL],
+        [cx + c1 * r0, cy + s1 * r0, cz + halfL],
+        [cx + c1 * r0, cy + s1 * r0, cz - halfL],
+        mat, ao, ao, ao, ao
+      );
+      if (r1 < r0) {
+        addQuad(
+          [cx + c0 * r1, cy + s0 * r1, cz + halfL],
+          [cx + c0 * r0, cy + s0 * r0, cz + halfL],
+          [cx + c1 * r0, cy + s1 * r0, cz + halfL],
+          [cx + c1 * r1, cy + s1 * r1, cz + halfL],
+          mat, ao * 0.9, ao, ao, ao * 0.9
+        );
+        addQuad(
+          [cx + c1 * r1, cy + s1 * r1, cz - halfL],
+          [cx + c1 * r0, cy + s1 * r0, cz - halfL],
+          [cx + c0 * r0, cy + s0 * r0, cz - halfL],
+          [cx + c0 * r1, cy + s0 * r1, cz - halfL],
+          mat, ao * 0.9, ao, ao, ao * 0.9
+        );
+      }
+    }
+  }
+
   return {
-    addQuad, addBox, addBoxRotX, addEllipsoid, addLoft, addCylinderX,
+    addQuad, addBox, addBoxRotX, addEllipsoid, addLoft, addCylinderX, addCylinderZ, addTube,
     build() {
       return {
         pos: new Float32Array(pos),
@@ -232,16 +298,25 @@ export function createJdmCarMesh(gl) {
   }
   b.addBox(0, 0.79, 1.25, 0.36, 0.025, 0.24, 1, 0.6); // hood heat extractor vent
 
-  // 4) Iconic Touge GT Wing Spoiler (carbon blade + endplates + twin uprights)
-  b.addBox(0, 1.16, -2.06, 0.88, 0.024, 0.18, 1, 0.95); // main wing blade
-  b.addBox(-0.88, 1.16, -2.06, 0.018, 0.12, 0.22, 0, 0.95); // left painted endplate
-  b.addBox( 0.88, 1.16, -2.06, 0.018, 0.12, 0.22, 0, 0.95); // right painted endplate
-  b.addBox(-0.46, 0.98, -2.00, 0.022, 0.18, 0.10, 1, 0.85); // L upright
-  b.addBox( 0.46, 0.98, -2.00, 0.022, 0.18, 0.10, 1, 0.85); // R upright
+  // 4) Iconic Touge Swan-Neck GT Wing Spoiler + Ducktail Lip
+  b.addBoxRotX(0, 1.17, -2.06, 0.89, 0.020, 0.17, -0.09, 1, 0.95); // cambered airfoil blade
+  b.addBox(-0.89, 1.16, -2.06, 0.018, 0.13, 0.22, 0, 0.95); // left painted endplate
+  b.addBox( 0.89, 1.16, -2.06, 0.018, 0.13, 0.22, 0, 0.95); // right painted endplate
+  b.addBoxRotX(-0.46, 0.99, -2.00, 0.020, 0.19, 0.08, 0.22, 1, 0.85); // L angled upright
+  b.addBoxRotX( 0.46, 0.99, -2.00, 0.020, 0.19, 0.08, 0.22, 1, 0.85); // R angled upright
+  b.addBoxRotX(0, 0.88, -2.14, 0.72, 0.035, 0.08, 0.42, 0, 0.96); // GR86 integrated ducktail lip!
 
-  // Side mirrors
-  b.addBox(-0.92, 0.90, 0.52, 0.11, 0.06, 0.09, 0, 0.92);
-  b.addBox( 0.92, 0.90, 0.52, 0.11, 0.06, 0.09, 0, 0.92);
+  // Sculpted Side Mirrors with stalks
+  b.addTube([-0.80, 0.84, 0.54], [-0.92, 0.90, 0.50], 0.018, 0.014, 6, 1, 0.78);
+  b.addTube([ 0.80, 0.84, 0.54], [ 0.92, 0.90, 0.50], 0.018, 0.014, 6, 1, 0.78);
+  b.addEllipsoid(-0.95, 0.91, 0.50, 0.085, 0.052, 0.078, 8, 6, 0, 0.82, 0.98);
+  b.addEllipsoid( 0.95, 0.91, 0.50, 0.085, 0.052, 0.078, 8, 6, 0, 0.82, 0.98);
+
+  // Dark recessed wheel-arch liners behind front & rear fenders
+  for (const wz of [1.36, -1.34]) {
+    b.addCylinderX(-0.82, 0.34, wz, 0.38, 0.33, 0.15, 14, 1, 0.35);
+    b.addCylinderX( 0.82, 0.34, wz, 0.38, 0.33, 0.15, 14, 1, 0.35);
+  }
 
   // 5) Lighting: Sleek HID Headlights (mat 5), Yellow JDM Fog Lights (mat 7), Iconic Quad/Bar LED Taillights (mat 6)
   b.addBox(-0.56, 0.52, 2.18, 0.19, 0.055, 0.06, 5, 1.0);
@@ -255,9 +330,11 @@ export function createJdmCarMesh(gl) {
   b.addBox( 0.34, 0.62, -2.19, 0.09, 0.055, 0.03, 6, 1.0);
   b.addBox( 0.00, 0.87, -1.66, 0.24, 0.022, 0.02, 6, 1.0); // high-mount 3rd brake light
 
-  // 6) Dual Titanium Exhaust Tips (mat 8) + Taiwan white license plate
-  b.addBox(-0.52, 0.25, -2.23, 0.065, 0.065, 0.12, 8, 0.9);
-  b.addBox( 0.52, 0.25, -2.23, 0.065, 0.065, 0.12, 8, 0.9);
+  // 6) Dual Round Titanium Exhaust Cannons (mat 8 + dark inner bore!) + Taiwan white license plate
+  for (const ex of [-0.52, 0.52]) {
+    b.addCylinderZ(ex, 0.25, -2.23, 0.062, 0.046, 0.11, 14, 8, 0.94);
+    b.addCylinderZ(ex, 0.25, -2.22, 0.046, 0.0,  0.09, 12, 1, 0.22);
+  }
   b.addBox( 0.00, 0.44, -2.20, 0.18, 0.075, 0.015, 5, 0.9); // rear plate
 
   // --- Separate Wheel Mesh (centered at 0,0,0; radius 0.33, width 0.26) ---
@@ -344,7 +421,21 @@ function buildWheelMesh(gl, rOuter, rRim, halfW, spokes = 6, rimMat = 4) {
   return uploadMesh(gl, w.build());
 }
 
-// ===== 2) 1000cc SUPERBIKE (公升級重機: R1 / ZX-10R / Panigale style + tucked-in rider!) =====
+// Authentic Split Dual Rear Commercial Truck Tire Pair (visible gap between inner & outer tires!)
+function buildDualWheelMesh(gl, rOuter, rRim, totalHalfW, rimMat = 8) {
+  const w = makeBuilder();
+  const singleHW = totalHalfW * 0.44;
+  const off = totalHalfW * 0.54;
+  for (const cx of [-off, off]) {
+    w.addCylinderX(cx, 0, 0, rOuter, rRim, singleHW, 16, 3, 0.84);
+    w.addCylinderX(cx, 0, 0, rRim + 0.004, rRim * 0.72, singleHW * 0.88, 16, rimMat, 0.94);
+  }
+  w.addCylinderX(0, 0, 0, rRim * 0.65, 0.0, totalHalfW * 0.88, 12, 1, 0.48); // axle hub
+  w.addCylinderX(0, 0, 0, rRim * 0.32, 0.0, totalHalfW * 0.96, 10, rimMat, 0.98); // outer hub cap
+  return uploadMesh(gl, w.build());
+}
+
+// ===== 2) 1000cc SUPERBIKE (公升級重機: Yamaha YZF-R1 風格 + 圓潤流線騎士!) =====
 function createSuperbikeMesh(gl) {
   const b = makeBuilder();
   // Sculpted aerodynamic fairing & tail cowl (mat 0 metallic paint)
@@ -358,52 +449,66 @@ function createSuperbikeMesh(gl) {
   ];
   b.addLoft(fairing, 0, 0.65, 1.0);
 
-  // Smoked racing bubble windscreen (mat 2)
-  b.addBoxRotX(0, 1.03, 0.72, 0.16, 0.025, 0.24, -0.62, 2, 0.95);
-  // Twin aggressive LED headlights (mat 5) & center ram-air intake (mat 1)
-  b.addBox(-0.10, 0.77, 1.01, 0.055, 0.026, 0.03, 5, 1.0);
-  b.addBox( 0.10, 0.77, 1.01, 0.055, 0.026, 0.03, 5, 1.0);
-  b.addBox( 0.00, 0.74, 1.03, 0.045, 0.035, 0.02, 1, 0.5);
-  // Winglet aero fins on fairing sides
-  b.addBox(-0.26, 0.68, 0.72, 0.05, 0.015, 0.10, 1, 0.85);
-  b.addBox( 0.26, 0.68, 0.72, 0.05, 0.015, 0.10, 1, 0.85);
+  // Curved 4-station double-bubble smoked racing windscreen (mat 2)
+  const screenLoft = [
+    { z: 0.50, pts: [[0.0, 1.14], [0.14, 1.08], [0.18, 0.98]] },
+    { z: 0.68, pts: [[0.0, 1.12], [0.15, 1.04], [0.20, 0.94]] },
+    { z: 0.86, pts: [[0.0, 1.00], [0.13, 0.95], [0.17, 0.88]] },
+    { z: 1.00, pts: [[0.0, 0.87], [0.09, 0.84], [0.11, 0.82]] },
+  ];
+  b.addLoft(screenLoft, 2, 0.85, 1.0);
 
-  // Twin-spar frame, engine casing, black belly & rear hugger
+  // Twin aggressive LED DRL eyes (mat 5) & center M1 ram-air intake (mat 1)
+  b.addBox(-0.10, 0.77, 1.01, 0.055, 0.022, 0.03, 5, 1.0);
+  b.addBox( 0.10, 0.77, 1.01, 0.055, 0.022, 0.03, 5, 1.0);
+  b.addBox( 0.00, 0.74, 1.03, 0.048, 0.038, 0.02, 1, 0.45);
+  // MotoGP Aero Fairing Winglets (double-plane)
+  b.addBox(-0.27, 0.70, 0.74, 0.06, 0.012, 0.10, 1, 0.88);
+  b.addBox( 0.27, 0.70, 0.74, 0.06, 0.012, 0.10, 1, 0.88);
+  b.addBox(-0.31, 0.68, 0.73, 0.012, 0.036, 0.09, 0, 0.92);
+  b.addBox( 0.31, 0.68, 0.73, 0.012, 0.036, 0.09, 0, 0.92);
+
+  // Twin-spar Deltabox frame, engine casing, black belly
   b.addBox(0, 0.48, 0.14, 0.16, 0.20, 0.36, 1, 0.62);
-  b.addBox(-0.18, 0.66, 0.18, 0.025, 0.05, 0.34, 8, 0.88);
-  b.addBox( 0.18, 0.66, 0.18, 0.025, 0.05, 0.34, 8, 0.88);
+  b.addTube([-0.17, 0.74, 0.50], [-0.16, 0.54, -0.18], 0.028, 0.036, 8, 8, 0.88);
+  b.addTube([ 0.17, 0.74, 0.50], [ 0.16, 0.54, -0.18], 0.028, 0.036, 8, 8, 0.88);
 
-  // Gold USD inverted front forks (mat 4) + front fender + clip-on handlebars + mirrors
-  b.addBoxRotX(-0.12, 0.58, 0.66, 0.024, 0.33, 0.024, 0.38, 4, 0.95);
-  b.addBoxRotX( 0.12, 0.58, 0.66, 0.024, 0.33, 0.024, 0.38, 4, 0.95);
+  // Cylindrical Gold USD Öhlins Front Forks (mat 4) + Front Brake Discs + Clip-Ons + Mirrors
+  b.addTube([-0.115, 0.88, 0.54], [-0.115, 0.31, 0.74], 0.025, 0.020, 10, 4, 0.96);
+  b.addTube([ 0.115, 0.88, 0.54], [ 0.115, 0.31, 0.74], 0.025, 0.020, 10, 4, 0.96);
+  b.addCylinderX(-0.085, 0.305, 0.74, 0.16, 0.08, 0.008, 16, 9, 0.90); // dual front brake discs!
+  b.addCylinderX( 0.085, 0.305, 0.74, 0.16, 0.08, 0.008, 16, 9, 0.90);
   b.addBox(0, 0.61, 0.75, 0.085, 0.022, 0.18, 0, 0.92); // front mudguard
-  b.addBox(-0.24, 0.86, 0.48, 0.14, 0.018, 0.022, 1, 0.85); // L clip-on
-  b.addBox( 0.24, 0.86, 0.48, 0.14, 0.018, 0.022, 1, 0.85); // R clip-on
-  b.addBox(-0.30, 1.00, 0.72, 0.075, 0.028, 0.03, 1, 0.85); // L mirror
-  b.addBox( 0.30, 1.00, 0.72, 0.075, 0.028, 0.03, 1, 0.85); // R mirror
+  b.addTube([-0.12, 0.86, 0.50], [-0.35, 0.83, 0.44], 0.016, 0.017, 8, 1, 0.85);
+  b.addTube([ 0.12, 0.86, 0.50], [ 0.35, 0.83, 0.44], 0.016, 0.017, 8, 1, 0.85);
+  b.addTube([-0.22, 0.92, 0.74], [-0.32, 1.02, 0.72], 0.008, 0.007, 6, 1, 0.82);
+  b.addTube([ 0.22, 0.92, 0.74], [ 0.32, 1.02, 0.72], 0.008, 0.007, 6, 1, 0.82);
+  b.addEllipsoid(-0.34, 1.03, 0.72, 0.055, 0.026, 0.032, 8, 6, 1, 0.80, 0.95);
+  b.addEllipsoid( 0.34, 1.03, 0.72, 0.055, 0.026, 0.032, 8, 6, 1, 0.80, 0.95);
 
-  // Aluminum rear swingarm + upswept MotoGP titanium exhaust on right side
+  // Aluminum Rear Swingarm + Tapered Cylindrical Titanium Akrapovič Exhaust Megaphone!
   b.addBoxRotX(-0.14, 0.36, -0.44, 0.024, 0.045, 0.34, 0.10, 8, 0.88);
   b.addBoxRotX( 0.14, 0.36, -0.44, 0.024, 0.045, 0.34, 0.10, 8, 0.88);
-  b.addBoxRotX( 0.21, 0.50, -0.54, 0.045, 0.055, 0.28, -0.42, 8, 0.95); // titanium canister
+  b.addTube([0.19, 0.36, -0.24], [0.22, 0.58, -0.78], 0.034, 0.054, 12, 8, 0.95); // titanium megaphone
+  b.addTube([0.22, 0.58, -0.78], [0.225, 0.60, -0.82], 0.052, 0.036, 10, 1, 0.45); // carbon outlet cap
   b.addBox(0, 0.92, -0.97, 0.085, 0.024, 0.02, 6, 1.0); // sharp LED taillight
   b.addBox(0, 0.68, -0.98, 0.095, 0.065, 0.012, 6, 0.92); // Taiwan Red heavy-bike plate (紅牌重機!)
 
-  // Tucked-in Sportbike Rider (leans dynamically up to 44° with bike!)
-  b.addBox(0, 0.84, -0.22, 0.16, 0.08, 0.18, 1, 0.72); // seated hips/leathers
-  b.addBoxRotX(0, 1.08, 0.04, 0.19, 0.11, 0.27, -0.78, 1, 0.82); // tucked racing torso
-  b.addBoxRotX(0, 1.15, -0.02, 0.11, 0.05, 0.18, -0.78, 0, 0.95); // aerodynamic speed hump (matches paint!)
-  // Arms reaching forward to clip-ons
-  b.addBoxRotX(-0.22, 1.00, 0.30, 0.048, 0.048, 0.20, 0.55, 1, 0.85);
-  b.addBoxRotX( 0.22, 1.00, 0.30, 0.048, 0.048, 0.20, 0.55, 1, 0.85);
-  // Bent racing legs & knees gripping tank
-  b.addBoxRotX(-0.20, 0.67, -0.04, 0.065, 0.065, 0.18, 0.58, 1, 0.78);
-  b.addBoxRotX( 0.20, 0.67, -0.04, 0.065, 0.065, 0.18, 0.58, 1, 0.78);
-  b.addBoxRotX(-0.21, 0.50, -0.14, 0.055, 0.14, 0.055, -0.45, 1, 0.72);
-  b.addBoxRotX( 0.21, 0.50, -0.14, 0.055, 0.14, 0.055, -0.45, 1, 0.72);
+  // Organic Sculpted Tucked-In Sportbike Rider (ellipsoids & tapered tubes — no Minecraft boxes!)
+  b.addEllipsoid(0, 0.86, -0.22, 0.165, 0.095, 0.19, 10, 8, 1, 0.72, 0.90); // seated hips/leathers
+  b.addTube([0, 0.90, -0.18], [0, 1.16, 0.16], 0.155, 0.175, 12, 1, 0.84); // sculpted racing torso
+  b.addEllipsoid(0, 1.15, -0.02, 0.115, 0.075, 0.22, 10, 8, 0, 0.82, 0.98); // aero speed hump (matches paint!)
+  for (const s of [-1, 1]) {
+    b.addEllipsoid(s * 0.18, 1.13, 0.14, 0.075, 0.068, 0.078, 8, 6, 0, 0.82, 0.96); // shoulder armor
+    b.addTube([s * 0.19, 1.12, 0.14], [s * 0.26, 0.98, 0.28], 0.052, 0.044, 8, 1, 0.84); // upper arm
+    b.addTube([s * 0.26, 0.98, 0.28], [s * 0.29, 0.84, 0.44], 0.042, 0.036, 8, 1, 0.84); // forearm to clip-on
+    b.addTube([s * 0.15, 0.82, -0.18], [s * 0.23, 0.62, 0.08], 0.074, 0.060, 8, 1, 0.78); // thigh
+    b.addEllipsoid(s * 0.245, 0.61, 0.09, 0.035, 0.048, 0.055, 8, 6, 0, 0.88, 0.98); // racing knee slider!
+    b.addTube([s * 0.23, 0.62, 0.08], [s * 0.18, 0.42, -0.18], 0.056, 0.046, 8, 1, 0.74); // shin & racing boot
+  }
   // Full-face racing helmet + dark tinted visor
   b.addEllipsoid(0, 1.24, 0.30, 0.135, 0.145, 0.165, 12, 8, 0, 0.82, 1.0);
-  b.addBox(0, 1.24, 0.42, 0.105, 0.048, 0.055, 2, 1.0);
+  b.addEllipsoid(0, 1.24, 0.39, 0.108, 0.052, 0.080, 10, 6, 2, 0.88, 1.0);
 
   const wFront = buildWheelMesh(gl, 0.305, 0.215, 0.068, 5, 4);
   const wRear  = buildWheelMesh(gl, 0.315, 0.215, 0.105, 5, 4);
@@ -417,58 +522,69 @@ function createSuperbikeMesh(gl) {
   };
 }
 
-// ===== 3) 150cc TAIWAN MOUNTAIN SCOOTER (速克達白牌機車: 勁戰 / JET SL / DRG 風格 + 騎士!) =====
+// ===== 3) 150cc TAIWAN SPORT SCOOTER (SYM DRGBT 158 風格: 銳利龍頭定風翼 + 圓管排氣/避震!) =====
 function createScooterMesh(gl) {
   const b = makeBuilder();
-  // Front angled leg-shield apron (mat 0 metallic paint)
-  b.addBoxRotX(0, 0.62, 0.56, 0.22, 0.30, 0.11, -0.24, 0, 0.92);
-  // Sharp V-LED headlamp + amber Taiwan turn signals
-  b.addBox(0, 0.66, 0.68, 0.13, 0.065, 0.03, 5, 1.0);
-  b.addBox(-0.18, 0.68, 0.64, 0.04, 0.035, 0.025, 7, 1.0);
-  b.addBox( 0.18, 0.68, 0.64, 0.04, 0.035, 0.025, 7, 1.0);
-  // Handlebar cowl + twin mirrors + front forks & mudguard
-  b.addBox(0, 0.98, 0.44, 0.21, 0.075, 0.095, 0, 0.95);
-  b.addBox(-0.28, 0.98, 0.40, 0.09, 0.02, 0.02, 1, 0.82);
-  b.addBox( 0.28, 0.98, 0.40, 0.09, 0.02, 0.02, 1, 0.82);
-  b.addBox(-0.24, 1.13, 0.44, 0.065, 0.04, 0.022, 1, 0.88);
-  b.addBox( 0.24, 1.13, 0.44, 0.065, 0.04, 0.022, 1, 0.88);
+  // 4-station lofted sharp V-nose dragon front fairing (SYM DRGBT 158 silhouette!)
+  const frontApron = [
+    { z: 0.38, pts: [[0.0, 0.88], [0.22, 0.84], [0.24, 0.42]] },
+    { z: 0.56, pts: [[0.0, 0.82], [0.21, 0.76], [0.20, 0.40]] },
+    { z: 0.70, pts: [[0.0, 0.68], [0.15, 0.64], [0.14, 0.44]] },
+    { z: 0.78, pts: [[0.0, 0.58], [0.06, 0.56], [0.05, 0.48]] },
+  ];
+  b.addLoft(frontApron, 0, 0.68, 1.0);
+  // Sharp V-LED DRL strips + amber Taiwan turn signals + aero winglets
+  b.addBox(-0.08, 0.65, 0.73, 0.065, 0.025, 0.03, 5, 1.0);
+  b.addBox( 0.08, 0.65, 0.73, 0.065, 0.025, 0.03, 5, 1.0);
+  b.addBox(-0.18, 0.69, 0.64, 0.04, 0.030, 0.025, 7, 1.0);
+  b.addBox( 0.18, 0.69, 0.64, 0.04, 0.030, 0.025, 7, 1.0);
+  b.addBox(-0.25, 0.62, 0.58, 0.045, 0.014, 0.08, 1, 0.85); // DRGBT fairing winglets
+  b.addBox( 0.25, 0.62, 0.58, 0.045, 0.014, 0.08, 1, 0.85);
+
+  // Sculpted handlebar cowl + exposed naked bars + stalks + mirrors + cylindrical front forks
+  b.addBox(0, 0.98, 0.44, 0.18, 0.062, 0.085, 0, 0.95);
+  b.addTube([-0.34, 0.97, 0.40], [0.34, 0.97, 0.40], 0.016, 0.016, 8, 1, 0.84);
+  b.addTube([-0.18, 1.00, 0.44], [-0.26, 1.14, 0.44], 0.007, 0.007, 6, 8, 0.92);
+  b.addTube([ 0.18, 1.00, 0.44], [ 0.26, 1.14, 0.44], 0.007, 0.007, 6, 8, 0.92);
+  b.addBox(-0.27, 1.15, 0.44, 0.062, 0.038, 0.020, 1, 0.88);
+  b.addBox( 0.27, 1.15, 0.44, 0.062, 0.038, 0.020, 1, 0.88);
   b.addBoxRotX(0, 0.42, 0.62, 0.08, 0.02, 0.15, 0.15, 0, 0.90);
-  b.addBoxRotX(-0.08, 0.40, 0.60, 0.02, 0.22, 0.02, 0.24, 8, 0.88);
-  b.addBoxRotX( 0.08, 0.40, 0.60, 0.02, 0.22, 0.02, 0.24, 8, 0.88);
+  b.addTube([-0.08, 0.62, 0.54], [-0.08, 0.22, 0.65], 0.020, 0.018, 8, 8, 0.90);
+  b.addTube([ 0.08, 0.62, 0.54], [ 0.08, 0.22, 0.65], 0.020, 0.018, 8, 8, 0.90);
+  b.addCylinderX(-0.07, 0.22, 0.65, 0.11, 0.05, 0.007, 14, 9, 0.88); // front brake disc
 
   // Flat step-through floorboard (mat 1 matte black)
   b.addBox(0, 0.26, 0.14, 0.22, 0.045, 0.34, 1, 0.68);
-  // Rear flared side body panels + under-seat storage + long black scooter seat
+  // Rear flared side body panels + contoured 2-step sport seat + floating DRGBT tail!
   const rearBody = [
-    { z: -0.84, pts: [[0.0, 0.72], [0.16, 0.70], [0.14, 0.46]] },
+    { z: -0.84, pts: [[0.0, 0.76], [0.14, 0.74], [0.12, 0.52]] },
     { z: -0.45, pts: [[0.0, 0.74], [0.24, 0.70], [0.22, 0.36]] },
     { z: -0.05, pts: [[0.0, 0.70], [0.22, 0.66], [0.20, 0.30]] },
   ];
   b.addLoft(rearBody, 0, 0.68, 1.0);
-  b.addBox(0, 0.77, -0.40, 0.18, 0.065, 0.38, 1, 0.72); // stepped black seat
-  b.addBox(0, 0.82, -0.78, 0.15, 0.025, 0.07, 1, 0.82); // rear grab rail
-  // Tail light + Taiwan White Plate (白牌!) + right exhaust + twin yellow shocks
-  b.addBox(0, 0.66, -0.85, 0.12, 0.045, 0.02, 6, 1.0);
+  b.addBox(0, 0.76, -0.26, 0.17, 0.058, 0.22, 1, 0.72); // rider seat
+  b.addBoxRotX(0, 0.81, -0.56, 0.16, 0.058, 0.20, 0.12, 1, 0.76); // raised pillion step
+  b.addBox(0, 0.84, -0.78, 0.15, 0.022, 0.06, 1, 0.82); // rear grab rail
+  // Tail light + Taiwan White Plate (白牌!) + Cylindrical Upswept Exhaust + Twin Yellow Coil Shocks!
+  b.addBox(0, 0.68, -0.85, 0.12, 0.042, 0.02, 6, 1.0);
   b.addBox(0, 0.48, -0.86, 0.10, 0.06, 0.012, 5, 0.94); // Taiwan white plate
-  b.addBoxRotX(0.20, 0.34, -0.54, 0.048, 0.055, 0.24, -0.18, 1, 0.78);
-  b.addBoxRotX(0.23, 0.35, -0.54, 0.015, 0.04, 0.18, -0.18, 8, 0.92); // silver heat guard
-  b.addBoxRotX(-0.15, 0.40, -0.58, 0.025, 0.14, 0.025, 0.22, 7, 0.95); // yellow shock L
-  b.addBoxRotX( 0.15, 0.40, -0.58, 0.025, 0.14, 0.025, 0.22, 7, 0.95); // yellow shock R
+  b.addTube([0.19, 0.28, -0.32], [0.21, 0.42, -0.74], 0.042, 0.052, 10, 1, 0.78); // cylindrical muffler
+  b.addTube([0.235, 0.31, -0.38], [0.245, 0.40, -0.68], 0.026, 0.026, 8, 8, 0.92); // silver heat guard
+  b.addTube([-0.15, 0.56, -0.52], [-0.15, 0.28, -0.62], 0.026, 0.024, 8, 7, 0.95); // cylindrical yellow shock L
+  b.addTube([ 0.15, 0.56, -0.52], [ 0.15, 0.28, -0.62], 0.026, 0.024, 8, 7, 0.95); // cylindrical yellow shock R
 
-  // Upright Taiwan Mountain Scooter Rider
-  b.addBox(0, 0.86, -0.26, 0.16, 0.075, 0.16, 1, 0.72);
-  b.addBoxRotX(0, 1.16, -0.20, 0.18, 0.23, 0.11, -0.16, 1, 0.84); // upright riding jacket
-  // Arms holding handlebars
-  b.addBoxRotX(-0.23, 1.12, 0.08, 0.045, 0.045, 0.24, 0.42, 1, 0.82);
-  b.addBoxRotX( 0.23, 1.12, 0.08, 0.045, 0.045, 0.24, 0.42, 1, 0.82);
-  // Legs resting comfortably on flat floorboard
-  b.addBoxRotX(-0.14, 0.72, -0.02, 0.062, 0.062, 0.18, 0.15, 1, 0.76);
-  b.addBoxRotX( 0.14, 0.72, -0.02, 0.062, 0.062, 0.18, 0.15, 1, 0.76);
-  b.addBox(-0.14, 0.48, 0.14, 0.052, 0.19, 0.055, 1, 0.72);
-  b.addBox( 0.14, 0.48, 0.14, 0.052, 0.19, 0.055, 1, 0.72);
+  // Organic Upright Taiwan Mountain Scooter Rider
+  b.addEllipsoid(0, 0.86, -0.26, 0.16, 0.085, 0.16, 10, 8, 1, 0.72, 0.88);
+  b.addTube([0, 0.90, -0.24], [0, 1.32, -0.18], 0.155, 0.165, 10, 1, 0.84);
+  for (const s of [-1, 1]) {
+    b.addTube([s * 0.18, 1.28, -0.16], [s * 0.25, 1.12, 0.08], 0.048, 0.042, 8, 1, 0.82);
+    b.addTube([s * 0.25, 1.12, 0.08], [s * 0.28, 0.98, 0.38], 0.040, 0.035, 8, 1, 0.82);
+    b.addTube([s * 0.14, 0.80, -0.20], [s * 0.15, 0.68, 0.12], 0.068, 0.056, 8, 1, 0.76);
+    b.addTube([s * 0.15, 0.68, 0.12], [s * 0.14, 0.32, 0.14], 0.054, 0.046, 8, 1, 0.72);
+  }
   // Full-face helmet + visor
   b.addEllipsoid(0, 1.50, -0.14, 0.135, 0.145, 0.155, 12, 8, 0, 0.85, 1.0);
-  b.addBox(0, 1.49, -0.01, 0.10, 0.048, 0.05, 2, 1.0);
+  b.addEllipsoid(0, 1.49, -0.04, 0.102, 0.050, 0.075, 10, 6, 2, 0.88, 1.0);
 
   const wScoot = buildWheelMesh(gl, 0.22, 0.145, 0.062, 5, 8);
   return {
@@ -481,42 +597,89 @@ function createScooterMesh(gl) {
   };
 }
 
-// ===== 4) 4x4 OFF-ROAD SUV (山道越野吉普 / Jimny & Defender 風格) =====
+// ===== 4) 4x4 OFF-ROAD SUV (Suzuki Jimny JB74 / Defender 風格: 5孔水箱罩 + 圓燈 + 圓形備胎 + 呼吸管!) =====
 function createSuvMesh(gl) {
   const b = makeBuilder();
-  // Lifted rugged boxy lower body (mat 0 paint)
-  b.addBox(0, 0.84, 0.00, 0.94, 0.36, 2.08, 0, 0.90);
-  // Upright boxy cabin greenhouse (mat 2 tinted glass) + painted A/B/C pillars & flat roof
-  b.addBox(0, 1.48, -0.34, 0.84, 0.28, 1.42, 2, 0.94);
-  b.addBox(0, 1.77, -0.34, 0.87, 0.05, 1.48, 0, 0.98); // flat roof
-  // Heavy black fender flares, bumpers & side steps (mat 1)
-  b.addBox(0, 0.48,  2.10, 0.96, 0.14, 0.14, 1, 0.62); // front steel bumper
+  // Chamfered rugged boxy lower body (mat 0 metallic paint)
+  const suvBody = [
+    { z: -2.08, pts: [[0.0, 1.20], [0.88, 1.19], [0.95, 1.06], [0.95, 0.50]] },
+    { z:  0.80, pts: [[0.0, 1.22], [0.88, 1.20], [0.95, 1.06], [0.95, 0.48]] },
+    { z:  1.92, pts: [[0.0, 1.19], [0.86, 1.17], [0.93, 1.02], [0.93, 0.48]] },
+    { z:  2.08, pts: [[0.0, 1.14], [0.82, 1.12], [0.89, 0.98], [0.89, 0.50]] },
+  ];
+  b.addLoft(suvBody, 0, 0.65, 1.0);
+  // Front & rear lower end caps
+  b.addBox(0, 0.84,  2.05, 0.88, 0.30, 0.04, 0, 0.88);
+  b.addBox(0, 0.84, -2.05, 0.90, 0.32, 0.04, 0, 0.88);
+
+  // Upright boxy cabin greenhouse (mat 2 tinted glass) + Painted A/B/C/D Pillars + Flat Roof!
+  b.addBox(0, 1.48, -0.34, 0.84, 0.28, 1.40, 2, 0.94);
+  b.addBox(0, 1.78, -0.34, 0.88, 0.05, 1.48, 0, 0.98); // flat roof
+  for (const s of [-1, 1]) {
+    b.addBoxRotX(s * 0.84, 1.48,  1.00, 0.04, 0.30, 0.05, -0.22, 0, 0.94); // A-pillar
+    b.addBox(    s * 0.84, 1.48,  0.14, 0.04, 0.29, 0.06, 0, 0.94);        // B-pillar
+    b.addBox(    s * 0.84, 1.48, -0.78, 0.04, 0.29, 0.07, 0, 0.94);        // C-pillar
+    b.addBox(    s * 0.84, 1.48, -1.72, 0.05, 0.29, 0.08, 0, 0.94);        // D-pillar
+  }
+
+  // Iconic Jimny JB74 Black Grille with 5 Vertical Slots + Round Recessed Headlamps!
+  b.addBox(0, 0.96, 2.09, 0.82, 0.14, 0.03, 1, 0.52);
+  for (let i = -2; i <= 2; i++) {
+    b.addBox(i * 0.14, 0.96, 2.11, 0.035, 0.10, 0.02, 8, 0.82); // 5 vertical grille slots
+  }
+  for (const hx of [-0.66, 0.66]) {
+    b.addCylinderZ(hx, 0.96, 2.10, 0.115, 0.095, 0.035, 14, 1, 0.72); // round headlamp bezel
+    b.addCylinderZ(hx, 0.96, 2.11, 0.095, 0.0,   0.030, 14, 5, 1.00); // round glowing HID lamp!
+    b.addCylinderZ(hx * 1.18, 0.96, 2.10, 0.035, 0.0, 0.03, 10, 7, 1.0); // round amber blinker
+  }
+
+  // Heavy Black Bumpers, Tubular Steel Bullbar, Skid Plate, Rock Sliders & Safari Snorkel!
+  b.addBox(0, 0.48,  2.12, 0.96, 0.13, 0.14, 1, 0.62); // front steel bumper
   b.addBox(0, 0.48, -2.10, 0.96, 0.13, 0.12, 1, 0.62); // rear bumper
-  b.addBox(0, 0.42,  2.14, 0.56, 0.08, 0.08, 8, 0.85); // front alloy skid plate
-  b.addBox(0, 0.72,  2.18, 0.68, 0.16, 0.04, 1, 0.75); // bullbar frame
-  b.addBox(-0.98, 0.46,  0.00, 0.07, 0.045, 0.92, 1, 0.65); // rock sliders
-  b.addBox( 0.98, 0.46,  0.00, 0.07, 0.045, 0.92, 1, 0.65);
+  b.addBox(0, 0.41,  2.16, 0.56, 0.07, 0.08, 8, 0.86); // front alloy skid plate
+  // Tubular steel bullbar
+  b.addTube([-0.68, 0.56, 2.22], [-0.56, 0.88, 2.22], 0.030, 0.028, 8, 1, 0.80);
+  b.addTube([ 0.68, 0.56, 2.22], [ 0.56, 0.88, 2.22], 0.030, 0.028, 8, 1, 0.80);
+  b.addTube([-0.56, 0.88, 2.22], [ 0.56, 0.88, 2.22], 0.028, 0.028, 8, 1, 0.82);
+  b.addTube([-0.58, 0.72, 2.22], [ 0.58, 0.72, 2.22], 0.024, 0.024, 8, 1, 0.82);
+  // Right-side A-pillar Safari Snorkel!
+  b.addTube([0.94, 1.04, 1.24], [0.92, 1.24, 0.96], 0.042, 0.038, 8, 1, 0.78);
+  b.addTube([0.92, 1.24, 0.96], [0.90, 1.82, 0.82], 0.038, 0.036, 8, 1, 0.80);
+  b.addBox(0.90, 1.85, 0.85, 0.045, 0.055, 0.07, 1, 0.78);
+
+  // Rock sliders + trapezoidal wide black fender flares
+  b.addTube([-0.98, 0.45, -0.88], [-0.98, 0.45, 0.88], 0.038, 0.038, 8, 1, 0.68);
+  b.addTube([ 0.98, 0.45, -0.88], [ 0.98, 0.45, 0.88], 0.038, 0.038, 8, 1, 0.68);
   for (const sx of [-0.97, 0.97]) {
-    b.addBox(sx, 0.66,  1.34, 0.07, 0.18, 0.48, 1, 0.65);
-    b.addBox(sx, 0.66, -1.32, 0.07, 0.18, 0.48, 1, 0.65);
+    for (const wz of [1.34, -1.32]) {
+      b.addBox(sx, 0.82, wz, 0.075, 0.06, 0.34, 1, 0.68);
+      b.addBoxRotX(sx, 0.66, wz + 0.38, 0.075, 0.14, 0.06,  0.48, 1, 0.65);
+      b.addBoxRotX(sx, 0.66, wz - 0.38, 0.075, 0.14, 0.06, -0.48, 1, 0.65);
+    }
   }
-  // Expedition roof rack + 4 yellow rally lightbar pods!
-  b.addBox(0, 1.88, -0.38, 0.78, 0.045, 1.18, 1, 0.78);
+
+  // Tubular Expedition Roof Rack + 4 Round Yellow Rally Light Pods!
+  for (const rx of [-0.76, 0.76]) {
+    b.addTube([rx, 1.88, -1.52], [rx, 1.88, 0.80], 0.022, 0.022, 8, 1, 0.80);
+  }
+  for (const rz of [-1.50, -0.60, 0.30, 0.80]) {
+    b.addTube([-0.76, 1.88, rz], [0.76, 1.88, rz], 0.020, 0.020, 8, 1, 0.80);
+  }
   for (const lx of [-0.48, -0.16, 0.16, 0.48]) {
-    b.addBox(lx, 1.92, 0.84, 0.09, 0.06, 0.05, 7, 1.0);
+    b.addCylinderZ(lx, 1.94, 0.84, 0.075, 0.0, 0.04, 12, 7, 1.0);
   }
-  // Full-size spare tire mounted on rear tailgate!
-  b.addBox(0.08, 1.06, -2.22, 0.38, 0.38, 0.13, 3, 0.82);
-  b.addBox(0.08, 1.06, -2.28, 0.22, 0.22, 0.09, 4, 0.92);
-  // Headlights, yellow fogs, vertical taillights, mirrors, rear plate
-  b.addBox(-0.68, 0.96,  2.10, 0.15, 0.11, 0.04, 5, 1.0);
-  b.addBox( 0.68, 0.96,  2.10, 0.15, 0.11, 0.04, 5, 1.0);
+
+  // REAL ROUND Full-Size Spare Tire + Alloy Rim mounted on rear tailgate!
+  b.addCylinderZ(0.08, 1.06, -2.24, 0.40, 0.23, 0.135, 18, 3, 0.84);
+  b.addCylinderZ(0.08, 1.06, -2.25, 0.235, 0.0, 0.125, 16, 4, 0.94);
+
+  // Yellow bumper fogs, vertical taillights, boxy mirrors, rear plate
   b.addBox(-0.66, 0.56,  2.18, 0.11, 0.05, 0.03, 7, 1.0);
   b.addBox( 0.66, 0.56,  2.18, 0.11, 0.05, 0.03, 7, 1.0);
   b.addBox(-0.82, 0.94, -2.10, 0.09, 0.20, 0.04, 6, 1.0);
   b.addBox( 0.82, 0.94, -2.10, 0.09, 0.20, 0.04, 6, 1.0);
-  b.addBox(-0.98, 1.32,  0.56, 0.09, 0.10, 0.06, 1, 0.88);
-  b.addBox( 0.98, 1.32,  0.56, 0.09, 0.10, 0.06, 1, 0.88);
+  b.addBox(-0.98, 1.32,  0.56, 0.08, 0.10, 0.05, 1, 0.88);
+  b.addBox( 0.98, 1.32,  0.56, 0.08, 0.10, 0.05, 1, 0.88);
   b.addBox(-0.46, 0.72, -2.12, 0.18, 0.075, 0.015, 5, 0.9);
 
   const wSuv = buildWheelMesh(gl, 0.42, 0.24, 0.16, 6, 4);
@@ -532,38 +695,62 @@ function createSuvMesh(gl) {
   };
 }
 
-// ===== 5) TAIWAN BLUE MINI-TRUCK (台灣經典藍發財車 / 中華菱利 Veryca 山道傳說!) =====
+// ===== 5) TAIWAN BLUE MINI-TRUCK (中華菱利 CMC Veryca A190 發財車: 斜頭車廂 + 圓管龍門架 + 綁貨帶!) =====
 function createTruckMesh(gl) {
   const b = makeBuilder();
-  // Forward-control cab-over cabin (z = +0.46..+2.04)
-  b.addBox(0, 0.82,  1.26, 0.84, 0.44, 0.78, 0, 0.92); // lower cab body (metallic paint!)
-  b.addBox(0, 1.50,  1.18, 0.80, 0.28, 0.70, 2, 0.92); // tall panoramic windshield & side glass
-  b.addBox(0, 1.84,  1.18, 0.83, 0.07, 0.74, 0, 0.98); // flat cab roof
-  b.addBox(0, 0.40,  2.06, 0.86, 0.10, 0.08, 1, 0.65); // black front bumper
-  b.addBox(0, 0.76,  2.05, 0.50, 0.12, 0.03, 1, 0.60); // front grille
-  // Twin square headlights + amber corner blinkers + tall side mirrors
-  b.addBox(-0.62, 0.76, 2.05, 0.13, 0.085, 0.03, 5, 1.0);
-  b.addBox( 0.62, 0.76, 2.05, 0.13, 0.085, 0.03, 5, 1.0);
-  b.addBox(-0.78, 0.76, 2.04, 0.05, 0.08, 0.03, 7, 1.0);
-  b.addBox( 0.78, 0.76, 2.04, 0.05, 0.08, 0.03, 7, 1.0);
-  b.addBox(-0.92, 1.38, 1.62, 0.06, 0.12, 0.05, 1, 0.85);
-  b.addBox( 0.92, 1.38, 1.62, 0.06, 0.12, 0.05, 1, 0.85);
+  // 4-station lofted raked cab-over Veryca nose & lower body (mat 0 metallic blue!)
+  const cabBody = [
+    { z: 0.46, pts: [[0.0, 1.88], [0.80, 1.86], [0.84, 1.24], [0.84, 0.42]] },
+    { z: 1.56, pts: [[0.0, 1.88], [0.78, 1.85], [0.84, 1.24], [0.84, 0.42]] },
+    { z: 1.92, pts: [[0.0, 1.26], [0.78, 1.24], [0.83, 1.12], [0.83, 0.42]] },
+    { z: 2.06, pts: [[0.0, 0.96], [0.76, 0.94], [0.80, 0.78], [0.80, 0.42]] },
+  ];
+  b.addLoft(cabBody, 0, 0.65, 1.0);
+  // Front & rear cab closure + raked panoramic windshield & side windows (mat 2)
+  b.addBox(0, 0.68, 2.04, 0.78, 0.25, 0.03, 0, 0.90);
+  b.addBox(0, 1.14, 0.48, 0.82, 0.72, 0.04, 0, 0.86);
+  b.addBoxRotX(0, 1.56, 1.78, 0.74, 0.34, 0.03, -0.46, 2, 0.96); // raked windshield
+  b.addBox(-0.83, 1.52, 1.16, 0.025, 0.26, 0.50, 2, 0.94); // side window L
+  b.addBox( 0.83, 1.52, 1.16, 0.025, 0.26, 0.50, 2, 0.94); // side window R
+  // Front bumper, classic Veryca grille, headlamps & tubular side mirrors
+  b.addBox(0, 0.40,  2.08, 0.86, 0.10, 0.08, 1, 0.65);
+  b.addBox(0, 0.78,  2.07, 0.50, 0.12, 0.03, 1, 0.58);
+  b.addBox(0, 0.80,  2.09, 0.42, 0.025, 0.015, 8, 0.94); // chrome Veryca grille bar
+  b.addBox(-0.62, 0.76, 2.07, 0.13, 0.085, 0.03, 5, 1.0);
+  b.addBox( 0.62, 0.76, 2.07, 0.13, 0.085, 0.03, 5, 1.0);
+  b.addBox(-0.78, 0.76, 2.06, 0.05, 0.08, 0.03, 7, 1.0);
+  b.addBox( 0.78, 0.76, 2.06, 0.05, 0.08, 0.03, 7, 1.0);
+  for (const s of [-1, 1]) {
+    b.addTube([s * 0.83, 1.24, 1.66], [s * 0.94, 1.24, 1.66], 0.012, 0.012, 6, 1, 0.78);
+    b.addTube([s * 0.94, 1.24, 1.66], [s * 0.94, 1.48, 1.66], 0.012, 0.012, 6, 1, 0.78);
+    b.addBox(s * 0.94, 1.38, 1.64, 0.045, 0.11, 0.035, 1, 0.86);
+  }
 
-  // Chassis ladder rails + open flatbed cargo deck (z = -2.08..+0.42)
-  b.addBox(0, 0.48, -0.82, 0.78, 0.12, 1.24, 1, 0.55); // under-bed chassis
-  b.addBox(0, 0.66, -0.82, 0.88, 0.05, 1.28, 8, 0.88); // steel flatbed floor
-  // Classic painted blue drop-side bed walls + rear rollbar headache rack!
-  b.addBox(-0.86, 0.88, -0.82, 0.04, 0.20, 1.28, 0, 0.94); // left bed wall
-  b.addBox( 0.86, 0.88, -0.82, 0.04, 0.20, 1.28, 0, 0.94); // right bed wall
-  b.addBox( 0.00, 0.88, -2.08, 0.88, 0.20, 0.04, 0, 0.94); // tailgate
-  b.addBox(-0.80, 1.42,  0.40, 0.04, 0.44, 0.04, 8, 0.90); // cab guard frame L
-  b.addBox( 0.80, 1.42,  0.40, 0.04, 0.44, 0.04, 8, 0.90); // cab guard frame R
-  b.addBox( 0.00, 1.82,  0.40, 0.82, 0.04, 0.04, 8, 0.90); // cab guard top bar
-  // Authentic Beiyi mountain produce crates & strapped cargo in the bed!
-  b.addBox(-0.34, 1.00, -0.22, 0.36, 0.28, 0.42, 4, 0.85); // wooden crate 1
-  b.addBox( 0.36, 0.94, -0.18, 0.32, 0.22, 0.38, 7, 0.88); // yellow fruit basket
-  b.addBox( 0.12, 0.94, -1.16, 0.46, 0.24, 0.46, 4, 0.82); // cardboard / timber box
-  // Tail lights + rear bumper + Taiwan plate
+  // Chassis ladder rails + open flatbed cargo deck + corrugated painted blue drop-side walls!
+  b.addBox(0, 0.48, -0.82, 0.78, 0.12, 1.24, 1, 0.55);
+  b.addBox(0, 0.66, -0.82, 0.88, 0.05, 1.28, 8, 0.88);
+  b.addBox(-0.86, 0.88, -0.82, 0.04, 0.20, 1.28, 0, 0.94);
+  b.addBox( 0.86, 0.88, -0.82, 0.04, 0.20, 1.28, 0, 0.94);
+  b.addBox( 0.00, 0.88, -2.08, 0.88, 0.20, 0.04, 0, 0.94);
+  // Corrugated vertical ribs on bed sides + rear mudflaps
+  for (const rz of [-1.7, -1.1, -0.5, 0.1]) {
+    b.addBox(-0.89, 0.88, rz, 0.015, 0.18, 0.03, 0, 0.86);
+    b.addBox( 0.89, 0.88, rz, 0.015, 0.18, 0.03, 0, 0.86);
+  }
+  b.addBox(-0.76, 0.34, -1.70, 0.14, 0.16, 0.015, 1, 0.65);
+  b.addBox( 0.76, 0.34, -1.70, 0.14, 0.16, 0.015, 1, 0.65);
+  // Tubular steel cab-guard headache rack!
+  b.addTube([-0.80, 1.06, 0.40], [-0.80, 1.84, 0.40], 0.030, 0.030, 8, 8, 0.90);
+  b.addTube([ 0.80, 1.06, 0.40], [ 0.80, 1.84, 0.40], 0.030, 0.030, 8, 8, 0.90);
+  b.addTube([-0.80, 1.84, 0.40], [ 0.80, 1.84, 0.40], 0.030, 0.030, 8, 8, 0.90);
+  b.addTube([-0.80, 1.50, 0.40], [ 0.80, 1.50, 0.40], 0.022, 0.022, 8, 8, 0.88);
+  // Authentic Beiyi mountain produce crates + strapped cargo lines!
+  b.addBox(-0.34, 1.00, -0.22, 0.36, 0.28, 0.42, 4, 0.85);
+  b.addBox( 0.36, 0.94, -0.18, 0.32, 0.22, 0.38, 7, 0.88);
+  b.addBox( 0.12, 0.94, -1.16, 0.46, 0.24, 0.46, 4, 0.82);
+  b.addBox(0, 1.29, -0.22, 0.72, 0.015, 0.04, 7, 0.95); // yellow cargo tie-down strap!
+  b.addBox(0, 1.19, -1.16, 0.62, 0.015, 0.04, 7, 0.95);
+  // Tail lights + Taiwan plate
   b.addBox(-0.68, 0.56, -2.10, 0.14, 0.065, 0.03, 6, 1.0);
   b.addBox( 0.68, 0.56, -2.10, 0.14, 0.065, 0.03, 6, 1.0);
   b.addBox( 0.00, 0.54, -2.10, 0.18, 0.075, 0.015, 5, 0.92);
@@ -581,50 +768,78 @@ function createTruckMesh(gl) {
   };
 }
 
-// ===== 6) 6x4 TAIWAN GRAVEL DUMP TRUCK (重型砂石車: 3軸6輪 + 傾卸斗 + 碎石堆 + 警示燈!) =====
+// Helper: Raked Heavy Hino 700 / Fuso Super Great Cab Shell (shared by dump & bigtruck)
+function addHeavyCabShell(b, zOff) {
+  // 4-station raked heavy-duty cab-over profile
+  const cabStations = [
+    { z: 1.65 + zOff, pts: [[0.0, 2.86], [1.14, 2.84], [1.19, 2.02], [1.19, 0.88]] },
+    { z: 3.30 + zOff, pts: [[0.0, 2.86], [1.12, 2.83], [1.19, 2.02], [1.19, 0.88]] },
+    { z: 3.66 + zOff, pts: [[0.0, 2.06], [1.10, 2.04], [1.17, 1.88], [1.17, 0.88]] },
+    { z: 3.74 + zOff, pts: [[0.0, 1.82], [1.06, 1.80], [1.14, 1.66], [1.14, 0.88]] },
+  ];
+  b.addLoft(cabStations, 0, 0.65, 1.0);
+  // Front & back cab closure + raked panoramic windshield & side windows
+  b.addBox(0, 1.35, 3.72 + zOff, 1.12, 0.46, 0.04, 0, 0.90);
+  b.addBox(0, 1.86, 1.67 + zOff, 1.16, 0.98, 0.04, 0, 0.86);
+  b.addBoxRotX(0, 2.44, 3.50 + zOff, 1.06, 0.40, 0.03, -0.38, 2, 0.96); // raked windshield
+  b.addBox(-1.19, 2.34, 2.66 + zOff, 0.025, 0.32, 0.64, 2, 0.94);
+  b.addBox( 1.19, 2.34, 2.66 + zOff, 0.025, 0.32, 0.64, 2, 0.94);
+  // Cab-entry side ladder steps + tubular West-Coast mirror C-brackets!
+  for (const s of [-1, 1]) {
+    b.addBox(s * 1.16, 0.72, 2.75 + zOff, 0.08, 0.03, 0.24, 8, 0.85);
+    b.addBox(s * 1.16, 0.98, 2.75 + zOff, 0.08, 0.03, 0.24, 8, 0.85);
+    b.addTube([s * 1.18, 2.42, 3.24 + zOff], [s * 1.36, 2.42, 3.24 + zOff], 0.015, 0.015, 6, 8, 0.92);
+    b.addTube([s * 1.18, 1.88, 3.24 + zOff], [s * 1.36, 1.88, 3.24 + zOff], 0.015, 0.015, 6, 8, 0.92);
+    b.addTube([s * 1.36, 1.88, 3.24 + zOff], [s * 1.36, 2.42, 3.24 + zOff], 0.015, 0.015, 6, 8, 0.92);
+    b.addBox(s * 1.36, 2.16, 3.22 + zOff, 0.06, 0.24, 0.05, 1, 0.86);
+  }
+}
+
+// ===== 6) 6x4 TAIWAN GRAVEL DUMP TRUCK (Hino 700 砂石車: 斜頭車廂 + 圓管煙囪/油箱 + 油壓舉升缸 + 雙後胎!) =====
 function createDumpTruckMesh(gl) {
   const b = makeBuilder();
-  // Heavy forward-control truck cab (z = +1.65..+3.72, tall 2.95m!)
-  b.addBox(0, 1.48,  2.72, 1.18, 0.62, 1.00, 0, 0.92); // lower cab body (metallic paint!)
-  b.addBox(0, 2.34,  2.64, 1.13, 0.34, 0.92, 2, 0.94); // wide panoramic trucker windshield & side glass
-  b.addBox(0, 2.76,  2.62, 1.16, 0.12, 0.96, 0, 0.98); // high cab roof
-  b.addBox(0, 2.94,  3.15, 0.96, 0.08, 0.24, 1, 0.85); // dark sun visor over windshield
-  // Roof amber warning beacons + cab top marker lights
-  b.addBox(-0.62, 2.96, 2.68, 0.10, 0.09, 0.10, 7, 1.0);
-  b.addBox( 0.62, 2.96, 2.68, 0.10, 0.09, 0.10, 7, 1.0);
-  // Massive chrome bumper, grille slats, twin headlights & fogs, tall trucker mirrors
-  b.addBox(0, 0.68,  3.76, 1.22, 0.20, 0.12, 8, 0.90); // heavy steel front bumper
-  b.addBox(0, 1.38,  3.73, 0.82, 0.34, 0.04, 1, 0.62); // front intake grille
-  b.addBox(0, 1.48,  3.76, 0.74, 0.04, 0.02, 8, 0.95); // chrome grille bar 1
-  b.addBox(0, 1.28,  3.76, 0.74, 0.04, 0.02, 8, 0.95); // chrome grille bar 2
-  b.addBox(-0.92, 0.72, 3.80, 0.18, 0.09, 0.03, 5, 1.0); // HID bumper headlamps
-  b.addBox( 0.92, 0.72, 3.80, 0.18, 0.09, 0.03, 5, 1.0);
-  b.addBox(-1.08, 1.02, 3.74, 0.08, 0.10, 0.03, 7, 1.0); // corner blinkers
-  b.addBox( 1.08, 1.02, 3.74, 0.08, 0.10, 0.03, 7, 1.0);
-  b.addBox(-1.32, 2.15, 3.12, 0.08, 0.24, 0.08, 1, 0.86); // huge trucker mirror L
-  b.addBox( 1.32, 2.15, 3.12, 0.08, 0.24, 0.08, 1, 0.86); // huge trucker mirror R
-  // Twin vertical chrome exhaust stacks behind cab!
-  b.addBox(-1.04, 2.05, 1.56, 0.06, 1.10, 0.06, 8, 0.94);
-  b.addBox( 1.04, 2.05, 1.56, 0.06, 1.10, 0.06, 8, 0.94);
+  addHeavyCabShell(b, 0.0);
 
-  // Heavy I-beam chassis frame + fuel tanks + side safety rails
+  // Dark sun visor + Round Cylindrical Amber Warning Beacons!
+  b.addBoxRotX(0, 2.94, 3.28, 1.04, 0.05, 0.24, 0.28, 1, 0.85);
+  b.addTube([-0.62, 2.86, 2.68], [-0.62, 3.04, 2.68], 0.085, 0.075, 12, 7, 1.0);
+  b.addTube([ 0.62, 2.86, 2.68], [ 0.62, 3.04, 2.68], 0.085, 0.075, 12, 7, 1.0);
+
+  // Massive chrome bumper, 3-bar Hino grille slats, twin HID headlamps & corner blinkers
+  b.addBox(0, 0.68,  3.78, 1.22, 0.20, 0.12, 8, 0.90);
+  b.addBox(0, 1.38,  3.75, 0.86, 0.36, 0.04, 1, 0.58);
+  for (const gy of [1.56, 1.38, 1.20]) {
+    b.addBox(0, gy, 3.78, 0.78, 0.038, 0.02, 8, 0.96);
+  }
+  b.addBox(-0.92, 0.72, 3.82, 0.18, 0.09, 0.03, 5, 1.0);
+  b.addBox( 0.92, 0.72, 3.82, 0.18, 0.09, 0.03, 5, 1.0);
+  b.addBox(-1.08, 1.04, 3.76, 0.08, 0.10, 0.03, 7, 1.0);
+  b.addBox( 1.08, 1.04, 3.76, 0.08, 0.10, 0.03, 7, 1.0);
+
+  // Twin Round Cylindrical Chrome Vertical Exhaust Stacks behind cab!
+  b.addTube([-1.06, 0.95, 1.56], [-1.06, 3.22, 1.56], 0.068, 0.062, 12, 8, 0.95);
+  b.addTube([ 1.06, 0.95, 1.56], [ 1.06, 3.22, 1.56], 0.068, 0.062, 12, 8, 0.95);
+
+  // Heavy I-beam chassis + Cylindrical Chrome Diesel Tank (L) + Cylindrical Air Brake Tanks (R)
   b.addBox(0, 0.78, -0.55, 0.96, 0.20, 3.20, 1, 0.50);
-  b.addBox(-1.08, 0.74, 0.70, 0.18, 0.22, 0.62, 8, 0.84); // diesel tank L
-  b.addBox( 1.08, 0.74, 0.70, 0.18, 0.22, 0.62, 1, 0.65); // air tanks / battery box R
+  b.addCylinderZ(-1.08, 0.74, 0.70, 0.22, 0.0, 0.62, 14, 8, 0.88); // round diesel tank L!
+  b.addCylinderZ( 1.06, 0.66, 0.70, 0.11, 0.0, 0.52, 10, 1, 0.68); // air tank 1 R
+  b.addCylinderZ( 1.06, 0.88, 0.70, 0.11, 0.0, 0.52, 10, 1, 0.68); // air tank 2 R
+
+  // Visible Chrome Hydraulic Hoist Cylinder behind cab!
+  b.addTube([0, 0.98, 1.44], [0, 2.55, 1.38], 0.095, 0.075, 12, 8, 0.94);
 
   // Heavy steel ribbed dump hopper (z = -3.72..+1.36) + canopy brow over cab!
-  b.addBox(0, 1.16, -1.18, 1.22, 0.14, 2.54, 1, 0.62); // hopper floor
-  b.addBox(-1.18, 1.92, -1.18, 0.08, 0.68, 2.54, 0, 0.90); // left dump wall
-  b.addBox( 1.18, 1.92, -1.18, 0.08, 0.68, 2.54, 0, 0.90); // right dump wall
-  b.addBox( 0.00, 1.92,  1.32, 1.22, 0.68, 0.08, 0, 0.88); // front bulkhead
-  b.addBox( 0.00, 1.92, -3.68, 1.22, 0.68, 0.08, 0, 0.88); // rear tailgate
-  b.addBox( 0.00, 2.72,  1.62, 1.18, 0.06, 0.42, 0, 0.92); // cab-protector brow
-  // Vertical reinforcing ribs along dump walls (unmistakable gravel truck look!)
+  b.addBox(0, 1.16, -1.18, 1.22, 0.14, 2.54, 1, 0.62);
+  b.addBox(-1.18, 1.92, -1.18, 0.08, 0.68, 2.54, 0, 0.90);
+  b.addBox( 1.18, 1.92, -1.18, 0.08, 0.68, 2.54, 0, 0.90);
+  b.addBox( 0.00, 1.92,  1.32, 1.22, 0.68, 0.08, 0, 0.88);
+  b.addBox( 0.00, 1.92, -3.68, 1.22, 0.68, 0.08, 0, 0.88);
+  b.addBox( 0.00, 2.72,  1.62, 1.18, 0.06, 0.42, 0, 0.92);
   for (const rz of [-3.1, -2.1, -1.1, -0.1, 0.9]) {
     b.addBox(-1.25, 1.92, rz, 0.04, 0.64, 0.07, 1, 0.75);
     b.addBox( 1.25, 1.92, rz, 0.04, 0.64, 0.07, 1, 0.75);
   }
-  // Sculpted mound of dark mountain gravel inside the hopper!
   const gravel = [
     { z: -3.45, pts: [[0.0, 2.48], [0.92, 2.38], [1.08, 2.10]] },
     { z: -2.00, pts: [[0.0, 2.95], [0.85, 2.72], [1.08, 2.25]] },
@@ -632,16 +847,15 @@ function createDumpTruckMesh(gl) {
     { z:  1.05, pts: [[0.0, 2.45], [0.90, 2.35], [1.08, 2.10]] },
   ];
   b.addLoft(gravel, 3, 0.75, 0.95);
-  // Rear hazard bar, triple taillights, mudflaps & plate
-  b.addBox(0, 0.62, -3.72, 1.16, 0.12, 0.06, 7, 0.95); // yellow rear underrun bar
+  b.addBox(0, 0.62, -3.72, 1.16, 0.12, 0.06, 7, 0.95);
   b.addBox(-0.88, 0.96, -3.74, 0.24, 0.09, 0.03, 6, 1.0);
   b.addBox( 0.88, 0.96, -3.74, 0.24, 0.09, 0.03, 6, 1.0);
-  b.addBox(-0.98, 0.42, -3.48, 0.22, 0.26, 0.02, 1, 0.65); // mudflap L
-  b.addBox( 0.98, 0.42, -3.48, 0.22, 0.26, 0.02, 1, 0.65); // mudflap R
+  b.addBox(-0.98, 0.42, -3.48, 0.22, 0.26, 0.02, 1, 0.65);
+  b.addBox( 0.98, 0.42, -3.48, 0.22, 0.26, 0.02, 1, 0.65);
   b.addBox( 0.00, 0.96, -3.74, 0.22, 0.09, 0.015, 5, 0.92);
 
   const wFront = buildWheelMesh(gl, 0.54, 0.30, 0.17, 6, 8);
-  const wDual  = buildWheelMesh(gl, 0.54, 0.30, 0.27, 6, 8); // wide dual rear truck tires!
+  const wDual  = buildDualWheelMesh(gl, 0.54, 0.30, 0.28, 8); // split dual rear tires!
   return {
     body: uploadMesh(gl, b.build()),
     wheel: wFront,
@@ -656,58 +870,74 @@ function createDumpTruckMesh(gl) {
   };
 }
 
-// ===== 7) 6x4 HEAVY FREIGHT / BOX TRUCK (重型物流大卡車: 高車廂 + 導流罩 + 3軸6輪!) =====
+// ===== 7) 6x4 HEAVY FREIGHT / BOX TRUCK (Fuso Super Great 物流大卡車: 曲面導流罩 + 冷凍廂條紋 + 雙後胎!) =====
 function createBigBoxTruckMesh(gl) {
   const b = makeBuilder();
-  // Heavy cab-over front tractor cabin (z = +1.90..+4.02)
-  b.addBox(0, 1.48,  2.98, 1.18, 0.62, 1.00, 0, 0.92);
-  b.addBox(0, 2.34,  2.90, 1.13, 0.34, 0.92, 2, 0.94);
-  b.addBox(0, 2.76,  2.88, 1.16, 0.12, 0.96, 0, 0.98);
-  // Aerodynamic roof wind fairing sloping smoothly up to cargo box!
-  b.addBoxRotX(0, 3.16, 2.55, 1.12, 0.10, 0.72, -0.52, 0, 0.96);
-  // Heavy front bumper, grille, twin HID headlights, amber roof markers & mirrors
-  b.addBox(0, 0.68,  4.04, 1.22, 0.20, 0.12, 1, 0.68);
-  b.addBox(0, 1.38,  4.00, 0.86, 0.34, 0.04, 1, 0.60);
-  b.addBox(0, 1.42,  4.03, 0.78, 0.04, 0.02, 8, 0.95);
-  b.addBox(-0.92, 0.72, 4.08, 0.18, 0.09, 0.03, 5, 1.0);
-  b.addBox( 0.92, 0.72, 4.08, 0.18, 0.09, 0.03, 5, 1.0);
-  b.addBox(-1.08, 1.02, 4.02, 0.08, 0.10, 0.03, 7, 1.0);
-  b.addBox( 1.08, 1.02, 4.02, 0.08, 0.10, 0.03, 7, 1.0);
-  b.addBox(-1.32, 2.15, 3.38, 0.08, 0.24, 0.08, 1, 0.86);
-  b.addBox( 1.32, 2.15, 3.38, 0.08, 0.24, 0.08, 1, 0.86);
+  addHeavyCabShell(b, 0.28);
 
-  // Chassis frame + side underrun aluminum safety rails
+  // Sculpted 3-station Curved Aerodynamic Roof Wind Fairing seamlessly bridging cab to box!
+  const fairingLoft = [
+    { z: 1.94, pts: [[0.0, 3.52], [1.14, 3.50], [1.16, 2.86]] },
+    { z: 2.68, pts: [[0.0, 3.32], [1.06, 3.28], [1.14, 2.86]] },
+    { z: 3.42, pts: [[0.0, 2.88], [0.96, 2.86], [1.08, 2.84]] },
+  ];
+  b.addLoft(fairingLoft, 0, 0.85, 1.0);
+
+  // Heavy front bumper, wide Fuso chrome grille, twin HID headlights & corner blinkers
+  b.addBox(0, 0.68,  4.06, 1.22, 0.20, 0.12, 1, 0.68);
+  b.addBox(0, 1.38,  4.03, 0.90, 0.36, 0.04, 1, 0.58);
+  for (const gy of [1.54, 1.38, 1.22]) {
+    b.addBox(0, gy, 4.06, 0.82, 0.036, 0.02, 8, 0.96);
+  }
+  b.addBox(-0.92, 0.72, 4.10, 0.18, 0.09, 0.03, 5, 1.0);
+  b.addBox( 0.92, 0.72, 4.10, 0.18, 0.09, 0.03, 5, 1.0);
+  b.addBox(-1.08, 1.04, 4.04, 0.08, 0.10, 0.03, 7, 1.0);
+  b.addBox( 1.08, 1.04, 4.04, 0.08, 0.10, 0.03, 7, 1.0);
+
+  // Chassis frame + twin horizontal aluminum side underrun bars + tandem wheel mudguards!
   b.addBox(0, 0.78, -0.58, 0.96, 0.20, 3.45, 1, 0.50);
-  b.addBox(-1.20, 0.68, 0.25, 0.04, 0.16, 1.25, 8, 0.88);
-  b.addBox( 1.20, 0.68, 0.25, 0.04, 0.16, 1.25, 8, 0.88);
+  for (const s of [-1, 1]) {
+    b.addBox(s * 1.20, 0.78, 0.25, 0.035, 0.06, 1.25, 8, 0.90);
+    b.addBox(s * 1.20, 0.58, 0.25, 0.035, 0.06, 1.25, 8, 0.90);
+    b.addBox(s * 1.18, 1.10, -2.06, 0.14, 0.04, 1.28, 1, 0.68); // tandem wheel mudguard top
+  }
 
   // Towering Refrigerated / Logistics Cargo Van Body (z = -4.08..+1.78, top y = 3.56m!)
-  b.addBox(0, 2.30, -1.15, 1.24, 1.22, 2.92, 8, 0.94); // crisp bright metallic/white alloy cargo box
-  // Painted accent stripe running along both sides of the cargo box!
+  b.addBox(0, 2.30, -1.15, 1.24, 1.22, 2.92, 8, 0.94);
+  // Painted corporate stripe + corrugated vertical panel seams + top/bottom aluminum trim rails!
   b.addBox(-1.255, 2.18, -1.15, 0.015, 0.24, 2.86, 0, 0.96);
   b.addBox( 1.255, 2.18, -1.15, 0.015, 0.24, 2.86, 0, 0.96);
+  b.addBox(-1.25, 3.50, -1.15, 0.025, 0.04, 2.92, 1, 0.75);
+  b.addBox( 1.25, 3.50, -1.15, 0.025, 0.04, 2.92, 1, 0.75);
+  for (const rz of [-3.5, -2.5, -1.5, -0.5, 0.5, 1.4]) {
+    b.addBox(-1.25, 2.30, rz, 0.012, 1.16, 0.025, 8, 0.84);
+    b.addBox( 1.25, 2.30, rz, 0.012, 1.16, 0.025, 8, 0.84);
+  }
+
   // Front-mounted reefer (冷凍機組) unit peeking above cab fairing
   b.addBox(0, 3.22, 1.88, 0.76, 0.28, 0.22, 1, 0.78);
   b.addBox(0, 3.24, 2.00, 0.54, 0.18, 0.04, 8, 0.92);
-  // Rear double-door seam + 4 chrome locking rods + upper red marker lamps + rear taillights!
+
+  // Rear double-door seam + 4 cylindrical chrome locking rods + rubber dock bumpers + lights!
   b.addBox( 0.00, 2.30, -4.09, 0.02, 1.18, 0.02, 1, 0.55);
   for (const rx of [-0.46, -0.18, 0.18, 0.46]) {
-    b.addBox(rx, 2.30, -4.10, 0.02, 1.14, 0.02, 8, 0.95);
+    b.addTube([rx, 1.16, -4.11], [rx, 3.44, -4.11], 0.018, 0.018, 8, 8, 0.95);
   }
-  // Upper corner clearance lights (iconic at night on Beiyi!) + amber side markers
+  b.addBox(-1.02, 1.10, -4.12, 0.08, 0.12, 0.06, 1, 0.65); // rubber dock bumper L
+  b.addBox( 1.02, 1.10, -4.12, 0.08, 0.12, 0.06, 1, 0.65); // rubber dock bumper R
   b.addBox(-1.14, 3.44, -4.09, 0.08, 0.05, 0.02, 6, 1.0);
   b.addBox( 1.14, 3.44, -4.09, 0.08, 0.05, 0.02, 6, 1.0);
   for (const mz of [-3.4, -1.2, 1.0]) {
     b.addBox(-1.26, 1.14, mz, 0.02, 0.04, 0.08, 7, 1.0);
     b.addBox( 1.26, 1.14, mz, 0.02, 0.04, 0.08, 7, 1.0);
   }
-  b.addBox(0, 0.64, -4.08, 1.18, 0.12, 0.06, 1, 0.70); // rear steel underrun bumper
+  b.addBox(0, 0.64, -4.08, 1.18, 0.12, 0.06, 1, 0.70);
   b.addBox(-0.88, 0.92, -4.10, 0.26, 0.09, 0.03, 6, 1.0);
   b.addBox( 0.88, 0.92, -4.10, 0.26, 0.09, 0.03, 6, 1.0);
   b.addBox( 0.00, 0.90, -4.10, 0.22, 0.09, 0.015, 5, 0.92);
 
   const wFront = buildWheelMesh(gl, 0.54, 0.30, 0.17, 6, 8);
-  const wDual  = buildWheelMesh(gl, 0.54, 0.30, 0.27, 6, 8);
+  const wDual  = buildDualWheelMesh(gl, 0.54, 0.30, 0.28, 8); // split dual rear tires!
   return {
     body: uploadMesh(gl, b.build()),
     wheel: wFront,
