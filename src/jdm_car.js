@@ -1059,16 +1059,17 @@ function createBigBoxTruckMesh(gl) {
 
 export const VEHICLE_SPECS = [
   {
-    id: 'jdm', icon: '🏎', name: 'JDM 雙門跑車', short: 'JDM 跑車',
+    id: 'jdm', icon: '🏎', name: 'Nissan GT-R R35 NISMO', short: 'GT-R R35',
     isMoto: false, isCvt: false, hasTurbo: true, driftAllow: true, audioType: 'jdm',
-    halfW: 1.04, halfL: 2.40, wheelR: 0.33, wheelbase: 2.68,
-    gearRatios: [3.15, 2.08, 1.48, 1.12, 0.90, 0.74],
-    gearMaxV:   [13.5, 21.8, 30.8, 40.5, 49.5, 56.0],
-    redline: 8400, idleRpm: 1050, maxSpeed: 52.0, accelBase: 4.35, brakeDecel: 12.2,
-    maxLatA: 9.8, driftLatA: 14.0, baseLock: 0.32,
-    maxLean: 0, maxRoll: 0.075, rollGain: 0.042,
-    camBack: 5.4, camBackPort: 6.9, camHigh: 1.95, camHighPort: 2.65, eyeY: 1.18,
-    hoodZ: 0.94, hoodY: 1.16, hoodShowMesh: true,
+    glbUrl: './assets/cars/nissan_gtr_r35.glb',
+    halfW: 1.05, halfL: 2.39, wheelR: 0.36, wheelbase: 2.76,
+    gearRatios: [3.20, 2.15, 1.52, 1.15, 0.91, 0.75],
+    gearMaxV:   [14.5, 23.5, 33.0, 43.0, 52.0, 61.0],
+    redline: 7100, idleRpm: 920, maxSpeed: 58.0, accelBase: 5.45, brakeDecel: 13.4,
+    maxLatA: 10.6, driftLatA: 14.8, baseLock: 0.32,
+    maxLean: 0, maxRoll: 0.068, rollGain: 0.038,
+    camBack: 5.4, camBackPort: 6.9, camHigh: 1.92, camHighPort: 2.62, eyeY: 1.13,
+    hoodZ: 0.94, hoodY: 1.12, hoodShowMesh: true,
   },
   {
     id: 'superbike', icon: '🏍', name: '公升級重機 1000cc', short: '公升重機',

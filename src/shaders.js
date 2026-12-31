@@ -1195,7 +1195,7 @@ void main(){
 }
 `;
 
-// ======================== JDM SPORTS CAR PBR CLEARCOAT SHADER ========================
+// ======================== JDM / GLB SPORTS CAR PBR CLEARCOAT SHADER ========================
 export const CAR_VS = HEAD + `
 layout(location=0) in vec3 aPos;
 layout(location=1) in vec3 aNrm;
@@ -1203,8 +1203,11 @@ layout(location=2) in vec2 aMatAo; // x: matID, y: baked AO
 uniform mat4 uViewProj;
 uniform vec3 uPos;
 uniform mat3 uRot;
-uniform vec4 uWheelPiv; // xyz hub offset, w=1 if wheel
+uniform vec4 uWheelPiv; // xyz hub offset, w=1 if wheel/brake
 uniform vec2 uWheelSpin;// x: spin, y: steer
+uniform vec4 uSteerPiv; // xyz steering wheel hub, w=1 if steering wheel
+uniform float uSteerRot;// steering wheel rotation angle (rad)
+uniform float uMirrorX; // +1.0 = LHD, -1.0 = RHD mirror (for unified GLB cockpit!)
 out vec3 vWorld;
 out vec3 vNrm;
 out vec3 vLocal;
@@ -1226,7 +1229,20 @@ void main(){
     p.xz = vec2(p.x * ct + p.z * st, -p.x * st + p.z * ct);
     n.xz = vec2(n.x * ct + n.z * st, -n.x * st + n.z * ct);
     p += uWheelPiv.xyz;
+  } else if (uSteerPiv.w > 0.5) {
+    // Rotate steering wheel smoothly around R35's 19.5-deg tilted steering column axis!
+    const float ct = 0.94275, st = 0.33349; // cos/sin(0.34 rad)
+    vec3 u = vec3(p.x, p.y * ct + p.z * st, -p.y * st + p.z * ct);
+    vec3 un = vec3(n.x, n.y * ct + n.z * st, -n.y * st + n.z * ct);
+    float cr = cos(uSteerRot), sr = sin(uSteerRot);
+    u.xy = vec2(u.x * cr - u.y * sr, u.x * sr + u.y * cr);
+    un.xy = vec2(un.x * cr - un.y * sr, un.x * sr + un.y * cr);
+    p = vec3(u.x, u.y * ct - u.z * st, u.y * st + u.z * ct) + uSteerPiv.xyz;
+    n = vec3(un.x, un.y * ct - un.z * st, un.y * st + un.z * ct);
   }
+  float mx = abs(uMirrorX) > 0.5 ? sign(uMirrorX) : 1.0;
+  p.x *= mx;
+  n.x *= mx;
   vLocal = p;
   vWorld = uPos + uRot * p;
   vNrm = normalize(uRot * n);
@@ -1245,6 +1261,7 @@ in vec2 vMatAo;
 in float vIsWheel;
 uniform vec3 uPaint;
 uniform vec3 uPaintAccent;
+uniform float uGlassPass;
 out vec4 o;
 
 // Material IDs:
@@ -1258,6 +1275,10 @@ out vec4 o;
 // 7: amber fog lights / turn signals (faceted amber optics)
 // 8: burnt titanium exhaust / mirror chrome
 // 9: cross-drilled brake rotor (glows cherry-orange under hard downhill braking!)
+// 10: NISMO crimson red Alcantara / aero pinstripes / Recaro seat bolsters
+// 11: dark charcoal Alcantara / leather cabin interior
+// 12: gloss piano-black interior trim / mirror housing
+// 13: Brembo metallic gold brake calipers
 void main(){
   vec3 toF = vWorld - uCam;
   float dist = length(toF);
@@ -1450,16 +1471,50 @@ void main(){
     col = eSharp * metalTint * (0.72 + 0.42 * F) * aoR + metalTint * (sun + amb) * 0.28
         + uSunCol * sunSpec * 0.28 * carSunVis * sunDay
         + vec3(3.8, 1.25, 0.25) * uCarLights.w * tipZone;
-  } else {
+  } else if (m < 9.5) {
     // --- Cross-Drilled Brake Rotor (brushed radial grain + glowing cherry-red downhill heat!) ---
     float rr = length(vRest.yz);
     float brushed = 0.86 + 0.14 * cos(rr * 640.0) * (1.0 - smoothstep(0.003, 0.014, gPx));
     col = vec3(0.32, 0.33, 0.36) * brushed * (sun + amb + eBroad * 0.6)
         + vec3(3.1, 0.48, 0.05) * uCarLights.y * sat(uCarLights.z / 28.0);
+  } else if (m < 10.5) {
+    // --- NISMO Crimson Red Alcantara / Recaro Seat Bolsters / Aero Red Pinstripe ---
+    float F = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
+    float grain = 0.92 + 0.08 * vnoise(vRest.xz * 240.0 + vRest.y * 190.0);
+    vec3 redAlb = vec3(0.76, 0.038, 0.042) * grain;
+    col = redAlb * (sun + amb * 1.15) * (0.78 + 0.22 * ndv)
+        + eBroad * mix(redAlb, vec3(0.95, 0.25, 0.25), F) * 0.28 * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 48.0) * 0.35 * carSunVis * sunDay;
+  } else if (m < 11.5) {
+    // --- Dark Charcoal Alcantara / Stitched Leather Cabin Interior ---
+    float F = 0.04 + 0.96 * pow(1.0 - ndv, 3.8);
+    float grain = 0.90 + 0.10 * vnoise(vRest.xz * 210.0 + vRest.y * 210.0);
+    vec3 cabAlb = vec3(0.048, 0.050, 0.056) * grain;
+    // Soft cabin ambient bounce so R35 interior is richly legible both inside and through glass!
+    vec3 cabAmb = amb * 1.35 + vec3(0.022, 0.025, 0.032) * (0.6 + 0.4 * ao);
+    col = cabAlb * (sun * 0.85 + cabAmb) + eBroad * 0.16 * F * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 26.0) * 0.16 * carSunVis * sunDay;
+  } else if (m < 12.5) {
+    // --- Gloss Piano-Black Console / Mirror Housing / Window Pillars ---
+    float F = 0.05 + 0.95 * pow(1.0 - ndv, 4.8);
+    col = vec3(0.016, 0.018, 0.022) * (sun + amb) + eSharp * (0.24 + 0.82 * F) * aoR
+        + uSunCol * pow(rs, 220.0) * 1.4 * carSunVis * sunDay;
+  } else {
+    // --- Brembo Metallic Gold / Amber Racing Brake Caliper ---
+    float F = 0.12 + 0.88 * pow(1.0 - ndv, 4.0);
+    vec3 gold = vec3(0.84, 0.56, 0.10);
+    col = gold * (sun + amb) * 0.72 + eMid * mix(gold, vec3(1.0, 0.88, 0.55), F) * 0.65 * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 96.0) * 1.2 * carSunVis * sunDay;
   }
 
   col = applyHaze(col, rd, dist, vWorld.y);
-  o = vec4(col, 1.0);
+  float alpha = 1.0;
+  if (uGlassPass > 0.5 && m > 1.5 && m < 2.5) {
+    // Physical tinted glass transparency: clearly reveals the 1:1 R35 interior through the windows!
+    float Fg = 0.08 + 0.92 * pow(1.0 - ndv, 4.5);
+    alpha = clamp(0.28 + 0.62 * Fg, 0.28, 0.90);
+  }
+  o = vec4(col, alpha);
 }
 `;
 
@@ -1850,10 +1905,15 @@ void main(){
   float matId = vMeta.z;
   float ao = vCol.a;
 
-  // 1) Live Digital Instrument Cluster (always upright left-to-right in both LHD & RHD!)
-  if (matId > 4.5 && matId < 5.5) {
-    vec2 cuv = (uMirrorX < 0.0) ? vec2(1.0 - vMeta.x, vMeta.y) : vMeta.xy;
-    vec4 ct = texture(uClusterTex, cuv);
+  // 1) Live Digital Instrument Cluster & R35 Polyphony Digital MFD (always upright left-to-right in both LHD & RHD!)
+  if ((matId > 4.5 && matId < 5.5) || matId > 8.5) {
+    float cx = vMeta.x;
+    if (uMirrorX < 0.0) {
+      if (matId < 5.5)      cx = 1.0 - cx; // full-width [0..1] cluster
+      else if (matId < 9.5) cx = 0.5 - cx; // R35 NISMO cluster [0..0.5]
+      else                  cx = 1.5 - cx; // R35 Polyphony MFD [0.5..1.0]
+    }
+    vec4 ct = texture(uClusterTex, vec2(clamp(cx, 0.001, 0.999), vMeta.y));
     vec3 screenCol = pow(max(ct.rgb, vec3(0.005)), vec3(1.65)) * mix(1.35, 1.05, uAtmo.y);
     float fres = pow(1.0 - max(dot(N, V), 0.0), 4.0);
     screenCol += (uSkyHorizon * 0.14 + vec3(0.04)) * fres * (1.0 - uAtmo.y * 0.7);
@@ -1862,7 +1922,7 @@ void main(){
   }
 
   // 2) Live Rearview & Adjustable Left/Right Side Mirror Glass (6=center, 7=driver-side, 8=passenger-side)
-  if (matId > 5.5) {
+  if (matId > 5.5 && matId < 8.5) {
     float mx = (uMirrorX < 0.0) ? vMeta.x : (1.0 - vMeta.x);
     vec2 muv = vec2(mx, 1.0 - vMeta.y);
     bool isPhysLeft  = (uMirrorX > 0.0) ? (matId > 6.5 && matId < 7.5) : (matId > 7.5);

@@ -12,6 +12,7 @@ ORDER = [
     'src/glx.js',
     'src/shaders.js',
     'src/jdm_car.js',
+    'src/glb_car.js',
     'src/road_world.js',
     'src/physics.js',
     'src/audio.js',
@@ -31,7 +32,7 @@ chunks = []
 for rel in ORDER:
     with open(os.path.join(ROOT, rel), 'r', encoding='utf-8') as f:
         chunks.append(f'// === {rel} ===\n' + strip_module_syntax(f.read()))
-chunks.append('\nbootBeiyiGame();\n')
+chunks.append('\nwindow.__BEIYI_STANDALONE__ = true;\nbootBeiyiGame();\n')
 
 bundle_js = '\n'.join(chunks)
 

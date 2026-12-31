@@ -1,7 +1,7 @@
 # 《台9線 北宜公路 3D 山道駕駛模擬器（Roadway）》產品與技術規格書
 
-> **基準版本**：`v29.0`（參考 Low Sun 導入即時動態環境立方體貼圖反射＋雙層金油金屬烤漆/雪花微粒/車身水珠＋Catmull-Rom 細分與實體輪拱 0 破圖建模＋擬真雨天積水漣漪/輪胎水霧/折射雨滴/雨聲胎噪＋OSM 實址四類精細台灣建築與程序化立面著色器）  
-> **最後更新**：2026-12-30  
+> **基準版本**：`v30.0`（主角跑車正式升級為 1:1 實車比例 **Nissan GT-R R35 NISMO `.glb`** 模型＋純原生零依賴 WebGL 2 GLB 載入器＋**車外與第一人稱內裝 100% 統一實車座艙**，含可即時轉動 R35 NISMO 麂皮三幅方向盤、紅底轉速儀表＋Polyphony Digital GT-R MFD 動態遙測螢幕、左/中/右即時後照鏡、左右駕無縫鏡像與擋風玻璃雨刷精準裁切）  
+> **最後更新**：2026-12-31  
 > **專案路徑**：`/home/antigravity/beiyi-touge/`  
 > **線上遊玩網址**：https://alandrea1209.github.io/roadway/  
 > **GitHub 儲存庫**：https://github.com/Alandrea1209/roadway
@@ -544,6 +544,22 @@ git push origin main
      - **山區浪板鐵皮屋/茶廠**：雙斜坡浪板屋頂＋法線凹凸紋＋輕微鏽蝕、雨棚、滑門與屋頂通風球。
      - **現代山景農舍/民宿**：石材基座、大面玻璃觀景陽台與斜瓦屋頂。
    - 同步精修**台電高壓輸電鐵塔**（錐形四腳＋全 4 面交叉 X 型鋼構斜撐＋3 層桁架橫擔與礙子串）及**石牌縣界公園**（雙層金面棧台涼亭、木欄杆、鋼管遮雨棚攤販與雙層石座紀念碑）。
+
+### 11.2 v30.0 主角跑車 Nissan GT-R R35 NISMO `.glb` 實車建模與內外統一座艙規格
+
+1. **離線 GLB 拆件與優化管線（`scripts/build_gtr_r35_glb.mjs` → `assets/cars/nissan_gtr_r35.glb`）**：
+   - 來源採實尺公制 **Nissan GT-R R35 NISMO**（`4.777m × 2.164m × 1.383m`、軸距 `2.762m`），離線解碼 Draco 並轉換至遊戲座標系（`+X` 右、`+Y` 上、`+Z` 前、輪胎貼地 `yMin = 0`），輸出標準非壓縮 glTF 2.0 二進位檔（**2.97 MB / 178,476 三角面**，執行期 **0 Draco / 0 Three.js 依賴**）。
+   - 拆分為 12 個可獨立驅動之標準 glTF 節點：`body_opaque`（車體與 1:1 完整實車內裝）、`glass_windshield`（前擋玻璃）、`glass_other`（側窗/後窗/燈殼）、`steering_wheel`（R35 NISMO 麂皮三幅方向盤含紅 12 點定位環、GT-R 徽章、碳纖換檔撥片，軸心 `[-0.352, 0.858, 0.398]`）、`wheel_FL/FR/RL/RR`（四輪鍛造鋁圈＋熱熔胎，隨車速轉動與前輪轉向）及 `brake_FL/FR/RL/RR`（固定式打孔 Brembo 煞車碟＋金色卡鉗）。
+   - 補足高精細近距座艙細節：圓拱 NISMO 紅縫線儀表罩、霧黑中控 MFD 遮光罩、4 顆 16 邊圓形渦輪出風口、低重心碳纖維中央鞍座（含 3 顆 R-Mode 設定撥片、紅色引擎啟動鈕、6DCT 排檔座）、無框霧黑車內後視鏡與全包覆深炭灰麂皮車頂內篷。
+2. **零依賴純 WebGL 2 GLB 載入與著色（`src/glb_car.js` + `src/shaders.js`）**：
+   - `GlbCarModel` 直接解析 glTF 2.0 Binary bufferViews／accessors 並對應 14 組語意材質（`0..13`，新增 `10: nismo_red` 紅縫線與下擾流飾條、`11: interior_dark` 麂皮內裝、`12: piano_black`、`13: caliper_gold` 金色卡鉗）。
+   - 車外視角透過 `uGlassPass` 菲涅耳半透明隔熱玻璃（`alpha ∈ [0.28, 0.90]`）直接透視真實 R35 車室座椅、方向盤與儀表；陰影通道（Pass 0）直接由 GLB 車體與四輪投射即時陰影。
+3. **車外與第一人稱座艙 100% 統一渲染（`src/main.js` Pass 1.5 + `src/cockpit3d.js` `jdm_r35`）**：
+   - 第一人稱（含車庫坐姿預覽）直接於真實 R35 駕駛眼位（`[-0.352 * mirrorX, 1.135, -0.255]`）渲染**同一組 `GlbCarModel` 車體與旋轉方向盤**（關閉前擋玻璃以保持絕對清晰），緊接疊加 `jdm_r35` 即時自發光螢幕與後照鏡（無第二次清深度）：
+     - 左半圖集（`matId = 9`）：**R35 NISMO 紅底轉速表＋340 km/h 時速表＋R-MODE 檔位**。
+     - 右半圖集（`matId = 10`）：**經典 Polyphony Digital GT-R 中控 MFD**（即時渦輪增壓錶、油門開度、ATTESA E-TS AWD 前後扭力分配、油水溫與動態 G 值儀）。
+     - 左／中／右即時後照鏡完全齊平於 R35 GLB 原生後視鏡框內，並支援左駕（`uMirrorX = +1`）／右駕（`uMirrorX = -1`）鏡像且螢幕文字自動維持由左至右正向可讀、雨刷與雨滴嚴格裁切於 R35 前擋內框。
+   - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.45 MB < 2.0 MB**）注入 `window.__BEIYI_STANDALONE__ = true` 自動回退純程式網格，維持 `0` 主控台錯誤。
 
 ---
 

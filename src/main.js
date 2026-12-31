@@ -1,21 +1,22 @@
 // Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
 // pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
 
-import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20261230v31';
+import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20261231v32';
 import {
   SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
   ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, BUILDING_VS, BUILDING_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
   SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20261230v31';
+} from './shaders.js?v=20261231v32';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
-import { BeiyiWorld } from './road_world.js?v=20261230v31';
-import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20261230v31';
-import { JdmPhysics } from './physics.js?v=20261230v31';
-import { JdmAudio } from './audio.js?v=20261230v31';
+import { BeiyiWorld } from './road_world.js?v=20261231v32';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20261231v32';
+import { GlbCarModel } from './glb_car.js?v=20261231v32';
+import { JdmPhysics } from './physics.js?v=20261231v32';
+import { JdmAudio } from './audio.js?v=20261231v32';
 import { buildCockpitMarkup } from './cockpits.js';
-import { createCockpitFleet3D } from './cockpit3d.js?v=20261230v31';
+import { createCockpitFleet3D } from './cockpit3d.js?v=20261231v32';
 
 function invert4(out, m) {
   const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
@@ -188,6 +189,16 @@ export function bootBeiyiGame() {
   let gpu = world.buildGPU(gl, () => { sceneDirty = true; });
   setLoadProgress(82, '建置 7 款 3D 車輛、座艙與雙向車流...');
   const fleet = createVehicleFleet(gl);
+  const heroGlb = new GlbCarModel(gl);
+  const glbUrl = VEHICLE_SPECS[0]?.glbUrl;
+  if (glbUrl && !window.__BEIYI_STANDALONE__ && window.location.protocol !== 'file:') {
+    heroGlb.load(glbUrl).then(() => {
+      fleet[0].glb = heroGlb;
+      sceneDirty = true;
+    }).catch((err) => {
+      console.warn('Nissan GT-R R35 GLB unavailable, using procedural mesh:', err?.message || err);
+    });
+  }
   const cockpit3D = createCockpitFleet3D(gl);
   let vehicleIdx = 0;
   const phys = new JdmPhysics(world, VEHICLE_SPECS[0]);
@@ -3517,6 +3528,8 @@ export function bootBeiyiGame() {
     setWiper(m) { wiperMode = ((m % 4) + 4) % 4; wiperWait = 0; syncUI(); },
     setHorn(on) { audio.setHorn(!!on, phys.spec.audioType); },
     startDrive() { startDriveFromMenu(); },
+    glbReady() { return !!(fleet[0].glb && fleet[0].glb.ready); },
+    glbTris() { return fleet[0].glb ? fleet[0].glb.tris : 0; },
   };
 
   // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
@@ -3605,7 +3618,12 @@ export function bootBeiyiGame() {
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
 
     if (trafficOn) {
-      P.car.use().set('uViewProj', mirVpM);
+      P.car.use()
+        .set('uViewProj', mirVpM)
+        .set('uMirrorX', 1.0)
+        .set('uSteerPiv', 0, 0, 0, 0)
+        .set('uSteerRot', 0.0)
+        .set('uGlassPass', 0.0);
       setCommonUniforms(P.car, tm, tSecNow, mEye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 220) continue;
@@ -3762,24 +3780,43 @@ export function bootBeiyiGame() {
         .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
         .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
         .set('uWheelPiv', 0, 0, 0, 0)
-        .set('uWheelSpin', 0, 0);
+        .set('uWheelSpin', 0, 0)
+        .set('uMirrorX', 1.0)
+        .set('uSteerPiv', 0, 0, 0, 0)
+        .set('uSteerRot', 0.0)
+        .set('uGlassPass', 0.0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
-      gl.bindVertexArray(vMesh.body.vao);
-      gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+      if (vMesh.glb && vMesh.glb.ready) {
+        vMesh.glb.render(P.car, {
+          wheelSpin: phys.wheelSpin,
+          steer: phys.steer,
+          mirrorX: seatCfg.driveSide || 1,
+          skipWindshield: false,
+          interiorOnly: false,
+        });
+      } else {
+        gl.bindVertexArray(vMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
 
-      for (const w of vMesh.wheels) {
-        const wm = w.mesh || vMesh.wheel;
-        gl.bindVertexArray(wm.vao);
-        P.car.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
-        P.car.set('uWheelSpin', phys.wheelSpin, w.front ? phys.steer * 0.9 : 0);
-        gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+        for (const w of vMesh.wheels) {
+          const wm = w.mesh || vMesh.wheel;
+          gl.bindVertexArray(wm.vao);
+          P.car.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
+          P.car.set('uWheelSpin', phys.wheelSpin, w.front ? phys.steer * 0.9 : 0);
+          gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+        }
       }
     }
 
     // Nearby mixed two-way Beiyi mountain traffic (convoys + in-lane overtaking motorcycles!)
     if (trafficOn) {
       const tRot = trafficRotM;
-      P.car.use().set('uViewProj', vpM);
+      P.car.use()
+        .set('uViewProj', vpM)
+        .set('uMirrorX', 1.0)
+        .set('uSteerPiv', 0, 0, 0, 0)
+        .set('uSteerRot', 0.0)
+        .set('uGlassPass', 0.0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 420) continue;
@@ -3851,7 +3888,8 @@ export function bootBeiyiGame() {
 
     // ========= PASS 1.5: TRUE 3D LIT FIRST-PERSON COCKPIT (CLOSE-RANGE DEPTH PASS) =========
     if (drawCockpit) {
-      const ck = cockpit3D.map[sp.id] || cockpit3D.map.jdm;
+      const useGlbCk = !!(sp.id === 'jdm' && vMesh.glb && vMesh.glb.ready && cockpit3D.map.jdm_r35);
+      const ck = useGlbCk ? cockpit3D.map.jdm_r35 : (cockpit3D.map[sp.id] || cockpit3D.map.jdm);
       if (ck) {
         gl.clear(gl.DEPTH_BUFFER_BIT);
         gl.enable(gl.DEPTH_TEST);
@@ -3909,6 +3947,34 @@ export function bootBeiyiGame() {
           lastWindshieldPoly = null;
         }
 
+        // Unified 1:1 Nissan GT-R R35 GLB interior (renders the EXACT SAME car mesh & steering wheel from inside the cabin!)
+        if (useGlbCk) {
+          const re = ck.r35Eye;
+          const carOffX = gLat - re[0] * mirrorX;
+          const carOffY = vibY + seatOffY - re[1];
+          const carOffZ = -gLong + seatOffZ - re[2];
+          const ckCarX = eye[0] + rx * carOffX + ux * carOffY + fx * carOffZ;
+          const ckCarY = eye[1] + ry * carOffX + uy * carOffY + fy * carOffZ;
+          const ckCarZ = eye[2] + rz * carOffX + uz * carOffY + fz * carOffZ;
+          trafficRotM[0] = rx; trafficRotM[1] = ry; trafficRotM[2] = rz;
+          trafficRotM[3] = ux; trafficRotM[4] = uy; trafficRotM[5] = uz;
+          trafficRotM[6] = fx; trafficRotM[7] = fy; trafficRotM[8] = fz;
+          P.car.use()
+            .set('uViewProj', ckVpM)
+            .set('uPos', ckCarX, ckCarY, ckCarZ)
+            .set('uRot', trafficRotM)
+            .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
+            .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2]);
+          setCommonUniforms(P.car, tm, tSecNow, eye);
+          vMesh.glb.render(P.car, {
+            wheelSpin: phys.wheelSpin,
+            steer: phys.steer,
+            mirrorX,
+            skipWindshield: true,
+            interiorOnly: true,
+          });
+        }
+
         P.cockpit.use()
           .set('uViewProj', ckVpM)
           .set('uCamPos', eye[0], eye[1], eye[2])
@@ -3926,18 +3992,20 @@ export function bootBeiyiGame() {
           .set('uRot', 0, 0, 0, 0);
         setCommonUniforms(P.cockpit, tm, tSecNow, eye);
 
-        // 1) 3D Cabin Shell / Dashboard / A-Pillars / Hood / Mirrors / Live TFT Cluster
+        // 1) 3D Cabin Shell / Dashboard / A-Pillars / Hood / Mirrors / Live TFT Cluster (or R35 live gauges/MFD/mirrors overlay)
         gl.bindVertexArray(ck.cabin.vao);
         gl.drawElements(gl.TRIANGLES, ck.cabin.count, gl.UNSIGNED_INT, 0);
 
-        // 2) Rotating 3D Steering Wheel + Racing Gloves (or Motorcycle Clip-Ons / Scooter Handlebar)
-        const wp = ck.wheelPivot;
-        P.cockpit
-          .set('uPivot', wp[0], wp[1], wp[2])
-          .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
-          .set('uRot', ck.isMoto ? 0 : (-phys.steer * 2.15 * mirrorX), 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
-        gl.bindVertexArray(ck.wheel.vao);
-        gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
+        // 2) Rotating 3D Steering Wheel + Racing Gloves (skip when GLB renders its own live-rotating R35 steering wheel!)
+        if (!ck.isGlbOverlay && ck.wheel && ck.wheel.count > 0) {
+          const wp = ck.wheelPivot;
+          P.cockpit
+            .set('uPivot', wp[0], wp[1], wp[2])
+            .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
+            .set('uRot', ck.isMoto ? 0 : (-phys.steer * 2.15 * mirrorX), 0, ck.isMoto ? phys.steer * 0.28 : 0, 0);
+          gl.bindVertexArray(ck.wheel.vao);
+          gl.drawElements(gl.TRIANGLES, ck.wheel.count, gl.UNSIGNED_INT, 0);
+        }
 
         // 3) Animated 6MT Shifter + Right Racing Glove (throws forward/back on gear changes!)
         if (ck.shifter) {
@@ -4108,11 +4176,12 @@ export function bootBeiyiGame() {
         camTgt[i] += (desTgt[i] - camTgt[i]) * kE;
       }
     } else if (useCockpitCam) {
-      // True Driver-Aligned First-Person POV (LHD = -0.36m left seat, RHD = +0.36m right seat, steering wheel dead-center!)
+      // True Driver-Aligned First-Person POV (LHD = left seat, RHD = right seat, steering wheel dead-center!)
       const seatY = seatCfg.yCm * 0.01;
       const seatZ = seatCfg.zCm * 0.01;
-      const fwdOff = (sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28)) + seatZ;
-      const sideOff = sp.isMoto ? 0.0 : (-0.36 * (seatCfg.driveSide || 1));
+      const isR35Glb = !!(sp.id === 'jdm' && fleet[0].glb && fleet[0].glb.ready);
+      const fwdOff = (isR35Glb ? -0.260 : (sp.halfL > 3.0 ? sp.halfL * 0.72 : (sp.isMoto ? 0.25 : 0.28))) + seatZ;
+      const sideOff = sp.isMoto ? 0.0 : ((isR35Glb ? -0.352 : -0.36) * (seatCfg.driveSide || 1));
       const eyeH = (sp.eyeY || 1.32) + seatY;
       camEye[0] = phys.pos[0] + phys.fwd[0] * fwdOff + phys.right[0] * sideOff + phys.up[0] * eyeH + shakeX * 0.26;
       camEye[1] = phys.pos[1] + phys.fwd[1] * fwdOff + phys.right[1] * sideOff + phys.up[1] * eyeH + shakeY * 0.26;
@@ -4241,13 +4310,17 @@ export function bootBeiyiGame() {
         .set('uPos', phys.pos[0], phys.pos[1], phys.pos[2])
         .set('uRot', phys.rotMat3)
         .set('uWheelPiv', 0, 0, 0, 0);
-      gl.bindVertexArray(vMesh.body.vao);
-      gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
-      for (const w of vMesh.wheels) {
-        const wm = w.mesh || vMesh.wheel;
-        gl.bindVertexArray(wm.vao);
-        P.shCar.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
-        gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+      if (vMesh.glb && vMesh.glb.ready) {
+        vMesh.glb.renderShadow(P.shCar);
+      } else {
+        gl.bindVertexArray(vMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+        for (const w of vMesh.wheels) {
+          const wm = w.mesh || vMesh.wheel;
+          gl.bindVertexArray(wm.vao);
+          P.shCar.set('uWheelPiv', w.piv[0], w.piv[1], w.piv[2], 1);
+          gl.drawElements(gl.TRIANGLES, wm.count, gl.UNSIGNED_INT, 0);
+        }
       }
       gl.disable(gl.POLYGON_OFFSET_FILL);
     }

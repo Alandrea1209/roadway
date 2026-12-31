@@ -927,11 +927,64 @@ function buildMotoCabin3D(gl, id) {
 }
 
 // =========================================================================================
-// FLEET FACTORY & 5 VEHICLE-SPECIFIC LIVE INSTRUMENT CLUSTER RENDERERS
+// NISSAN GT-R R35 NISMO GLB UNIFIED COCKPIT OVERLAY (EXACT MATCH TO nissan_gtr_r35.glb!)
+// Driver eye in R35 car coordinates: (-0.352, 1.130, -0.260) — LHD native; mirrored cleanly for RHD!
+// Renders ONLY the live dynamic surfaces mounted flush onto the actual R35 GLB cabin:
+//   1) R35 NISMO Red-Face Tachometer + 340 KM/H Speedo Cluster (UV x: 0.0..0.5)
+//   2) Iconic Polyphony Digital GT-R Center MFD Telemetry Screen (UV x: 0.5..1.0)
+//   3) Live Left / Right / Center Rear-View Mirror Glass aligned to R35 GLB mirror housings!
+// =========================================================================================
+function buildR35GlbOverlay(gl) {
+  const cab = makeCockpitBuilder();
+  const eyeX = -0.352, eyeY = 1.135, eyeZ = -0.255;
+  const rel = (x, y, z) => [x - eyeX, y - eyeY, z - eyeZ];
+
+  // 1) R35 NISMO Instrument Cluster Screen (sits cleanly inside curved R35 binnacle, visible through upper wheel arc!)
+  const cl = rel(-0.352, 0.948, 0.534);
+  cab.screenQuad(cl[0], cl[1], cl[2], 0.300, 0.122, 9, -0.06, 0.0, [0.0, 0.5, 0.0, 1.0]);
+
+  // 2) Iconic Polyphony Digital GT-R Center Multi-Function Display (MFD) flush in front of center pod backing!
+  const mfd = rel(0.000, 0.935, 0.526);
+  cab.screenQuad(mfd[0], mfd[1], mfd[2], 0.232, 0.132, 10, -0.10, 0.0, [0.5, 1.0, 0.0, 1.0]);
+
+  // 3) Live Center Rear-View Mirror Glass (flush 6mm in front of matte mirror housing at z=0.228, zero yaw clip!)
+  const cm = rel(0.000, 1.202, 0.222);
+  cab.screenQuad(cm[0], cm[1], cm[2], 0.194, 0.050, 6, 0.0, 0.0, [0.24, 0.76, 0.08, 0.92]);
+
+  // 4) Live Left & Right Side Mirror Glass (centered flush inside R35 GLB exterior wing mirror shells!)
+  const lm = rel(-0.860, 0.995, 0.220);
+  const rm = rel( 0.860, 0.995, 0.220);
+  cab.screenQuad(lm[0], lm[1], lm[2], 0.142, 0.082, 7, 0.0,  0.16, [0.04, 0.48, 0.12, 0.90]);
+  cab.screenQuad(rm[0], rm[1], rm[2], 0.142, 0.082, 8, 0.0, -0.16, [0.52, 0.96, 0.12, 0.90]);
+
+  // Empty wheel mesh placeholder (actual R35 steering wheel is rendered & rotated directly by GlbCarModel!)
+  const emptyW = makeCockpitBuilder();
+  return {
+    isMoto: false,
+    isGlbOverlay: true,
+    r35Eye: [eyeX, eyeY, eyeZ],
+    cabin: cab.upload(gl),
+    wheel: emptyW.upload(gl),
+    shifter: null,
+    wheelPivot: [0, 0, 0],
+    shifterPivot: [0, 0, 0],
+    // Exact R35 GLB windshield inner aperture for crisp raindrop & wiper clipping strictly below headliner!
+    windshield: {
+      tl: rel(-0.66, 1.245, 0.20),
+      tr: rel( 0.66, 1.245, 0.20),
+      br: rel( 0.68, 0.940, 0.84),
+      bl: rel(-0.68, 0.940, 0.84),
+    },
+  };
+}
+
+// =========================================================================================
+// FLEET FACTORY & VEHICLE-SPECIFIC LIVE INSTRUMENT CLUSTER + R35 MFD RENDERERS
 // =========================================================================================
 export function createCockpitFleet3D(gl) {
   const map = {
     jdm:       buildSportsCabin3D(gl),
+    jdm_r35:   buildR35GlbOverlay(gl),
     superbike: buildMotoCabin3D(gl, 'superbike'),
     scooter:   buildMotoCabin3D(gl, 'scooter'),
     suv:       buildSuvCabin3D(gl),
@@ -940,20 +993,26 @@ export function createCockpitFleet3D(gl) {
     bigtruck:  buildHeavyTruckCabin3D(gl, 'bigtruck'),
   };
 
-  // Live 256x128 Canvas2D Vehicle-Specific Instrument Cluster Texture!
+  // Live 512x128 Canvas2D Cluster + R35 Polyphony Digital MFD Telemetry Texture!
   const cv = document.createElement('canvas');
-  cv.width = 256; cv.height = 128;
+  cv.width = 512; cv.height = 128;
   const ctx = cv.getContext('2d');
   const clusterTex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, clusterTex);
   gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 256, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
+  gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 512, 128, 0, gl.RGBA, gl.UNSIGNED_BYTE, cv);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
 
-  function drawAnalogDial(cx, cy, r, frac, label, valStr, accent, redStart = 0.82) {
+  function drawAnalogDial(cx, cy, r, frac, label, valStr, accent, redStart = 0.82, faceBg = null) {
+    if (faceBg) {
+      ctx.fillStyle = faceBg;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r + 1, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.strokeStyle = '#334155';
     ctx.lineWidth = 4;
     ctx.beginPath();
@@ -996,7 +1055,7 @@ export function createCockpitFleet3D(gl) {
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     ctx.fillText(valStr, cx, cy + r * 0.50);
-    ctx.fillStyle = '#94a3b8';
+    ctx.fillStyle = '#cbd5e1';
     ctx.font = '700 9px sans-serif';
     ctx.fillText(label, cx, cy + r * 0.78);
   }
@@ -1009,15 +1068,20 @@ export function createCockpitFleet3D(gl) {
     const id = sp.id;
     const kmh = Math.round(Math.abs(phys.v) * 3.6);
     const gear = phys.v < -0.5 ? 'R' : (sp.isCvt ? 'D' : String(phys.gear));
-    const redline = sp.redline || 8400;
+    const redline = sp.redline || 7100;
     const rpmFrac = Math.max(0, Math.min(1, phys.rpm / redline));
     const isRed = rpmFrac > 0.86;
+
+    ctx.save();
+    if (id !== 'jdm') {
+      // Other 6 vehicles use full 0..1 UV -> scale 256x128 cleanly across 512x128
+      ctx.scale(2, 1);
+    }
 
     if (id === 'superbike') {
       // --- MOTOGP RACING TFT (14.5k RPM Sweeping Bar + Shift LEDs + Lean Gauge) ---
       ctx.fillStyle = '#04060d';
       ctx.fillRect(0, 0, 256, 128);
-      // Shift-light LED strip across top
       for (let i = 0; i < 10; i++) {
         const on = rpmFrac > 0.70 + i * 0.028;
         ctx.fillStyle = on ? (i >= 7 ? '#ef4444' : (i >= 4 ? '#facc15' : '#22c55e')) : '#1e293b';
@@ -1025,7 +1089,6 @@ export function createCockpitFleet3D(gl) {
         ctx.arc(28 + i * 22, 11, 4.5, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Curved sweeping RPM bar
       const segs = 24;
       const lit = Math.round(rpmFrac * segs);
       for (let i = 0; i < segs; i++) {
@@ -1034,7 +1097,6 @@ export function createCockpitFleet3D(gl) {
         ctx.fillStyle = i < lit ? (i >= 20 ? '#ef4444' : (i >= 15 ? '#fb923c' : '#38bdf8')) : '#151e30';
         ctx.fillRect(x, 42 - h, 7.5, h);
       }
-      // Giant yellow/red gear box on left
       ctx.strokeStyle = isRed ? '#ef4444' : '#facc15';
       ctx.lineWidth = 2;
       ctx.strokeRect(12, 48, 56, 68);
@@ -1043,7 +1105,6 @@ export function createCockpitFleet3D(gl) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText(gear, 40, 82);
-      // Giant speed center-right
       ctx.fillStyle = '#ffffff';
       ctx.font = '900 46px monospace';
       ctx.textAlign = 'right';
@@ -1051,7 +1112,6 @@ export function createCockpitFleet3D(gl) {
       ctx.fillStyle = '#38bdf8';
       ctx.font = '800 11px monospace';
       ctx.fillText('KM/H  TCS:2  PWR:1', 244, 102);
-      // Live lean angle graphic bar
       const lean = phys.leanDeg || 0;
       ctx.fillStyle = '#fb923c';
       ctx.font = '800 12px monospace';
@@ -1064,7 +1124,6 @@ export function createCockpitFleet3D(gl) {
       ctx.strokeStyle = '#0ea5e9';
       ctx.lineWidth = 2;
       ctx.strokeRect(4, 4, 248, 120);
-      // Curved CVT RPM bar
       const segs = 18;
       const lit = Math.round(rpmFrac * segs);
       for (let i = 0; i < segs; i++) {
@@ -1096,7 +1155,6 @@ export function createCockpitFleet3D(gl) {
       ctx.strokeRect(142, 6, 108, 116);
       drawAnalogDial(60, 62, 44, rpmFrac, 'RPM x1000', (phys.rpm / 1000).toFixed(1), '#f97316', 0.84);
       drawAnalogDial(196, 62, 44, Math.min(1, kmh / 180), 'KM/H', String(kmh), '#f97316', 0.90);
-      // Center orange LCD mini-display (4H + Gear)
       ctx.fillStyle = '#451a03';
       ctx.fillRect(116, 26, 24, 76);
       ctx.fillStyle = '#fb923c';
@@ -1113,7 +1171,6 @@ export function createCockpitFleet3D(gl) {
       ctx.fillRect(0, 0, 256, 128);
       drawAnalogDial(78, 66, 48, Math.min(1, kmh / 140), 'KM/H', String(kmh), '#ef4444', 0.86);
       drawAnalogDial(186, 66, 42, rpmFrac, 'x1000', (phys.rpm / 1000).toFixed(1), '#facc15', 0.85);
-      // Classic green LCD ODO + Gear box
       ctx.fillStyle = '#064e3b';
       ctx.fillRect(114, 96, 56, 20);
       ctx.fillStyle = '#6ee7b7';
@@ -1125,11 +1182,8 @@ export function createCockpitFleet3D(gl) {
       // --- HINO 700 / FUSO SUPER GREAT HEAVY DIESEL CLUSTER (0-3000 RPM + AIR PSI!) ---
       ctx.fillStyle = '#090c12';
       ctx.fillRect(0, 0, 256, 128);
-      // Left Diesel Tach (green ECO band + 2600 redline)
       drawAnalogDial(60, 64, 44, rpmFrac, 'DIESEL RPM', String(Math.round(phys.rpm)), '#f59e0b', 0.82);
-      // Right Speedo
       drawAnalogDial(196, 64, 44, Math.min(1, kmh / 120), 'KM/H', String(kmh), '#38bdf8', 0.85);
-      // Center Commercial Telemetry (Gear + Range + Dual Air-Brake Pressure Bars)
       ctx.fillStyle = '#1e293b';
       ctx.fillRect(108, 12, 40, 104);
       ctx.fillStyle = '#facc15';
@@ -1140,7 +1194,6 @@ export function createCockpitFleet3D(gl) {
       ctx.fillStyle = '#22c55e';
       ctx.font = '700 9px monospace';
       ctx.fillText(phys.gear >= 4 ? 'HI' : 'LO', 128, 56);
-      // Air brake PSI 1 & 2 bars
       ctx.fillStyle = '#94a3b8';
       ctx.fillText('AIR PSI', 128, 72);
       ctx.fillStyle = '#38bdf8';
@@ -1150,41 +1203,85 @@ export function createCockpitFleet3D(gl) {
       ctx.fillStyle = id === 'dump' ? '#fb923c' : '#38bdf8';
       ctx.fillText(id === 'dump' ? 'PTO' : '-18C', 128, 110);
     } else {
-      // --- TOYOTA GR86 TRACK MODE OLED CLUSTER (jdm) ---
-      ctx.fillStyle = '#050810';
+      // --- NISSAN GT-R R35 NISMO DUAL-SCREEN INSTRUMENT CLUSTER (LEFT 0..256) + POLYPHONY DIGITAL MFD (RIGHT 256..512)! ---
+      // 1) Left half (0..256): R35 NISMO Signature Red-Face Central Tachometer + 340 KM/H Speedo + Gear LCD!
+      ctx.fillStyle = '#07080c';
       ctx.fillRect(0, 0, 256, 128);
-      const segs = 22;
-      const litSegs = Math.round(rpmFrac * segs);
-      for (let i = 0; i < segs; i++) {
-        const x = 14 + i * 10.5;
-        const h = 14 + Math.min(14, i * 0.8);
-        const y = 34 - h;
-        ctx.fillStyle = i < litSegs ? (i >= 18 ? '#ef4444' : (i >= 14 ? '#facc15' : '#38bdf8')) : '#162032';
-        ctx.fillRect(x, y, 8, h);
-      }
-      ctx.fillStyle = isRed ? '#ef4444' : '#facc15';
-      ctx.font = '900 56px monospace';
+      // Left 340 KM/H Speedometer
+      drawAnalogDial(52, 66, 40, Math.min(1, kmh / 340), 'KM/H', String(kmh), '#f8fafc', 0.92, '#11141c');
+      // Center-Right Iconic NISMO Red Carbon Tachometer (0-8000 RPM)
+      drawAnalogDial(148, 64, 48, rpmFrac, 'NISMO RPM', (phys.rpm / 1000).toFixed(1), '#ffffff', 0.86, '#6b0f18');
+      // Right Gear / Shift Indicator Pod
+      ctx.fillStyle = '#12151e';
+      ctx.fillRect(204, 16, 46, 96);
+      ctx.strokeStyle = isRed ? '#ef4444' : '#dc2626';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(204, 16, 46, 96);
+      ctx.fillStyle = isRed ? '#ef4444' : '#fbbf24';
+      ctx.font = '900 38px monospace';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
-      ctx.fillText(gear, 64, 80);
+      ctx.fillText(gear, 227, 52);
+      ctx.fillStyle = '#ef4444';
+      ctx.font = '800 9px sans-serif';
+      ctx.fillText('R-MODE', 227, 84);
       ctx.fillStyle = '#94a3b8';
-      ctx.font = '700 11px system-ui, sans-serif';
-      ctx.fillText('GEAR', 64, 114);
+      ctx.font = '700 8px monospace';
+      ctx.fillText('6DCT', 227, 100);
 
+      // 2) Right half (256..512): Authentic Polyphony Digital Nissan GT-R Multi-Function Display (MFD)!
+      ctx.fillStyle = '#090c14';
+      ctx.fillRect(256, 0, 256, 128);
+      ctx.strokeStyle = '#dc2626';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(258, 2, 252, 124);
+      // MFD Header Bar
+      ctx.fillStyle = '#181c28';
+      ctx.fillRect(260, 4, 248, 18);
       ctx.fillStyle = '#f8fafc';
-      ctx.font = '900 46px monospace';
-      ctx.textAlign = 'right';
-      ctx.fillText(String(kmh), 238, 76);
-      ctx.fillStyle = '#38bdf8';
-      ctx.font = '800 13px monospace';
-      ctx.fillText('KM/H', 238, 104);
-
+      ctx.font = '800 10px monospace';
       ctx.textAlign = 'left';
-      ctx.fillStyle = '#34d399';
-      ctx.font = '800 12px monospace';
-      const sub = `BOOST ${phys.boost >= 0 ? '+' : ''}${phys.boost.toFixed(1)} BAR`;
-      ctx.fillText(sub, 106, 115);
+      ctx.textBaseline = 'middle';
+      ctx.fillText('GT-R MFD  ·  ATTESA E-TS AWD', 268, 13);
+      ctx.fillStyle = '#ef4444';
+      ctx.textAlign = 'right';
+      ctx.fillText('NISMO', 502, 13);
+
+      // Boost Bar Gauge (Left MFD column)
+      const boostN = Math.max(0, Math.min(1, (phys.boost + 0.5) / 2.2));
+      drawAnalogDial(304, 68, 36, boostN, 'BOOST', `${phys.boost >= 0 ? '+' : ''}${phys.boost.toFixed(1)}`, '#38bdf8', 0.80, '#0f172a');
+      // Throttle & Torque Split Bars (Center MFD column)
+      const thrPct = Math.round((phys.throttle || 0) * 100);
+      const awdFront = Math.min(50, Math.round(Math.abs(phys.slip || 0) * 120 + (phys.throttle || 0) * 18));
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#94a3b8';
+      ctx.font = '700 9px monospace';
+      ctx.fillText(`THROTTLE ${thrPct}%`, 352, 36);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(352, 44, 84, 10);
+      ctx.fillStyle = '#22c55e'; ctx.fillRect(352, 44, Math.round(84 * thrPct / 100), 10);
+
+      ctx.fillStyle = '#94a3b8';
+      ctx.fillText(`TORQUE F${awdFront}/R${100 - awdFront}`, 352, 68);
+      ctx.fillStyle = '#1e293b'; ctx.fillRect(352, 76, 84, 10);
+      ctx.fillStyle = '#f97316'; ctx.fillRect(352, 76, Math.round(84 * (100 - awdFront) / 100), 10);
+
+      ctx.fillStyle = '#38bdf8';
+      ctx.fillText(`OIL 94°C  H2O 88°C`, 352, 106);
+
+      // Live G-Force Circle (Right MFD column)
+      const gcx = 472, gcy = 72, gr = 28;
+      ctx.strokeStyle = '#334155'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.arc(gcx, gcy, gr, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.arc(gcx, gcy, gr * 0.5, 0, Math.PI * 2); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(gcx - gr, gcy); ctx.lineTo(gcx + gr, gcy); ctx.moveTo(gcx, gcy - gr); ctx.lineTo(gcx, gcy + gr); ctx.stroke();
+      const gx = Math.max(-1, Math.min(1, -(phys.steer || 0) * Math.min(1, Math.abs(phys.v) / 22)));
+      const gy = Math.max(-1, Math.min(1, -(phys.accelG || 0) * 0.9));
+      ctx.fillStyle = '#ef4444';
+      ctx.beginPath(); ctx.arc(gcx + gx * (gr - 4), gcy + gy * (gr - 4), 4.5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#cbd5e1'; ctx.textAlign = 'center'; ctx.font = '700 8px monospace';
+      ctx.fillText('G-METER', gcx, 114);
     }
+    ctx.restore();
 
     gl.bindTexture(gl.TEXTURE_2D, clusterTex);
     gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
