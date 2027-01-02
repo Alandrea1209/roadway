@@ -128,7 +128,7 @@ let SECTORS = [
   { label: '68.5K 頭城入口', s: 11850 },
 ];
 
-export function bootBeiyiGame() {
+export async function bootBeiyiGame() {
   const elLoadScreen = document.getElementById('loading-screen');
   const elLdFill  = document.getElementById('ld-fill');
   const elLdStage = document.getElementById('ld-stage');
@@ -140,15 +140,49 @@ export function bootBeiyiGame() {
   };
   setLoadProgress(18, '初始化 WebGL 2 渲染管線與著色器...');
 
+  const isMobileGpu = /Mobi|Android|iPhone|iPad|iPod/i.test(navigator.userAgent || '') || (window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
   const canvas = document.getElementById('gl-canvas');
-  const gl = canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: 'high-performance' });
+  const tryGetGL = () => (
+    canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false, powerPreference: isMobileGpu ? 'default' : 'high-performance' })
+    || canvas.getContext('webgl2', { antialias: false, alpha: false, depth: false })
+    || canvas.getContext('webgl2')
+  );
+  let gl = tryGetGL();
+  for (let retry = 0; !gl && retry < 3; retry++) {
+    setLoadProgress(18 + retry * 3, `等待瀏覽器釋放 GPU 資源 (${retry + 1}/3)...`);
+    await new Promise(r => setTimeout(r, 300 + retry * 350));
+    gl = tryGetGL();
+  }
   if (!gl) {
     const eb = document.getElementById('err-banner');
-    eb.textContent = 'WebGL 2 無法啟動，請確認瀏覽器已開啟硬體加速。';
+    eb.innerHTML = 'WebGL 2 暫時無法啟動（手機分頁過多或 GPU 重啟中）。<br><button type="button" onclick="location.reload()" style="margin-top:10px;padding:7px 16px;border-radius:3px;border:1px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.14);color:#fff;font-weight:800;cursor:pointer;">↺ 重新載入</button>';
     eb.style.display = 'block';
+    eb.style.pointerEvents = 'auto';
     elLoadScreen?.classList.add('fade-out');
     return;
   }
+
+  // Release GPU context cleanly on page unload so Android Chrome reloads never exhaust the WebGL context pool!
+  const loseExt = gl.getExtension('WEBGL_lose_context');
+  window.addEventListener('pagehide', (e) => {
+    if (!e.persisted && loseExt) {
+      try { loseExt.loseContext(); } catch {}
+    }
+  });
+  let contextLost = false;
+  canvas.addEventListener('webglcontextlost', (e) => {
+    e.preventDefault();
+    contextLost = true;
+    const eb = document.getElementById('err-banner');
+    if (eb) {
+      eb.innerHTML = 'GPU 畫面暫時中斷，正在嘗試恢復…<br><button type="button" onclick="location.reload()" style="margin-top:8px;padding:6px 14px;border-radius:3px;border:1px solid rgba(255,255,255,0.45);background:rgba(255,255,255,0.14);color:#fff;font-weight:800;cursor:pointer;">↺ 立即重載</button>';
+      eb.style.display = 'block';
+      eb.style.pointerEvents = 'auto';
+    }
+  });
+  canvas.addEventListener('webglcontextrestored', () => {
+    location.reload();
+  });
 
   const hasFloat = !!(gl.getExtension('EXT_color_buffer_float') || gl.getExtension('EXT_color_buffer_half_float'));
   let useHDR = hasFloat;
@@ -178,10 +212,10 @@ export function bootBeiyiGame() {
     down:     new Program(gl, FS_VS, BLOOM_DOWN_FS, 'bloom-down'),
     post:     new Program(gl, FS_VS, POST_FS, 'post'),
   };
-  const tShadow = makeShadowTarget(gl, 1024);
-  const tMirror = makeTarget(gl, 512, 160, useHDR, true);
-  const tRoadMirror = makeTarget(gl, 384, 216, useHDR, true);
-  const tEnvCube = makeEnvCube(gl, 256, useHDR);
+  const tShadow = makeShadowTarget(gl, isMobileGpu ? 768 : 1024);
+  const tMirror = makeTarget(gl, isMobileGpu ? 384 : 512, isMobileGpu ? 128 : 160, useHDR, true);
+  const tRoadMirror = makeTarget(gl, isMobileGpu ? 288 : 384, isMobileGpu ? 162 : 216, useHDR, true);
+  const tEnvCube = makeEnvCube(gl, isMobileGpu ? 128 : 256, useHDR);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
   const routeCache = { shipei: BEIYI_DATA };
@@ -3844,18 +3878,27 @@ export function bootBeiyiGame() {
     prog.set('uEnvOn', (allowEnv && envCubeReady) ? 1.0 : 0.0);
   }
 
+  let envPendingFaces = [];
   function renderEnvCubePass(tm, tSecNow) {
     if (!tEnvCube || !tEnvCube.ok) return;
     const cx = phys.pos[0], cy = phys.pos[1] + 1.25, cz = phys.pos[2];
     const moved = Math.hypot(cx - envLastX, cz - envLastZ);
     const jumped = !envCubeReady || moved > 14 || envLastTime !== timeIdx || envLastRoute !== activeRouteId;
-    // Skip redundant cubemap redraws when parked/in menu/garage — zero GPU waste!
-    if (!jumped && moved < 1.2) return;
-    const faces = jumped ? [0, 1, 2, 3, 4, 5] : [envCubeTick % 6];
-    envCubeTick++;
-    if (jumped || moved >= 1.2) {
+    if (jumped) {
+      envPendingFaces = [0, 1, 2, 3, 4, 5];
       envLastX = cx; envLastZ = cz; envLastTime = timeIdx; envLastRoute = activeRouteId;
     }
+    let faces;
+    if (envPendingFaces.length > 0) {
+      // On mobile GPUs, spread 6 cubemap faces across 3 frames (2 faces/frame) so Android never hits a GPU watchdog reset!
+      faces = isMobileGpu ? envPendingFaces.splice(0, 2) : envPendingFaces.splice(0, 6);
+    } else if (moved >= (isMobileGpu ? 2.8 : 1.2)) {
+      faces = [envCubeTick % 6];
+      envLastX = cx; envLastZ = cz; envLastTime = timeIdx; envLastRoute = activeRouteId;
+    } else {
+      return;
+    }
+    envCubeTick++;
     const ePos = [cx, cy, cz];
 
     // Unbind TEXTURE8 cubemap before rendering into tEnvCube FBOs (prevents WebGL2 feedback loop!) and bind shadow map on TEXTURE3
@@ -3931,34 +3974,34 @@ export function bootBeiyiGame() {
       gl.bindVertexArray(gpu.road.vao);
       gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
 
-      // Roadside guardrails, streetlights & signs reflected cleanly on car doors and fenders!
-      P.prop.use().set('uViewProj', envVpM);
-      setCommonUniforms(P.prop, tm, tSecNow, ePos, false);
-      for (const batch of gpu.props) {
-        if (!batch.instCount || batch.isBuilding) continue;
-        gl.bindVertexArray(batch.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
-      }
-
-      // Surrounding Taiwan buildings
-      P.building.use().set('uViewProj', envVpM);
-      setCommonUniforms(P.building, tm, tSecNow, ePos, false);
-      for (const batch of gpu.props) {
-        if (!batch.instCount || !batch.isBuilding) continue;
-        gl.bindVertexArray(batch.vao);
-        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
-      }
-
-      // Real Beiyi mountain forest canopy & roadside trees gliding across hood, roof & glass!
-      if (gpu.leafTex && gpu.foliage) {
-        gl.activeTexture(gl.TEXTURE0);
-        gl.bindTexture(gl.TEXTURE_2D, gpu.leafTex);
-        P.leaf.use().set('uViewProj', envVpM).set('uLeafTex', 0);
-        setCommonUniforms(P.leaf, tm, tSecNow, ePos, false);
-        for (const batch of gpu.foliage) {
-          if (!batch.instCount) continue;
+      // Desktop GPUs also bake full instanced props, buildings & forest foliage into the 256px cubemap (mobile keeps sky+terrain+cut-slopes+road for fast, rock-solid GPU budget!)
+      if (!isMobileGpu) {
+        P.prop.use().set('uViewProj', envVpM);
+        setCommonUniforms(P.prop, tm, tSecNow, ePos, false);
+        for (const batch of gpu.props) {
+          if (!batch.instCount || batch.isBuilding) continue;
           gl.bindVertexArray(batch.vao);
           gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+        }
+
+        P.building.use().set('uViewProj', envVpM);
+        setCommonUniforms(P.building, tm, tSecNow, ePos, false);
+        for (const batch of gpu.props) {
+          if (!batch.instCount || !batch.isBuilding) continue;
+          gl.bindVertexArray(batch.vao);
+          gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+        }
+
+        if (gpu.leafTex && gpu.foliage) {
+          gl.activeTexture(gl.TEXTURE0);
+          gl.bindTexture(gl.TEXTURE_2D, gpu.leafTex);
+          P.leaf.use().set('uViewProj', envVpM).set('uLeafTex', 0);
+          setCommonUniforms(P.leaf, tm, tSecNow, ePos, false);
+          for (const batch of gpu.foliage) {
+            if (!batch.instCount) continue;
+            gl.bindVertexArray(batch.vao);
+            gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+          }
         }
       }
     }
@@ -3966,7 +4009,7 @@ export function bootBeiyiGame() {
     gl.activeTexture(gl.TEXTURE8);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, tEnvCube.tex);
     gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
-    envCubeReady = true;
+    if (envPendingFaces.length === 0) envCubeReady = true;
   }
 
   window.__beiyi = {
@@ -4773,6 +4816,7 @@ export function bootBeiyiGame() {
   let bootFrames = 0;
   function frame(now) {
     requestAnimationFrame(frame);
+    if (contextLost) return;
     const rawDt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000));
     lastTs = now;
     const tm = TIME_MODES[timeIdx];
