@@ -11,8 +11,8 @@ import {
 } from './shaders.js?v=20270102v36';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
 import { BeiyiWorld } from './road_world.js?v=20270102v35';
-import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v35';
-import { GlbCarModel } from './glb_car.js?v=20270102v35';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v37';
+import { GlbCarModel } from './glb_car.js?v=20270102v37';
 import { JdmPhysics } from './physics.js?v=20270102v35';
 import { JdmAudio } from './audio.js?v=20270102v35';
 import { buildCockpitMarkup } from './cockpits.js';
@@ -193,11 +193,19 @@ export function bootBeiyiGame() {
   const fleet = createVehicleFleet(gl);
   const heroGlb = new GlbCarModel(gl);
   const glbUrl = VEHICLE_SPECS[0]?.glbUrl;
-  if (glbUrl && !window.__BEIYI_STANDALONE__ && window.location.protocol !== 'file:') {
-    heroGlb.load(glbUrl).then(() => {
+  let glbPending = !!(glbUrl && !window.__BEIYI_STANDALONE__ && window.location.protocol !== 'file:');
+  const glbWaitStart = performance.now();
+  if (glbPending) {
+    heroGlb.load(glbUrl, (p) => {
+      if (gamePhase === 'loading') {
+        setLoadProgress(92 + Math.round(p * 7), `載入 Nissan GT-R R35 1:1 車模 (${Math.round(p * 100)}%)...`);
+      }
+    }).then(() => {
       fleet[0].glb = heroGlb;
+      glbPending = false;
       sceneDirty = true;
     }).catch((err) => {
+      glbPending = false;
       console.warn('Nissan GT-R R35 GLB unavailable, using procedural mesh:', err?.message || err);
     });
   }
@@ -5137,12 +5145,13 @@ export function bootBeiyiGame() {
     // Draw helmet-visor rain & exterior droplets (enclosed cars use 3D GPU P.windshield in Pass 1.5!)
     drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
-    // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up
+    // Smooth Boot Loading Screen -> Racing Main Menu transition after GPU warms up AND hero GT-R R35 GLB finishes loading!
     if (gamePhase === 'loading') {
       bootFrames++;
+      const glbTimedOut = (performance.now() - glbWaitStart) > 12000;
       if (bootFrames === 1) {
-        setLoadProgress(94, '編譯著色器與暖機 3D 場景...');
-      } else if (bootFrames >= 4) {
+        setLoadProgress(92, glbPending ? '載入 Nissan GT-R R35 1:1 車模...' : '編譯著色器與暖機 3D 場景...');
+      } else if (bootFrames >= 4 && (!glbPending || glbTimedOut)) {
         setLoadProgress(100, '載入完成 · 歡迎來到台9線北宜公路');
         gamePhase = 'menu';
         syncUI();

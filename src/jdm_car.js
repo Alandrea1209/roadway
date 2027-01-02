@@ -1061,7 +1061,7 @@ export const VEHICLE_SPECS = [
   {
     id: 'jdm', icon: '🏎', name: 'Nissan GT-R R35 NISMO', short: 'GT-R R35',
     isMoto: false, isCvt: false, hasTurbo: true, driftAllow: true, audioType: 'jdm',
-    glbUrl: './assets/cars/nissan_gtr_r35.glb',
+    glbUrl: './assets/cars/nissan_gtr_r35.glb?v=20270102v33',
     halfW: 1.05, halfL: 2.39, wheelR: 0.36, wheelbase: 2.76,
     gearRatios: [3.20, 2.15, 1.52, 1.15, 0.91, 0.75],
     gearMaxV:   [14.5, 23.5, 33.0, 43.0, 52.0, 61.0],

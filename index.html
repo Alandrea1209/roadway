@@ -1255,6 +1255,18 @@
   }
   .rd-bot-btn:hover { color: #fff; }
   .rd-bot-btn:hover kbd { border-color: #ef4444; color: #fff; }
+  .rd-start-btn, .rd-start-zh, .rd-car-badge > span { white-space: nowrap; }
+  @media (max-width: 640px) {
+    .rd-topbar { padding: 14px 16px 0; gap: 8px; }
+    .rd-brand .rd-en, .rd-brand .rd-sep, .rd-route-line { display: none; }
+    .rd-mid { padding: 0 16px 12px; align-items: flex-end; }
+    .rd-car-badge { flex-direction: column; align-items: flex-end; gap: 2px; }
+    .rd-car-badge .rd-dash { display: none; }
+    .rd-bottom-bar { flex-direction: column; align-items: stretch; gap: 8px; margin: 0 16px max(12px, env(safe-area-inset-bottom)); padding-top: 10px; }
+    .rd-start-btn { justify-content: flex-start; gap: 10px; }
+    .rd-bot-actions { justify-content: space-between; gap: 8px; }
+    .rd-bot-btn { font-size: 11px; letter-spacing: 0.04em; }
+  }
 
   /* Preview Mode Switcher + Ridgeline Bottom-Right Stage Tag & Keycap Hints (shown in Garage/Route sub-panels) */
   .mm-preview-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -2090,7 +2102,7 @@
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20270102v36';
+  import { bootBeiyiGame } from './src/main.js?v=20270102v37';
   bootBeiyiGame();
 </script>
 </body>

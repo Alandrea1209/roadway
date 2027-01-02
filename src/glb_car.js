@@ -157,48 +157,90 @@ export class GlbCarModel {
     this.tris = 0;
   }
 
-  async load(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`GLB load failed (${res.status}): ${url}`);
-    const nodes = parseGlb(await res.arrayBuffer());
-    const gl = this.gl;
-    let totalI = 0;
-    for (const nd of nodes) {
-      const part = uploadNodePart(gl, nd.prims);
-      if (!part) continue;
-      totalI += part.count;
-      if (nd.name === 'body_opaque') {
-        this.bodyOpaque = part;
-      } else if (nd.name === 'interior_only') {
-        this.interiorOnly = part;
-      } else if (nd.name === 'wipers_ext') {
-        this.wipersExt = part;
-      } else if (nd.name === 'glass_windshield') {
-        this.glassWindshield = part;
-      } else if (nd.name === 'glass_other') {
-        this.glassOther = part;
-      } else if (nd.name === 'steering_wheel') {
-        this.steerWheel = part;
-        this.steerPiv = nd.translation;
-      } else if (nd.name.startsWith('wheel_')) {
-        this.wheels.push({
-          name: nd.name,
-          piv: nd.translation,
-          front: nd.name.includes('_F'),
-          mesh: part,
-        });
-      } else if (nd.name.startsWith('brake_')) {
-        this.brakes.push({
-          name: nd.name,
-          piv: nd.translation,
-          front: nd.name.includes('_F'),
-          mesh: part,
-        });
+  async load(url, onProgress = null) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const fetchUrl = attempt === 0 ? url : `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}_${Date.now()}`;
+        const res = await fetch(fetchUrl, { cache: attempt === 0 ? 'default' : 'no-store' });
+        if (!res.ok) throw new Error(`GLB load failed (${res.status}): ${fetchUrl}`);
+        let buf;
+        const total = Number(res.headers.get('content-length') || 0);
+        if (onProgress && total > 0 && res.body && res.body.getReader) {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let loaded = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              loaded += value.byteLength;
+              onProgress(Math.min(1, loaded / total));
+            }
+          }
+          const out = new Uint8Array(loaded);
+          let off = 0;
+          for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+          buf = out.buffer;
+        } else {
+          buf = await res.arrayBuffer();
+          if (onProgress) onProgress(1);
+        }
+        const nodes = parseGlb(buf);
+        const gl = this.gl;
+        this.bodyOpaque = null;
+        this.interiorOnly = null;
+        this.wipersExt = null;
+        this.glassWindshield = null;
+        this.glassOther = null;
+        this.steerWheel = null;
+        this.wheels = [];
+        this.brakes = [];
+        let totalI = 0;
+        for (const nd of nodes) {
+          const part = uploadNodePart(gl, nd.prims);
+          if (!part) continue;
+          totalI += part.count;
+          if (nd.name === 'body_opaque') {
+            this.bodyOpaque = part;
+          } else if (nd.name === 'interior_only') {
+            this.interiorOnly = part;
+          } else if (nd.name === 'wipers_ext') {
+            this.wipersExt = part;
+          } else if (nd.name === 'glass_windshield') {
+            this.glassWindshield = part;
+          } else if (nd.name === 'glass_other') {
+            this.glassOther = part;
+          } else if (nd.name === 'steering_wheel') {
+            this.steerWheel = part;
+            this.steerPiv = nd.translation;
+          } else if (nd.name.startsWith('wheel_')) {
+            this.wheels.push({
+              name: nd.name,
+              piv: nd.translation,
+              front: nd.name.includes('_F'),
+              mesh: part,
+            });
+          } else if (nd.name.startsWith('brake_')) {
+            this.brakes.push({
+              name: nd.name,
+              piv: nd.translation,
+              front: nd.name.includes('_F'),
+              mesh: part,
+            });
+          }
+        }
+        if (!this.bodyOpaque) throw new Error('GLB missing body_opaque mesh');
+        this.tris = Math.round(totalI / 3);
+        this.ready = true;
+        return this;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2) await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
       }
     }
-    this.tris = Math.round(totalI / 3);
-    this.ready = !!this.bodyOpaque;
-    return this;
+    throw lastErr || new Error('GLB load failed');
   }
 
   // Render full vehicle (both exterior and unified 1st-person interior!)

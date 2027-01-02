@@ -1255,6 +1255,18 @@
   }
   .rd-bot-btn:hover { color: #fff; }
   .rd-bot-btn:hover kbd { border-color: #ef4444; color: #fff; }
+  .rd-start-btn, .rd-start-zh, .rd-car-badge > span { white-space: nowrap; }
+  @media (max-width: 640px) {
+    .rd-topbar { padding: 14px 16px 0; gap: 8px; }
+    .rd-brand .rd-en, .rd-brand .rd-sep, .rd-route-line { display: none; }
+    .rd-mid { padding: 0 16px 12px; align-items: flex-end; }
+    .rd-car-badge { flex-direction: column; align-items: flex-end; gap: 2px; }
+    .rd-car-badge .rd-dash { display: none; }
+    .rd-bottom-bar { flex-direction: column; align-items: stretch; gap: 8px; margin: 0 16px max(12px, env(safe-area-inset-bottom)); padding-top: 10px; }
+    .rd-start-btn { justify-content: flex-start; gap: 10px; }
+    .rd-bot-actions { justify-content: space-between; gap: 8px; }
+    .rd-bot-btn { font-size: 11px; letter-spacing: 0.04em; }
+  }
 
   /* Preview Mode Switcher + Ridgeline Bottom-Right Stage Tag & Keycap Hints (shown in Garage/Route sub-panels) */
   .mm-preview-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
@@ -5889,7 +5901,7 @@ const VEHICLE_SPECS = [
   {
     id: 'jdm', icon: '🏎', name: 'Nissan GT-R R35 NISMO', short: 'GT-R R35',
     isMoto: false, isCvt: false, hasTurbo: true, driftAllow: true, audioType: 'jdm',
-    glbUrl: './assets/cars/nissan_gtr_r35.glb',
+    glbUrl: './assets/cars/nissan_gtr_r35.glb?v=20270102v33',
     halfW: 1.05, halfL: 2.39, wheelR: 0.36, wheelbase: 2.76,
     gearRatios: [3.20, 2.15, 1.52, 1.15, 0.91, 0.75],
     gearMaxV:   [14.5, 23.5, 33.0, 43.0, 52.0, 61.0],
@@ -6145,48 +6157,90 @@ class GlbCarModel {
     this.tris = 0;
   }
 
-  async load(url) {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error(`GLB load failed (${res.status}): ${url}`);
-    const nodes = parseGlb(await res.arrayBuffer());
-    const gl = this.gl;
-    let totalI = 0;
-    for (const nd of nodes) {
-      const part = uploadNodePart(gl, nd.prims);
-      if (!part) continue;
-      totalI += part.count;
-      if (nd.name === 'body_opaque') {
-        this.bodyOpaque = part;
-      } else if (nd.name === 'interior_only') {
-        this.interiorOnly = part;
-      } else if (nd.name === 'wipers_ext') {
-        this.wipersExt = part;
-      } else if (nd.name === 'glass_windshield') {
-        this.glassWindshield = part;
-      } else if (nd.name === 'glass_other') {
-        this.glassOther = part;
-      } else if (nd.name === 'steering_wheel') {
-        this.steerWheel = part;
-        this.steerPiv = nd.translation;
-      } else if (nd.name.startsWith('wheel_')) {
-        this.wheels.push({
-          name: nd.name,
-          piv: nd.translation,
-          front: nd.name.includes('_F'),
-          mesh: part,
-        });
-      } else if (nd.name.startsWith('brake_')) {
-        this.brakes.push({
-          name: nd.name,
-          piv: nd.translation,
-          front: nd.name.includes('_F'),
-          mesh: part,
-        });
+  async load(url, onProgress = null) {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const fetchUrl = attempt === 0 ? url : `${url}${url.includes('?') ? '&' : '?'}retry=${attempt}_${Date.now()}`;
+        const res = await fetch(fetchUrl, { cache: attempt === 0 ? 'default' : 'no-store' });
+        if (!res.ok) throw new Error(`GLB load failed (${res.status}): ${fetchUrl}`);
+        let buf;
+        const total = Number(res.headers.get('content-length') || 0);
+        if (onProgress && total > 0 && res.body && res.body.getReader) {
+          const reader = res.body.getReader();
+          const chunks = [];
+          let loaded = 0;
+          while (true) {
+            const { done, value } = await reader.read();
+            if (done) break;
+            if (value) {
+              chunks.push(value);
+              loaded += value.byteLength;
+              onProgress(Math.min(1, loaded / total));
+            }
+          }
+          const out = new Uint8Array(loaded);
+          let off = 0;
+          for (const c of chunks) { out.set(c, off); off += c.byteLength; }
+          buf = out.buffer;
+        } else {
+          buf = await res.arrayBuffer();
+          if (onProgress) onProgress(1);
+        }
+        const nodes = parseGlb(buf);
+        const gl = this.gl;
+        this.bodyOpaque = null;
+        this.interiorOnly = null;
+        this.wipersExt = null;
+        this.glassWindshield = null;
+        this.glassOther = null;
+        this.steerWheel = null;
+        this.wheels = [];
+        this.brakes = [];
+        let totalI = 0;
+        for (const nd of nodes) {
+          const part = uploadNodePart(gl, nd.prims);
+          if (!part) continue;
+          totalI += part.count;
+          if (nd.name === 'body_opaque') {
+            this.bodyOpaque = part;
+          } else if (nd.name === 'interior_only') {
+            this.interiorOnly = part;
+          } else if (nd.name === 'wipers_ext') {
+            this.wipersExt = part;
+          } else if (nd.name === 'glass_windshield') {
+            this.glassWindshield = part;
+          } else if (nd.name === 'glass_other') {
+            this.glassOther = part;
+          } else if (nd.name === 'steering_wheel') {
+            this.steerWheel = part;
+            this.steerPiv = nd.translation;
+          } else if (nd.name.startsWith('wheel_')) {
+            this.wheels.push({
+              name: nd.name,
+              piv: nd.translation,
+              front: nd.name.includes('_F'),
+              mesh: part,
+            });
+          } else if (nd.name.startsWith('brake_')) {
+            this.brakes.push({
+              name: nd.name,
+              piv: nd.translation,
+              front: nd.name.includes('_F'),
+              mesh: part,
+            });
+          }
+        }
+        if (!this.bodyOpaque) throw new Error('GLB missing body_opaque mesh');
+        this.tris = Math.round(totalI / 3);
+        this.ready = true;
+        return this;
+      } catch (err) {
+        lastErr = err;
+        if (attempt < 2) await new Promise(r => setTimeout(r, 350 * (attempt + 1)));
       }
     }
-    this.tris = Math.round(totalI / 3);
-    this.ready = !!this.bodyOpaque;
-    return this;
+    throw lastErr || new Error('GLB load failed');
   }
 
   // Render full vehicle (both exterior and unified 1st-person interior!)
@@ -12391,11 +12445,19 @@ function bootBeiyiGame() {
   const fleet = createVehicleFleet(gl);
   const heroGlb = new GlbCarModel(gl);
   const glbUrl = VEHICLE_SPECS[0]?.glbUrl;
-  if (glbUrl && !window.__BEIYI_STANDALONE__ && window.location.protocol !== 'file:') {
-    heroGlb.load(glbUrl).then(() => {
+  let glbPending = !!(glbUrl && !window.__BEIYI_STANDALONE__ && window.location.protocol !== 'file:');
+  const glbWaitStart = performance.now();
+  if (glbPending) {
+    heroGlb.load(glbUrl, (p) => {
+      if (gamePhase === 'loading') {
+        setLoadProgress(92 + Math.round(p * 7), `載入 Nissan GT-R R35 1:1 車模 (${Math.round(p * 100)}%)...`);
+      }
+    }).then(() => {
       fleet[0].glb = heroGlb;
+      glbPending = false;
       sceneDirty = true;
     }).catch((err) => {
+      glbPending = false;
       console.warn('Nissan GT-R R35 GLB unavailable, using procedural mesh:', err?.message || err);
     });
   }
@@ -17335,12 +17397,13 @@ function bootBeiyiGame() {
     // Draw helmet-visor rain & exterior droplets (enclosed cars use 3D GPU P.windshield in Pass 1.5!)
     drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
-    // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up
+    // Smooth Boot Loading Screen -> Racing Main Menu transition after GPU warms up AND hero GT-R R35 GLB finishes loading!
     if (gamePhase === 'loading') {
       bootFrames++;
+      const glbTimedOut = (performance.now() - glbWaitStart) > 12000;
       if (bootFrames === 1) {
-        setLoadProgress(94, '編譯著色器與暖機 3D 場景...');
-      } else if (bootFrames >= 4) {
+        setLoadProgress(92, glbPending ? '載入 Nissan GT-R R35 1:1 車模...' : '編譯著色器與暖機 3D 場景...');
+      } else if (bootFrames >= 4 && (!glbPending || glbTimedOut)) {
         setLoadProgress(100, '載入完成 · 歡迎來到台9線北宜公路');
         gamePhase = 'menu';
         syncUI();
