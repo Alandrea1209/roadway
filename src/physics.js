@@ -434,7 +434,8 @@ export class JdmPhysics {
     // Exact Oriented-Bounding-Box (OBB) + road-curvature sagitta guardrail/wall collision:
     // Zero wall clipping AND zero magnetic wall-glue in BOTH downhill (+1) and uphill (-1) directions!
     this.scrape = Math.max(0, this.scrape - dt * 5);
-    const maxD = this.maxLateralD(this.yawRel, rf.k);
+    const sideNow = this.d >= 0 ? 1 : -1;
+    const maxD = this.maxLateralD(this.yawRel, rf.k, sideNow);
     if (Math.abs(this.d) > maxD) {
       const side = Math.sign(this.d);       // world road-frame wall side (+1 or -1)
       const driverSide = side * dir;        // driver-frame wall side (+1 = driver right, -1 = driver left)
@@ -446,7 +447,7 @@ export class JdmPhysics {
         this.yawRel = -driverSide * Math.min(0.08, Math.max(0.03, impactYaw * 0.25));
         this.v *= Math.max(0.60, 1.0 - Math.sin(impactYaw) * 0.28 - 0.08 * dt * 10);
         this.slip *= 0.25;
-        const safeD = this.maxLateralD(this.yawRel, rf.k);
+        const safeD = this.maxLateralD(this.yawRel, rf.k, side);
         this.d = side * Math.max(0, safeD - 0.05);
         if (absV > 3.5) {
           this.scrape = 1.0;
@@ -532,18 +533,25 @@ export class JdmPhysics {
     this._stepParticles(dt);
   }
 
-  maxLateralD(yaw = this.yawRel, k = this.rf.k || 0) {
+  maxLateralD(yaw = this.yawRel, k = this.rf.k || 0, side = 0) {
     const sp = this.spec;
     const hw = sp.halfW + (sp.isMoto ? Math.abs(Math.sin(this.roll)) * 0.42 : 0);
     const hl = sp.halfL;
     const reach = hw * Math.abs(Math.cos(yaw)) + hl * Math.abs(Math.sin(yaw));
     const sagitta = 0.5 * Math.abs(k) * hl * hl;
-    return Math.max(0.85, WALL_INNER - reach - sagitta);
+    let wallInner = WALL_INNER;
+    if (this.world && typeof this.world.sampleRoadBounds === 'function') {
+      const b = this.world.sampleRoadBounds(this.s);
+      const edgeW = side > 0 ? b.rightW : (side < 0 ? b.leftW : Math.min(b.leftW, b.rightW));
+      wallInner = Math.max(WALL_INNER, edgeW + 0.15);
+    }
+    return Math.max(0.85, wallInner - reach - sagitta);
   }
 
   clampToWalls() {
     const rf = this.world.sampleRoad(this.s, this.rf);
-    const maxD = this.maxLateralD(this.yawRel, rf.k);
+    const side = this.d >= 0 ? 1 : -1;
+    const maxD = this.maxLateralD(this.yawRel, rf.k, side);
     if (Math.abs(this.d) > maxD) {
       this.d = Math.sign(this.d) * maxD;
     }

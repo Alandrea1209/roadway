@@ -5,6 +5,7 @@
 //    sodium streetlights, 台9線 KM marker posts, speed camera gantry, and Shipei County Line overlook!
 
 import { BEIYI_DATA } from './beiyi_data.js';
+import { CORRIDOR_META } from './corridor_meta.js';
 
 function decodeB64(b64) {
   const bin = atob(b64);
@@ -136,6 +137,48 @@ export class BeiyiWorld {
       }
     }
 
+    // Phase 1 (1:1 Corridor): Per-station real OSM variable road widths (pullouts, viewpoints, hairpin aprons) + bridges!
+    this.corridorMeta = CORRIDOR_META[this.meta.id] || { pullouts: [], bridges: this.meta.bridges || [], hdTile: null };
+    if ((!this.meta.bridges || !this.meta.bridges.length) && this.corridorMeta.bridges?.length) {
+      this.meta.bridges = this.corridorMeta.bridges;
+    }
+    this.halfWL = new Float32Array(this.n);
+    this.halfWR = new Float32Array(this.n);
+    this.isBridge = new Uint8Array(this.n);
+    const bridges = this.corridorMeta.bridges || this.meta.bridges || [];
+    const pullouts = this.corridorMeta.pullouts || [];
+    for (let i = 0; i < this.n; i++) {
+      const s = this.sArr[i];
+      let onBr = 0;
+      for (let b = 0; b < bridges.length; b++) {
+        if (s >= bridges[b].s0 && s <= bridges[b].s1) { onBr = 1; break; }
+      }
+      this.isBridge[i] = onBr;
+      // Tight hairpins subtly flare inner paved apron (+0.48m) like real Beiyi Highway
+      const k = this.curv[i];
+      const hpExtra = Math.max(0, Math.min(0.48, (Math.abs(k) - 0.018) * 18.0));
+      let wL = 4.65 + (k < 0 ? hpExtra : 0);
+      let wR = 4.65 + (k > 0 ? hpExtra : 0);
+      if (!onBr) {
+        for (let p = 0; p < pullouts.length; p++) {
+          const po = pullouts[p];
+          const dsP = Math.abs(s - po.s);
+          const span = po.halfLen + 22.0;
+          if (dsP < span) {
+            let t = 1.0;
+            if (dsP > po.halfLen) {
+              const u = (dsP - po.halfLen) / 22.0;
+              t = 0.5 * (1 + Math.cos(u * Math.PI));
+            }
+            if (po.side > 0) wR = Math.max(wR, 4.65 + po.extraW * t);
+            else             wL = Math.max(wL, 4.65 + po.extraW * t);
+          }
+        }
+      }
+      this.halfWL[i] = wL;
+      this.halfWR[i] = wR;
+    }
+
     // Decode terrain heightmaps (Int16 decimeters -> Float32 meters)
     const locI16 = new Int16Array(decodeB64(data.localB64));
     this.localMeta = data.local;
@@ -146,6 +189,20 @@ export class BeiyiWorld {
     this.wideMeta = data.wide;
     this.wideH = new Float32Array(wideI16.length);
     for (let i = 0; i < wideI16.length; i++) this.wideH[i] = wideI16[i] * 0.1;
+  }
+
+  sampleRoadBounds(s) {
+    const cl = Math.max(0, Math.min(this.lengthM - 0.01, s));
+    let i = Math.min(this.n - 2, Math.max(0, Math.floor(cl / this.ds)));
+    while (i < this.n - 2 && this.sArr[i + 1] < cl) i++;
+    while (i > 0 && this.sArr[i] > cl) i--;
+    const seg = Math.max(1e-4, this.sArr[i + 1] - this.sArr[i]);
+    const t = Math.max(0, Math.min(1, (cl - this.sArr[i]) / seg));
+    return {
+      leftW: this.halfWL[i] + (this.halfWL[i + 1] - this.halfWL[i]) * t,
+      rightW: this.halfWR[i] + (this.halfWR[i + 1] - this.halfWR[i]) * t,
+      isBridge: this.isBridge[i] > 0 || this.isBridge[i + 1] > 0,
+    };
   }
 
   // Exact O(1) interpolated road frame at arc-length s (meters)
@@ -203,6 +260,7 @@ export class BeiyiWorld {
 
   buildGPU(gl, onTexReady = null) {
     const road = this._buildRoadMesh(gl);
+    const corridorTerrain = this._buildCorridorMesh(gl);
     const leafTex = this._createFoliageAtlas(gl);
     const foliage = this._buildBotanicalFoliage(gl);
     const signTex = this._createSignAtlas(gl);
@@ -211,6 +269,7 @@ export class BeiyiWorld {
     const wm = this.wideMeta;
     const gpu = {
       road,
+      corridorTerrain,
       localTerrain: this._buildHeightmapMesh(gl, this.localH, this.localMeta),
       wideTerrain: this._buildHeightmapMesh(gl, this.wideH, this.wideMeta),
       ocean: this.meta.hasOcean ? this._buildOceanQuad(gl) : null,
@@ -223,12 +282,14 @@ export class BeiyiWorld {
       signs,
       hasLandTex: !!this.data.landPngB64,
       landMode: 0,
+      landHdReady: false,
       landBounds: [lm.x0, lm.z0, 1.0 / Math.max(1, lm.x1 - lm.x0), 1.0 / Math.max(1, lm.z1 - lm.z0)],
       hasWideLandTex: !!this.data.wideLandPngB64,
       wideLandMode: 1,
       wideLandBounds: [wm.x0, wm.z0, 1.0 / Math.max(1, wm.x1 - wm.x0), 1.0 / Math.max(1, wm.z1 - wm.z0)],
     };
-    gpu.landTex = this._createLandTex(gl, this.data.landPngB64, [56, 78, 46, 0], (m) => { gpu.landMode = m; }, onTexReady);
+    const hdTileUrl = (!window.__BEIYI_STANDALONE__ && this.corridorMeta?.hdTile) ? `./${this.corridorMeta.hdTile}` : null;
+    gpu.landTex = this._createLandTex(gl, this.data.landPngB64, [56, 78, 46, 0], (m) => { gpu.landMode = m; }, () => { onTexReady?.(); }, hdTileUrl, () => { gpu.landHdReady = true; onTexReady?.(); });
     gpu.wideLandTex = this._createLandTex(gl, this.data.wideLandPngB64, [0, 0, 0, 0], (m) => { gpu.wideLandMode = m; }, onTexReady);
     this.gpu = gpu;
     return gpu;
@@ -262,7 +323,7 @@ export class BeiyiWorld {
     }
   }
 
-  _createLandTex(gl, b64, fallbackRGBA, onMode = null, onTexReady = null) {
+  _createLandTex(gl, b64, fallbackRGBA, onMode = null, onTexReady = null, hdUrl = null, onHdReady = null) {
     const tex = gl.createTexture();
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(fallbackRGBA));
@@ -270,18 +331,39 @@ export class BeiyiWorld {
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    let hdLoaded = false;
+    const uploadImg = (img, isHd) => {
+      if (!gl.isTexture(tex)) return;
+      if (!isHd && hdLoaded) return;
+      if (isHd) hdLoaded = true;
+      if (onMode) onMode(isHd ? 0 : this._detectLandMode(img));
+      gl.bindTexture(gl.TEXTURE_2D, tex);
+      gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
+      gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
+      if (isHd) {
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        const aniso = gl.getExtension('EXT_texture_filter_anisotropic');
+        if (aniso) {
+          const maxA = gl.getParameter(aniso.MAX_TEXTURE_MAX_ANISOTROPY_EXT) || 4;
+          gl.texParameterf(gl.TEXTURE_2D, aniso.TEXTURE_MAX_ANISOTROPY_EXT, Math.min(8, maxA));
+        }
+        onHdReady?.();
+      } else {
+        onTexReady?.();
+      }
+    };
     if (b64 && typeof Image !== 'undefined') {
       const img = new Image();
-      img.onload = () => {
-        if (!gl.isTexture(tex)) return;
-        if (onMode) onMode(this._detectLandMode(img));
-        gl.bindTexture(gl.TEXTURE_2D, tex);
-        gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
-        gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false);
-        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, img);
-        onTexReady?.();
-      };
+      img.onload = () => uploadImg(img, false);
       img.src = 'data:image/png;base64,' + b64;
+    }
+    if (hdUrl && typeof Image !== 'undefined') {
+      const hd = new Image();
+      hd.onload = () => uploadImg(hd, true);
+      hd.onerror = () => {};
+      hd.src = hdUrl;
     }
     return tex;
   }
@@ -296,6 +378,7 @@ export class BeiyiWorld {
       if (m.ibo) gl.deleteBuffer(m.ibo);
     };
     delMesh(gpu.road);
+    delMesh(gpu.corridorTerrain);
     delMesh(gpu.localTerrain);
     delMesh(gpu.wideTerrain);
     delMesh(gpu.ocean);
@@ -354,36 +437,55 @@ export class BeiyiWorld {
       voff += n * kPts;
     };
 
-    // Main road asphalt surface (smooth crown, stype = 0)
-    addStrip(() => [
-      [-4.65, 0.00, 0, 1, 0],
-      [-2.30, 0.02, 0, 1, 0],
-      [ 0.00, 0.04, 0, 1, 0],
-      [ 2.30, 0.02, 0, 1, 0],
-      [ 4.65, 0.00, 0, 1, 0],
-    ]);
+    // Main road asphalt surface (smooth crown + real OSM variable pullout/viewpoint widths, stype = 0)
+    addStrip((i) => {
+      const wL = this.halfWL[i], wR = this.halfWR[i];
+      return [
+        [-wL,   0.00, 0, 1, 0],
+        [-2.30, 0.02, 0, 1, 0],
+        [ 0.00, 0.04, 0, 1, 0],
+        [ 2.30, 0.02, 0, 1, 0],
+        [ wR,   0.00, 0, 1, 0],
+      ];
+    });
 
-    // Left & Right Concrete Curbs (stype = 1)
-    addStrip(() => [
-      [-5.25, 0.18, 0, 1, 1],
-      [-4.72, 0.18, 0, 1, 1],
-      [-4.65, 0.00, 1, 0.2, 1],
-    ]);
-    addStrip(() => [
-      [ 4.65, 0.00, -1, 0.2, 1],
-      [ 4.72, 0.18, 0, 1, 1],
-      [ 5.25, 0.18, 0, 1, 1],
-    ]);
+    // Left & Right Concrete Curbs (stype = 1) tracking dynamic road width
+    addStrip((i) => {
+      const wL = this.halfWL[i];
+      return [
+        [-(wL + 0.60), 0.18, 0, 1, 1],
+        [-(wL + 0.07), 0.18, 0, 1, 1],
+        [-wL,          0.00, 1, 0.2, 1],
+      ];
+    });
+    addStrip((i) => {
+      const wR = this.halfWR[i];
+      return [
+        [ wR,          0.00, -1, 0.2, 1],
+        [ wR + 0.07,   0.18,  0, 1, 1],
+        [ wR + 0.60,   0.18,  0, 1, 1],
+      ];
+    });
 
     // Deep Concrete Retaining Wall / Embankment Skirts on BOTH sides (stype = 2) -> zero floating edges on Nine Bends!
-    addStrip(() => [
-      [-7.8, -28.0, -0.95, 0.3, 2],
-      [-5.25, 0.18, -0.95, 0.3, 2],
-    ]);
-    addStrip(() => [
-      [ 5.25, 0.18,  0.95, 0.3, 2],
-      [ 7.8, -28.0,  0.95, 0.3, 2],
-    ]);
+    addStrip((i) => {
+      const wL = this.halfWL[i];
+      const drop = this.isBridge[i] ? -2.2 : -28.0;
+      const outD = this.isBridge[i] ? -(wL + 0.85) : -(wL + 3.15);
+      return [
+        [outD, drop, -0.95, 0.3, 2],
+        [-(wL + 0.60), 0.18, -0.95, 0.3, 2],
+      ];
+    });
+    addStrip((i) => {
+      const wR = this.halfWR[i];
+      const drop = this.isBridge[i] ? -2.2 : -28.0;
+      const outD = this.isBridge[i] ? (wR + 0.85) : (wR + 3.15);
+      return [
+        [wR + 0.60, 0.18,  0.95, 0.3, 2],
+        [outD,      drop,  0.95, 0.3, 2],
+      ];
+    });
 
     // Determine uphill (mountain cut-slope) vs downhill (valley cliff) side from real DEM 50m outside carved road corridor!
     // Matches real Nine Bends footage (~92% asymmetric: uphill concrete toe-wall + downhill galvanized W-beam guardrail)
@@ -398,6 +500,8 @@ export class BeiyiWorld {
     // Majority smooth over ±4 stations (32m window) so guardrail / toe-wall transitions are clean and realistic
     this.mtnLeft = new Uint8Array(n);
     this.mtnRight = new Uint8Array(n);
+    const railMaskL = new Uint8Array(n); // 0=guardrail, 1=toe-wall, 2=bridge parapet
+    const railMaskR = new Uint8Array(n);
     for (let i = 0; i < n; i++) {
       let sL = 0, sR = 0, cnt = 0;
       for (let k = Math.max(0, i - 4); k <= Math.min(n - 1, i + 4); k++) {
@@ -405,11 +509,13 @@ export class BeiyiWorld {
       }
       this.mtnLeft[i] = sL * 2 >= cnt ? 1 : 0;
       this.mtnRight[i] = sR * 2 >= cnt ? 1 : 0;
+      railMaskL[i] = this.isBridge[i] ? 2 : this.mtnLeft[i];
+      railMaskR[i] = this.isBridge[i] ? 2 : this.mtnRight[i];
     }
 
-    // Segmented strip helper: only connects adjacent stations where mask[i] === targetVal
-    const addMaskedStrip = (mask, targetVal, profile) => {
-      const kPts = profile.length;
+    // Segmented strip helper: supports dynamic per-station profiles!
+    const addMaskedStrip = (mask, targetVal, profileFn) => {
+      const kPts = profileFn(0).length;
       let i = 0;
       while (i < n) {
         if (mask[i] !== targetVal) { i++; continue; }
@@ -423,8 +529,9 @@ export class BeiyiWorld {
           const rx = this.rx[k], ry = this.ry[k], rz = this.rz[k];
           const rtx = this.rtx[k], rty = this.rty[k], rtz = this.rtz[k];
           const ux = this.ux[k], uy = this.uy[k], uz = this.uz[k];
+          const prof = profileFn(k);
           for (let j = 0; j < kPts; j++) {
-            const [d, h, nxL, nyL, stype] = profile[j];
+            const [d, h, nxL, nyL, stype] = prof[j];
             pos.push(rx + rtx * d + ux * h, ry + rty * d + uy * h, rz + rtz * d + uz * h);
             nrm.push(rtx * nxL + ux * nyL, rty * nxL + uy * nyL, rtz * nxL + uz * nyL);
             uv.push(d, s, c, stype);
@@ -444,31 +551,63 @@ export class BeiyiWorld {
       }
     };
 
-    // Valley/Cliff Side: Galvanized Steel W-Beam Guardrail (d = ±4.98m, height 0.44m..0.78m, stype = 3)
-    addMaskedStrip(this.mtnLeft, 0, [
-      [-5.06, 0.44, -1, 0, 3],
-      [-5.06, 0.78,  0, 1, 3],
-      [-4.90, 0.78,  1, 0, 3],
-      [-4.90, 0.44,  1, 0, 3],
-    ]);
-    addMaskedStrip(this.mtnRight, 0, [
-      [ 4.90, 0.44, -1, 0, 3],
-      [ 4.90, 0.78, -1, 0, 3],
-      [ 5.06, 0.78,  0, 1, 3],
-      [ 5.06, 0.44,  1, 0, 3],
-    ]);
+    // Valley/Cliff Side: Galvanized Steel W-Beam Guardrail tracking dynamic shoulder width (stype = 3)
+    addMaskedStrip(railMaskL, 0, (k) => {
+      const e = -(this.halfWL[k] + 0.33);
+      return [
+        [e - 0.08, 0.44, -1, 0, 3],
+        [e - 0.08, 0.78,  0, 1, 3],
+        [e + 0.08, 0.78,  1, 0, 3],
+        [e + 0.08, 0.44,  1, 0, 3],
+      ];
+    });
+    addMaskedStrip(railMaskR, 0, (k) => {
+      const e = this.halfWR[k] + 0.33;
+      return [
+        [e - 0.08, 0.44, -1, 0, 3],
+        [e - 0.08, 0.78, -1, 0, 3],
+        [e + 0.08, 0.78,  0, 1, 3],
+        [e + 0.08, 0.44,  1, 0, 3],
+      ];
+    });
 
-    // Mountain Cut-Slope Side: Low Weathered Concrete Toe-Wall (0.0m..0.92m, stype = 4, ZERO steel guardrail!)
-    addMaskedStrip(this.mtnLeft, 1, [
-      [-5.55, 0.92,  0.2, 0.98, 4],
-      [-5.02, 0.88,  0.92, 0.38, 4],
-      [-4.92, 0.16,  0.98, 0.18, 4],
-    ]);
-    addMaskedStrip(this.mtnRight, 1, [
-      [ 4.92, 0.16, -0.98, 0.18, 4],
-      [ 5.02, 0.88, -0.92, 0.38, 4],
-      [ 5.55, 0.92, -0.2, 0.98, 4],
-    ]);
+    // Mountain Cut-Slope Side: Low Weathered Concrete Toe-Wall tracking dynamic shoulder width (stype = 4)
+    addMaskedStrip(railMaskL, 1, (k) => {
+      const e = -this.halfWL[k];
+      return [
+        [e - 0.90, 0.92, 0.2, 0.98, 4],
+        [e - 0.37, 0.88, 0.92, 0.38, 4],
+        [e - 0.27, 0.16, 0.98, 0.18, 4],
+      ];
+    });
+    addMaskedStrip(railMaskR, 1, (k) => {
+      const e = this.halfWR[k];
+      return [
+        [e + 0.27, 0.16, -0.98, 0.18, 4],
+        [e + 0.37, 0.88, -0.92, 0.38, 4],
+        [e + 0.90, 0.92, -0.2, 0.98, 4],
+      ];
+    });
+
+    // Real Taiwan Highway Bridges (坪林橋 / 碧湖橋 / 湖底橋 / 金面溪橋 / 二城高架橋): Solid Concrete Jersey Bridge Parapets (stype = 5)!
+    addMaskedStrip(railMaskL, 2, (k) => {
+      const e = -this.halfWL[k];
+      return [
+        [e - 0.62, 1.06, -0.85, 0.52, 5],
+        [e - 0.32, 1.06,  0.00, 1.00, 5],
+        [e - 0.24, 0.46,  0.94, 0.34, 5],
+        [e - 0.08, 0.18,  0.98, 0.18, 5],
+      ];
+    });
+    addMaskedStrip(railMaskR, 2, (k) => {
+      const e = this.halfWR[k];
+      return [
+        [e + 0.08, 0.18, -0.98, 0.18, 5],
+        [e + 0.24, 0.46, -0.94, 0.34, 5],
+        [e + 0.32, 1.06,  0.00, 1.00, 5],
+        [e + 0.62, 1.06,  0.85, 0.52, 5],
+      ];
+    });
 
     const vao = gl.createVertexArray();
     gl.bindVertexArray(vao);
@@ -487,6 +626,189 @@ export class BeiyiWorld {
     gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
     gl.bindVertexArray(null);
     return { vao, count: idx.length };
+  }
+
+  // Phase 1 (1:1 Real-World Corridor): High-Density ±54m Roadside Cut-Slope & Valley Cliff Mesh!
+  // Replaces coarse ~25m DEM blobby hills right next to the highway with authentic Taiwan 60° fractured rock cut-slopes,
+  // stepped benches, flat pullout shelves, and sheer valley drop-offs, guaranteed 0 road clipping across Nine Bends hairpins!
+  _buildCorridorMesh(gl) {
+    const n = this.n;
+    const step = 2; // ~8m longitudinal spacing (~1650..2100 stations = crisp & super fast!)
+    const stations = [];
+    for (let i = 0; i < n; i += step) stations.push(i);
+    if (stations[stations.length - 1] !== n - 1) stations.push(n - 1);
+    const m = stations.length;
+
+    // Fast 16m spatial hash of ALL road stations so corridor vertices NEVER clip into another hairpin leg!
+    const CELL = 16.0;
+    const roadGrid = new Map();
+    for (let i = 0; i < n; i++) {
+      const cx = Math.floor(this.rx[i] / CELL), cz = Math.floor(this.rz[i] / CELL);
+      const key = `${cx},${cz}`;
+      let arr = roadGrid.get(key);
+      if (!arr) { arr = []; roadGrid.set(key, arr); }
+      arr.push(i);
+    }
+    const minNearbyRoadY = (wx, wz, selfIdx) => {
+      const cx = Math.floor(wx / CELL), cz = Math.floor(wz / CELL);
+      let minY = 1e9;
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const arr = roadGrid.get(`${cx + dx},${cz + dz}`);
+          if (!arr) continue;
+          for (let k = 0; k < arr.length; k++) {
+            const ri = arr[k];
+            if (Math.abs(ri - selfIdx) < 10) continue;
+            const ddx = wx - this.rx[ri], ddz = wz - this.rz[ri];
+            if (ddx * ddx + ddz * ddz < 110.0) {
+              if (this.ry[ri] < minY) minY = this.ry[ri];
+            }
+          }
+        }
+      }
+      return minY;
+    };
+
+    const rockNoise = (x, z) => (
+      Math.sin(x * 0.085 + z * 0.042) * 0.55 +
+      Math.cos(x * 0.031 - z * 0.097) * 0.45 +
+      Math.sin(x * 0.21 - z * 0.17) * 0.25
+    );
+
+    const RINGS = [0.65, 2.5, 6.0, 12.0, 22.0, 36.0, 54.0];
+    const R = RINGS.length;
+    const totalVerts = m * R * 2;
+    const pos = new Float32Array(totalVerts * 3);
+    const nrm = new Float32Array(totalVerts * 3);
+    const idx = new Uint32Array((m - 1) * (R - 1) * 6 * 2);
+
+    const buildSide = (sideSign, vertBase, idxBase) => {
+      for (let si = 0; si < m; si++) {
+        const i = stations[si];
+        const rx = this.rx[i], ry = this.ry[i], rz = this.rz[i];
+        const rtx = this.rtx[i], rtz = this.rtz[i];
+        const rLen = Math.hypot(rtx, rtz) || 1;
+        const nxH = (rtx / rLen) * sideSign;
+        const nzH = (rtz / rLen) * sideSign;
+        const wEdge = sideSign > 0 ? this.halfWR[i] : this.halfWL[i];
+        const isMtn = sideSign > 0 ? (this.mtnRight[i] === 1) : (this.mtnLeft[i] === 1);
+        const isBr = this.isBridge[i] === 1;
+        const isPullout = wEdge > 5.4;
+
+        // Prevent inner curve self-folding on tight Nine Bends hairpins!
+        const curvInner = this.curv[i] * sideSign;
+        const maxReach = curvInner > 0.008 ? Math.max(14.0, Math.min(54.0, 0.72 / curvInner)) : 54.0;
+        const reachScale = maxReach / 54.0;
+
+        for (let r = 0; r < R; r++) {
+          const lat = RINGS[r] * reachScale;
+          const distFromCenter = wEdge + lat;
+          const wx = rx + nxH * distFromCenter;
+          const wz = rz + nzH * distFromCenter;
+          const demY = this.sampleLocalHeight(wx, wz);
+          const rn = rockNoise(wx, wz);
+          let wy;
+
+          if (isBr) {
+            // Beneath real highway bridge spans, drop terrain cleanly into creek/valley ravine
+            const dip = r === 0 ? -3.2 : -6.5;
+            wy = Math.min(ry + dip, demY - 0.35);
+          } else if (isMtn) {
+            // Authentic Taiwan mountain-pass steep 60° rock cut-slope with stepped bench ledge!
+            const flatShelf = isPullout ? 0.38 : 1.0;
+            let cutH;
+            if (r === 0)      cutH = 0.86;
+            else if (r === 1) cutH = 0.86 + (2.75 + 0.65 * rn) * flatShelf;
+            else if (r === 2) cutH = 0.86 + (6.80 + 1.45 * rn) * flatShelf; // steep fractured rock wall!
+            else if (r === 3) cutH = 0.86 + (10.2 + 1.95 * rn) * flatShelf; // stepped rock bench
+            else if (r === 4) cutH = 0.86 + (15.5 + 2.40 * rn) * flatShelf;
+            else              cutH = Math.max(0.86 + 18.0 * flatShelf, demY - ry);
+            const targetCut = ry + cutH;
+            // Seamlessly blend steep geometric rock cut into real DEM by outer rings
+            const demBlend = r <= 2 ? 0.0 : (r === 3 ? 0.25 : (r === 4 ? 0.58 : (r === 5 ? 0.88 : 1.0)));
+            wy = targetCut * (1 - demBlend) + (demY - 0.14) * demBlend;
+            if (r >= 2 && demY > wy + 0.2) wy = Math.max(wy, demY - 0.10);
+          } else {
+            // Valley / cliff side: drop cleanly below steel guardrail & stitch into real DEM slope!
+            const dropH = r === 0 ? -0.35 : (r === 1 ? -1.85 - 0.35 * rn : (r === 2 ? -4.8 - 0.8 * rn : -9.5));
+            const targetDrop = ry + dropH;
+            const demBlend = r === 0 ? 0.0 : (r === 1 ? 0.15 : (r === 2 ? 0.45 : (r === 3 ? 0.78 : 1.0)));
+            wy = targetDrop * (1 - demBlend) + (demY - 0.14) * demBlend;
+            // Never rise above road surface on valley side!
+            if (r <= 2) wy = Math.min(wy, ry - 0.22);
+          }
+
+          // Switchback clearance guarantee: never poke through another nearby leg of a hairpin!
+          const otherY = minNearbyRoadY(wx, wz, i);
+          if (otherY < 1e8 && wy > otherY - 1.25) {
+            wy = otherY - 1.25;
+          }
+
+          const vi = vertBase + si * R + r;
+          pos[vi * 3] = wx;
+          pos[vi * 3 + 1] = wy;
+          pos[vi * 3 + 2] = wz;
+        }
+      }
+
+      // Compute smooth geometric vertex normals so TERRAIN_FS renders sharp 60° rock cliff shading!
+      for (let si = 0; si < m; si++) {
+        const s0 = Math.max(0, si - 1), s1 = Math.min(m - 1, si + 1);
+        for (let r = 0; r < R; r++) {
+          const r0 = Math.max(0, r - 1), r1 = Math.min(R - 1, r + 1);
+          const iS0 = (vertBase + s0 * R + r) * 3;
+          const iS1 = (vertBase + s1 * R + r) * 3;
+          const iR0 = (vertBase + si * R + r0) * 3;
+          const iR1 = (vertBase + si * R + r1) * 3;
+          const tsx = pos[iS1] - pos[iS0], tsy = pos[iS1 + 1] - pos[iS0 + 1], tsz = pos[iS1 + 2] - pos[iS0 + 2];
+          const trx = pos[iR1] - pos[iR0], try_ = pos[iR1 + 1] - pos[iR0 + 1], trz = pos[iR1 + 2] - pos[iR0 + 2];
+          // Cross product oriented upward (+Y)
+          let nx = tsy * trz - tsz * try_;
+          let ny = tsz * trx - tsx * trz;
+          let nz = tsx * try_ - tsy * trx;
+          if (ny < 0) { nx = -nx; ny = -ny; nz = -nz; }
+          const nl = Math.hypot(nx, ny, nz) || 1;
+          const vi = (vertBase + si * R + r) * 3;
+          nrm[vi] = nx / nl;
+          nrm[vi + 1] = ny / nl;
+          nrm[vi + 2] = nz / nl;
+        }
+      }
+
+      let p = idxBase;
+      for (let si = 0; si < m - 1; si++) {
+        for (let r = 0; r < R - 1; r++) {
+          const a = vertBase + si * R + r;
+          const b = a + 1;
+          const c = vertBase + (si + 1) * R + r + 1;
+          const d = vertBase + (si + 1) * R + r;
+          idx[p++] = a; idx[p++] = d; idx[p++] = c;
+          idx[p++] = a; idx[p++] = c; idx[p++] = b;
+        }
+      }
+      return p;
+    };
+
+    const pMid = buildSide(-1, 0, 0);
+    buildSide(1, m * R, pMid);
+
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, pos, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 0, 0);
+    const nbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, nbo);
+    gl.bufferData(gl.ARRAY_BUFFER, nrm, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 3, gl.FLOAT, false, 0, 0);
+    const ebo = gl.createBuffer();
+    gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ebo);
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, idx, gl.STATIC_DRAW);
+    gl.bindVertexArray(null);
+    return { vao, vbo, ebo, count: idx.length };
   }
 
   _buildHeightmapMesh(gl, hArr, meta) {
@@ -1715,12 +2037,13 @@ export class BeiyiWorld {
           }
           // Mix Acacia (random 360° yaw) + Overhanging Canopy (varied yaw & height) so silhouettes NEVER repeat!
           if (rng() < 0.88) {
-            const cDist = 8.4 + rng() * 3.4;
+            const wExtra = Math.max(0, (side > 0 ? this.halfWR[stIdx] : this.halfWL[stIdx]) - 4.65);
+            const cDist = 8.4 + wExtra + rng() * 3.4;
             const cx = rf.x + rf.rx * side * cDist;
             const cz = rf.z + rf.rz * side * cDist;
             const cth = this.sampleLocalHeight(cx, cz);
             const cy = Math.max(rf.y - 0.6, cth - 0.9);
-            if (cth > 10 && isClearOfRoad(cx, cy, cz, 8.0)) {
+            if (cth > 10 && isClearOfRoad(cx, cy, cz, 8.0 + wExtra)) {
               const sc = 0.82 + rng() * 0.65;
               if (rng() < 0.52) {
                 const inwardYaw = Math.atan2(-rf.rx * side, -rf.rz * side) + (rng() - 0.5) * 1.15;
@@ -1731,22 +2054,23 @@ export class BeiyiWorld {
             }
           }
         } else if (!isScenicWindow) {
+          const wExtra = Math.max(0, (side > 0 ? this.halfWR[stIdx] : this.halfWL[stIdx]) - 4.65);
           // Grounded lush undergrowth tucked strictly BEHIND valley steel guardrail (zero leaves poking through!)
-          const ubDist = 7.45 + rng() * 2.1;
+          const ubDist = 7.45 + wExtra + rng() * 2.1;
           const ubx = rf.x + rf.rx * side * ubDist;
           const ubz = rf.z + rf.rz * side * ubDist;
           const ubth = this.sampleLocalHeight(ubx, ubz);
-          if (ubth > 8 && Math.abs(rf.y - ubth) < 2.6 && isClearOfRoad(ubx, ubth, ubz, 7.15)) {
+          if (ubth > 8 && Math.abs(rf.y - ubth) < 2.6 && isClearOfRoad(ubx, ubth, ubz, 7.15 + wExtra)) {
             const bsc = 0.78 + rng() * 0.36;
             undergrowths.push(ubx, ubth - 0.25, ubz, rng() * Math.PI * 2, bsc, bsc * 0.92, bsc, rng());
           }
           // Valley/cliff side: grounded varied trees & tree ferns rising UP from lower slope strictly outside guardrail!
-          const vDist = 8.9 + rng() * 4.4;
+          const vDist = 8.9 + wExtra + rng() * 4.4;
           const vx = rf.x + rf.rx * side * vDist;
           const vz = rf.z + rf.rz * side * vDist;
           const vth = this.sampleLocalHeight(vx, vz);
           const drop = rf.y - vth;
-          if (vth > 8 && drop < 12.0 && isClearOfRoad(vx, vth, vz, 8.3)) {
+          if (vth > 8 && drop < 12.0 && isClearOfRoad(vx, vth, vz, 8.3 + wExtra)) {
             const hMul = Math.min(2.15, 0.92 + Math.max(0, drop) * 0.11 + rng() * 0.34);
             const wMul = 0.85 + rng() * 0.58;
             const pick = rng();
@@ -1763,11 +2087,12 @@ export class BeiyiWorld {
 
         // --- ROW 2: Mid-Slope Continuous Broadleaf Jungle Wall ---
         if (!isScenicWindow && rng() < 0.90) {
-          const d2 = 13.0 + rng() * 14.5;
+          const wExtra2 = Math.max(0, (side > 0 ? this.halfWR[stIdx] : this.halfWL[stIdx]) - 4.65);
+          const d2 = 13.0 + wExtra2 + rng() * 14.5;
           const wx = rf.x + rf.rx * side * d2;
           const wz = rf.z + rf.rz * side * d2;
           const th = this.sampleLocalHeight(wx, wz);
-          if (th > 12 && isClearOfRoad(wx, th, wz, 9.2)) {
+          if (th > 12 && isClearOfRoad(wx, th, wz, 9.2 + wExtra2)) {
             const sc = 1.08 + rng() * 0.82;
             acacias.push(wx, th - 1.1, wz, rng() * Math.PI * 2, sc, sc * (0.90 + rng() * 0.38), sc, rng());
           }

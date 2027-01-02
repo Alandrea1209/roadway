@@ -1,6 +1,6 @@
 # 《台9線 北宜公路 3D 山道駕駛模擬器（Roadway）》產品與技術規格書
 
-> **基準版本**：`v31.0`（完整融合 **Strada** ＋ **Low Sun** 五大缺口架構：3D 曲面膠合前擋玻璃＋GPU 雙雨刷刮水／龜裂網、即時碰撞鈑金凹折＋露鋁刮傷＋四輪獨立胎壓／爆胎物理＋`R` 鍵瞬修、濕地平面積水鏡射 `tRoadMirror`＋細緻柏油／剝落標線／落葉漂移帶、座艙封閉空間聲學濾波＋爆胎橡膠拍打擬音、以及動態像素預算自適應解析度＋`P` 鍵 360° 電影級 16-tap Bokeh 景深拍照模式）  
+> **基準版本**：`v32.0`（1:1 實境階段 1：路廊 `±54m` 高密陡岩切坡／斷崖網格＋碎裂頁岩青苔三向貼圖＋OSM 實址避車彎／觀景台變寬與可停靠物理＋實名橋樑紐澤西水泥護欄＋`1024×1024` 高解析 NLSC `PHOTO2` WebP 非同步串流；同步參照 **Strada ＋ Low Sun** 全面重構賽車遊戲啟動載入畫面、斜切碳纖左欄主選單、即時 360° 賞車拖曳縮放、路線海拔剖面圖與流暢進場鏡頭轉場）  
 > **最後更新**：2027-01-02  
 > **專案路徑**：`/home/antigravity/beiyi-touge/`  
 > **線上遊玩網址**：https://alandrea1209.github.io/roadway/  
@@ -578,6 +578,21 @@ git push origin main
    - `ensureTargets()` 引入 Strada 式像素上限預算（行動裝置 `1.28 MP`／桌機 `2.56 MP`）並以 EMA 幀耗時（`emaFrameMs`）於高速行駛時平滑調整 `renderScale`（`0.74..1.0`），停車／主選單／拍照模式瞬間還原 `1.0` 原生滿解析度；`tScene` 附加可讀 `DEPTH_COMPONENT24` 深度貼圖（`tScene.depthTex`）。
    - 新增 `P` 鍵與頂欄 `📷` 拍照模式：暫停物理並隱藏全部駕駛 HUD／虛擬按鍵／小地圖／起跑燈，支援滑鼠拖曳 360° 環繞＋滾輪縮放、即時焦距 FOV／散景光圈（`f/1.4–f/16`）／對焦距離滑桿、切換天候、16-tap 黃金角深度感知 Bokeh 景深著色（`POST_FS` `uPhotoDof`，非拍照模式零耗損），並可一鍵下載無損 PNG 照片。
    - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.50 MB / 1536.1 KB < 2.0 MB**）於主站與單檔模式皆通過無頭 Chrome 驗證（`MAIN_ERRORS: 0`、`STANDALONE_ERRORS: 0`）。
+
+### 11.4 v32.0 1:1 實境路廊（階段 1）與 Strada ＋ Low Sun 賽車遊戲載入／選單／流程重構規格
+
+1. **1:1 實境階段 1 — 高解析 NLSC `PHOTO2` 外部 WebP 瓦片串流（`scripts/build_hd_tiles.py` → `assets/tiles/*_photo.webp`）**：
+   - 由本機快取之台灣國土測繪中心 `PHOTO2` ＋ `LUIMAP01/04/05` 重新雙線性採樣輸出無糊化、無色階壓縮之 **`1024×1024` RGBA WebP** 實景航照圖（`shipei_photo.webp` `130.7 KB`、`pinglin_photo.webp` `130.2 KB`，相較內嵌預覽解析度提升 16×～64×）。
+   - `BeiyiWorld._createLandTex()` 立即繪製內嵌 `landPngB64`（確保首幀與單檔離線版零延遲），於線上模式非同步升級至 `1024×1024` WebP 並啟用 `LINEAR_MIPMAP_LINEAR` 與最高 `8×` 非等向過濾（Anisotropic Filtering）。
+2. **1:1 實境階段 1 — 路廊 `±54m` 高密陡岩切坡網格 ＋ OSM 變寬避車彎／實名橋樑（`src/corridor_meta.js` + `src/road_world.js` + `src/physics.js` + `src/shaders.js`）**：
+   - `scripts/build_hd_tiles.py` 將真實 OSM 停車場／觀景台／加油站（石牌段 8 處含石牌縣界公園停車場與金面棧台、坪林段 3 處含台灣中油與水柳腳停車場）與實名橋樑（坪林橋、石𥕢橋、青山橋、碧湖橋、湖底橋、金面溪橋、二城高架橋）對位至每樁道路里程 `src/corridor_meta.js`。
+   - `BeiyiWorld._buildRoadMesh()` 支援逐樁動態左右路寬（`halfWL`/`halfWR`，石牌停車場平順展開至 `9.25m` 並於 `ROAD_FS` 繪製停車格標線、路樹自動外移避開避車彎）；橋樑區段自動切換為台灣公路**紐澤西水泥護欄**（`stype = 5`，含每 `4m` 接縫與每 `6m` 黃黑斜紋反光導標）；`JdmPhysics.maxLateralD()` 同步查詢 `world.sampleRoadBounds(s)` 使避車彎與觀景台可真實駛入停靠。
+   - `BeiyiWorld._buildCorridorMesh()` 沿雙路線生成 `39,600～50,832` 三角面高密 `±54m` 路廊切坡網格（山側 `60°` 階梯岩壁、谷側斷崖、橋下溪谷深切，並內建 `16m` 空間雜湊確保九彎十八拐髮夾彎零穿模）；`TERRAIN_FS` 新增三向碎裂台灣頁岩／砂岩層理、岩縫陰影、法線凹凸與潮濕青苔斑塊。
+3. **Strada ＋ Low Sun 賽車遊戲啟動載入、斜切主選單與進場流程（`index.html` + `src/main.js`）**：
+   - **電影級啟動畫面（`#loading-screen`）**：以半透明頂底漸層暗角直接透視即時暖機中的 3D 北宜實景，左上配置斜切 `ROADWAY` 賽車字標、右上顯示實景地標牌（`石牌縣界公園 · 金面大觀 / 56.5K · 海拔 539M`）、左下提供完整按鍵導覽列、右下顯示 `2px` 賽車金斜切進度條與百分比。
+   - **Strada 斜切碳纖左欄主選單與互動 360° 賞車（`#main-menu`）**：以 `skewX(-9deg)` 斜切碳纖漸層取代傳統方盒側欄，保留右側 62% 完整透亮賞車視窗；新增 `#mm-orbit-pad` 支援滑鼠拖曳 360° 環繞賞車＋滾輪縮放、右上即時麵包屑條（`#mm-breadcrumb`）、右下主機按鍵提示（`#mm-hints`）、鍵盤 `↑`/`↓`/`Enter`/`Esc` 操作、斜切金屬烤漆色票，以及路線分頁即時 **Canvas 海拔高度剖面圖（`#route-elev-map`）**（標示海拔曲線、藍色實名橋樑與菱形觀景台）。
+   - **流暢進場鏡頭轉場**：點擊 `▶ 立即發車 · DRIVE` 時擷取當下賞車相機位姿，於 `0.82s` 內以三次方緩動平滑俯衝進入駕駛視角並同步點火啟動引擎音效。
+   - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.54 MB / 1572.8 KB < 2.0 MB**）於主站與單檔模式均驗證 `0` 主控台錯誤。
 
 ---
 

@@ -9,6 +9,7 @@ os.makedirs(os.path.dirname(OUT), exist_ok=True)
 ORDER = [
     'src/beiyi_data.js',
     'src/pinglin_data.js',
+    'src/corridor_meta.js',
     'src/glx.js',
     'src/shaders.js',
     'src/jdm_car.js',

@@ -1,22 +1,22 @@
 // Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
 // pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
 
-import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20270102v33';
+import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20270102v34';
 import {
   SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
   ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, BUILDING_VS, BUILDING_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
   SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS, WINDSHIELD_VS, WINDSHIELD_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20270102v33';
+} from './shaders.js?v=20270102v34';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
-import { BeiyiWorld } from './road_world.js?v=20270102v33';
-import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v33';
-import { GlbCarModel } from './glb_car.js?v=20270102v33';
-import { JdmPhysics } from './physics.js?v=20270102v33';
-import { JdmAudio } from './audio.js?v=20270102v33';
+import { BeiyiWorld } from './road_world.js?v=20270102v34';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v34';
+import { GlbCarModel } from './glb_car.js?v=20270102v34';
+import { JdmPhysics } from './physics.js?v=20270102v34';
+import { JdmAudio } from './audio.js?v=20270102v34';
 import { buildCockpitMarkup } from './cockpits.js';
-import { createCockpitFleet3D } from './cockpit3d.js?v=20270102v33';
+import { createCockpitFleet3D } from './cockpit3d.js?v=20270102v34';
 
 function invert4(out, m) {
   const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
@@ -781,7 +781,13 @@ export function bootBeiyiGame() {
   let gamePhase = 'loading'; // 'loading' -> 'menu' -> 'playing'
   let menuSub = 'home';      // 'home' | 'garage' | 'route'
   let garagePreview = 'ext'; // 'ext' | 'cockpit'
-  let menuOrbitAngle = 0.55;
+  let menuOrbitAngle = 0.62;
+  const showroomOrbit = { yaw: 0.62, pitch: 0.16, distMul: 1.0, fov: 44, dragging: false, lastX: 0, lastY: 0, idleSec: 5.0 };
+  let menuNavIdx = 0;
+  let flyTimer = 0;
+  const FLY_DUR = 0.82;
+  const flyStartEye = [0, 0, 0];
+  const flyStartTgt = [0, 0, 0];
   let timeIdx = 0;
   let paintIdx = 0;
   let sectorIdx = 0;
@@ -2402,11 +2408,126 @@ export function bootBeiyiGame() {
     }
   }
 
+  const elBcRoute = document.getElementById('bc-route');
+  const elBcVeh   = document.getElementById('bc-veh');
+  const elBcEnv   = document.getElementById('bc-env');
+  const elElevMap = document.getElementById('route-elev-map');
+  const elElevLbl = document.getElementById('elev-range-lbl');
+  const elOrbitPad = document.getElementById('mm-orbit-pad');
+
+  // Strada-inspired Real-Time Route Elevation Profile Chart (altitude + named bridges + OSM viewpoints/pullouts!)
+  function drawRouteElevationProfile() {
+    if (!elElevMap) return;
+    const ctx = elElevMap.getContext('2d');
+    if (!ctx) return;
+    const W = elElevMap.width, H = elElevMap.height;
+    ctx.clearRect(0, 0, W, H);
+    const n = world.n;
+    if (n < 4) return;
+    let minY = 1e9, maxY = -1e9;
+    for (let i = 0; i < n; i += 4) {
+      const y = world.ry[i];
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    const spanY = Math.max(40, maxY - minY);
+    if (elElevLbl) {
+      const sY = Math.round(routeDir === 1 ? world.ry[0] : world.ry[n - 1]);
+      const eY = Math.round(routeDir === 1 ? world.ry[n - 1] : world.ry[0]);
+      elElevLbl.textContent = `${sY}m → ${eY}m (${(world.lengthM / 1000).toFixed(1)}km)`;
+    }
+    const padL = 12, padR = 12, padT = 10, padB = 18;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    const toX = (s) => {
+      const frac = Math.max(0, Math.min(1, s / Math.max(1, world.lengthM)));
+      return padL + (routeDir === 1 ? frac : (1 - frac)) * plotW;
+    };
+    const toY = (y) => padT + (1 - (y - minY) / spanY) * plotH;
+
+    // Subtle elevation grid lines
+    ctx.strokeStyle = 'rgba(255,255,255,0.10)';
+    ctx.lineWidth = 1;
+    for (let g = 0; g <= 2; g++) {
+      const gy = padT + (g / 2) * plotH;
+      ctx.beginPath(); ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy); ctx.stroke();
+    }
+
+    // Altitude polygon gradient fill (Strada amber-gold profile)
+    const samples = 140;
+    ctx.beginPath();
+    ctx.moveTo(padL, padT + plotH);
+    for (let k = 0; k <= samples; k++) {
+      const frac = k / samples;
+      const idx = Math.min(n - 1, Math.round((routeDir === 1 ? frac : (1 - frac)) * (n - 1)));
+      ctx.lineTo(padL + frac * plotW, toY(world.ry[idx]));
+    }
+    ctx.lineTo(padL + plotW, padT + plotH);
+    ctx.closePath();
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, 'rgba(255,191,49,0.42)');
+    grad.addColorStop(1, 'rgba(255,191,49,0.02)');
+    ctx.fillStyle = grad;
+    ctx.fill();
+
+    // Real OSM named bridge spans (cyan bars under the profile, Strada drawRoute style!)
+    const bridges = world.corridorMeta?.bridges || world.meta.bridges || [];
+    ctx.fillStyle = 'rgba(56,189,248,0.85)';
+    for (const br of bridges) {
+      const xA = toX(br.s0), xB = toX(br.s1);
+      ctx.fillRect(Math.min(xA, xB), padT + plotH + 3, Math.max(3, Math.abs(xB - xA)), 4);
+    }
+
+    // Altitude spine curve
+    ctx.beginPath();
+    for (let k = 0; k <= samples; k++) {
+      const frac = k / samples;
+      const idx = Math.min(n - 1, Math.round((routeDir === 1 ? frac : (1 - frac)) * (n - 1)));
+      const px = padL + frac * plotW, py = toY(world.ry[idx]);
+      if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.strokeStyle = '#ffbf31';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+
+    // Real OSM pullouts / viewpoints (small diamond beacons!)
+    const pullouts = world.corridorMeta?.pullouts || [];
+    ctx.fillStyle = '#fde68a';
+    for (const po of pullouts) {
+      const px = toX(po.s);
+      const rf = world.sampleRoad(po.s, {});
+      const py = toY(rf.y);
+      ctx.beginPath();
+      ctx.moveTo(px, py - 3.5); ctx.lineTo(px + 3.5, py); ctx.lineTo(px, py + 3.5); ctx.lineTo(px - 3.5, py);
+      ctx.closePath(); ctx.fill();
+    }
+
+    // Active starting sector glowing beacon
+    const startS = sectorIdx === 4 ? Math.max(24, world.lengthM - 85) : (SECTORS[sectorIdx]?.s ?? 24);
+    const sx = toX(startS);
+    const sy = toY(world.sampleRoad(startS, {}).y);
+    ctx.strokeStyle = '#ffffff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(sx, sy, 5.5, 0, Math.PI * 2); ctx.stroke();
+    ctx.fillStyle = '#ffbf31';
+    ctx.beginPath(); ctx.arc(sx, sy, 3.0, 0, Math.PI * 2); ctx.fill();
+
+    // Kilometer labels along bottom
+    ctx.fillStyle = 'rgba(226,232,240,0.75)';
+    ctx.font = '700 9px system-ui, sans-serif';
+    ctx.textAlign = 'left';
+    const kmA = routeDir === 1 ? world.meta.startKm : world.meta.endKm;
+    const kmB = routeDir === 1 ? world.meta.endKm : world.meta.startKm;
+    ctx.fillText(`${kmA.toFixed(1)}K`, padL, H - 3);
+    ctx.textAlign = 'right';
+    ctx.fillText(`${kmB.toFixed(1)}K`, W - padR, H - 3);
+  }
+
   function openMainMenu(sub = 'home') {
     gamePhase = 'menu';
     menuSub = sub;
     menuOpen = false;
     resetConfirmArmed = false;
+    flyTimer = 0;
     clearStartLights();
     clearAllTouchState();
     // Park vehicle cleanly at selected starting point for live 3D showroom
@@ -2418,6 +2539,15 @@ export function bootBeiyiGame() {
   }
 
   function startDriveFromMenu() {
+    // Capture live showroom camera pose for seamless cinematic swoop-in transition!
+    const wasInMenu = (gamePhase === 'menu' && garagePreview !== 'cockpit');
+    if (wasInMenu) {
+      flyStartEye[0] = camEye[0]; flyStartEye[1] = camEye[1]; flyStartEye[2] = camEye[2];
+      flyStartTgt[0] = camTgt[0]; flyStartTgt[1] = camTgt[1]; flyStartTgt[2] = camTgt[2];
+      flyTimer = FLY_DUR;
+    } else {
+      flyTimer = 0;
+    }
     gamePhase = 'playing';
     menuOpen = false;
     resetConfirmArmed = false;
@@ -2428,6 +2558,13 @@ export function bootBeiyiGame() {
     jumpTo(startS, sectorIdx, routeDir, true);
     sceneDirty = true;
     syncUI();
+  }
+
+  function syncMenuSelection() {
+    const btns = document.querySelectorAll('#mm-home-nav .mm-btn');
+    if (!btns.length) return;
+    menuNavIdx = ((menuNavIdx % btns.length) + btns.length) % btns.length;
+    btns.forEach((b, i) => b.classList.toggle('selected', i === menuNavIdx));
   }
 
   function syncUI() {
@@ -2449,9 +2586,15 @@ export function bootBeiyiGame() {
     if (elMmSumVeh) elMmSumVeh.textContent = `${sp.icon} ${sp.name} · ${paint.name}`;
     if (elMmSumRoute) elMmSumRoute.textContent = `${activeRouteId === 'pinglin' ? '🍵' : '⛰'} ${dirLabel}`;
     if (elMmSumEnv) elMmSumEnv.textContent = `${tm.name} · ${CAM_LABELS[camMode]}`;
-    if (elMmStageVeh) elMmStageVeh.textContent = `${sp.icon} ${sp.name}`;
-    if (elMmStageSub) elMmStageSub.textContent = `${SECTORS[sectorIdx]?.label || m.startName} · ${tm.name}`;
+    if (elMmStageVeh) elMmStageVeh.textContent = sp.name.toUpperCase();
+    if (elMmStageSub) elMmStageSub.textContent = `${SECTORS[sectorIdx]?.label || m.startName} · ${tm.name} · ${paint.name}`;
+    if (elBcRoute) elBcRoute.textContent = SECTORS[sectorIdx]?.label || m.shortName;
+    if (elBcVeh) elBcVeh.textContent = sp.name.toUpperCase();
+    if (elBcEnv) elBcEnv.textContent = tm.name.replace(/^[^\s]+\s*/, '');
     if (elMmRecSub) elMmRecSub.textContent = `超速舉發 ${ticketPhotos.length} 張 · 操控模式與畫質選項`;
+
+    syncMenuSelection();
+    if (gamePhase === 'menu' && menuSub === 'route') drawRouteElevationProfile();
 
     updateGarageSpecs();
     syncSeatUI();
@@ -2500,6 +2643,49 @@ export function bootBeiyiGame() {
     if (elDriftPedal) elDriftPedal.textContent = phys.spec.isMoto ? '急煞' : '甩尾';
     updatePhotoCounters();
   }
+
+  // Interactive 360° Showroom Drag-to-Orbit & Scroll-to-Zoom (Strada OrbitGesture!)
+  if (elOrbitPad) {
+    elOrbitPad.addEventListener('pointerdown', (e) => {
+      if (gamePhase !== 'menu' || garagePreview === 'cockpit') return;
+      showroomOrbit.dragging = true;
+      showroomOrbit.lastX = e.clientX;
+      showroomOrbit.lastY = e.clientY;
+      showroomOrbit.idleSec = 0;
+      elOrbitPad.classList.add('dragging');
+      try { elOrbitPad.setPointerCapture(e.pointerId); } catch {}
+    });
+    elOrbitPad.addEventListener('pointermove', (e) => {
+      if (!showroomOrbit.dragging) return;
+      const dx = e.clientX - showroomOrbit.lastX;
+      const dy = e.clientY - showroomOrbit.lastY;
+      showroomOrbit.lastX = e.clientX;
+      showroomOrbit.lastY = e.clientY;
+      showroomOrbit.yaw -= dx * 0.0075;
+      showroomOrbit.pitch = Math.max(0.02, Math.min(0.68, showroomOrbit.pitch + dy * 0.0055));
+      showroomOrbit.idleSec = 0;
+      sceneDirty = true;
+    });
+    const endOrbit = () => {
+      if (!showroomOrbit.dragging) return;
+      showroomOrbit.dragging = false;
+      elOrbitPad.classList.remove('dragging');
+    };
+    elOrbitPad.addEventListener('pointerup', endOrbit);
+    elOrbitPad.addEventListener('pointercancel', endOrbit);
+    elOrbitPad.addEventListener('wheel', (e) => {
+      if (gamePhase !== 'menu' || garagePreview === 'cockpit') return;
+      e.preventDefault();
+      showroomOrbit.distMul = Math.max(0.68, Math.min(1.55, showroomOrbit.distMul + e.deltaY * 0.0007));
+      showroomOrbit.idleSec = 0;
+      sceneDirty = true;
+    }, { passive: false });
+  }
+
+  // Hover syncs keyboard highlight row cleanly in Home Menu
+  document.querySelectorAll('#mm-home-nav .mm-btn').forEach((btn, i) => {
+    btn.addEventListener('pointerenter', () => { menuNavIdx = i; syncMenuSelection(); });
+  });
 
   // Main Menu & Garage Showroom Interactions
   document.getElementById('mm-btn-play')?.addEventListener('click', (e) => { e.stopPropagation(); startDriveFromMenu(); });
@@ -2731,7 +2917,19 @@ export function bootBeiyiGame() {
           if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
         }
       } else if (gamePhase === 'menu') {
-        if (k === 'Enter') { startDriveFromMenu(); }
+        if (menuSub === 'home' && (k === 'ArrowUp' || k === 'ArrowDown')) {
+          menuNavIdx += (k === 'ArrowDown' ? 1 : -1);
+          syncMenuSelection();
+        } else if (k === 'Enter') {
+          if (menuSub === 'home') {
+            const btns = document.querySelectorAll('#mm-home-nav .mm-btn');
+            const activeBtn = btns[menuNavIdx];
+            if (activeBtn && activeBtn.id !== 'mm-btn-play') activeBtn.click();
+            else startDriveFromMenu();
+          } else {
+            startDriveFromMenu();
+          }
+        }
         if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
         if (k === 'KeyP') { paintIdx = (paintIdx + 1) % JDM_PAINTS.length; sceneDirty = true; syncUI(); }
         if (k === 'KeyT') { timeIdx = (timeIdx + 1) % TIME_MODES.length; sceneDirty = true; syncUI(); }
@@ -3705,6 +3903,26 @@ export function bootBeiyiGame() {
       };
     },
     getRenderScale() { return +renderScale.toFixed(3); },
+    hdTileReady() { return !!(gpu && gpu.landHdReady); },
+    corridorStats() {
+      const b = world.sampleRoadBounds(phys.s);
+      return {
+        hasCorridorMesh: !!(gpu && gpu.corridorTerrain && gpu.corridorTerrain.count > 0),
+        corridorTris: gpu?.corridorTerrain ? Math.round(gpu.corridorTerrain.count / 3) : 0,
+        pullouts: (world.corridorMeta?.pullouts || []).length,
+        bridges: (world.corridorMeta?.bridges || []).length,
+        hereLeftW: +b.leftW.toFixed(2),
+        hereRightW: +b.rightW.toFixed(2),
+        hereIsBridge: b.isBridge,
+        landHdReady: !!(gpu && gpu.landHdReady),
+      };
+    },
+    setShowroomOrbit(cfg) {
+      if (cfg && typeof cfg === 'object') Object.assign(showroomOrbit, cfg);
+      showroomOrbit.idleSec = 0;
+      sceneDirty = true;
+    },
+    skipFlyIn() { flyTimer = 0; },
   };
 
   // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
@@ -3786,6 +4004,10 @@ export function bootBeiyiGame() {
       .set('uLandMode', gpu.landMode ? 1.0 : 0.0);
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
+    if (gpu.corridorTerrain) {
+      gl.bindVertexArray(gpu.corridorTerrain.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.corridorTerrain.count, gl.UNSIGNED_INT, 0);
+    }
 
     P.road.use().set('uViewProj', mirVpM).set('uHasRoadMir', 0.0);
     setCommonUniforms(P.road, tm, tSecNow, mEye);
@@ -3982,6 +4204,10 @@ export function bootBeiyiGame() {
       .set('uLandMode', gpu.landMode ? 1.0 : 0.0);
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
+    if (gpu.corridorTerrain) {
+      gl.bindVertexArray(gpu.corridorTerrain.vao);
+      gl.drawElements(gl.TRIANGLES, gpu.corridorTerrain.count, gl.UNSIGNED_INT, 0);
+    }
 
     const useRoadMir = !!(roadMirReady && tRoadMirror && tRoadMirror.ok && tm.wet > 0.24);
     if (useRoadMir) {
@@ -4421,7 +4647,11 @@ export function bootBeiyiGame() {
 
     if (inMenuShowroom) {
       tSec += rawDt;
-      menuOrbitAngle += rawDt * 0.24;
+      showroomOrbit.idleSec += rawDt;
+      if (!showroomOrbit.dragging && showroomOrbit.idleSec > 3.2) {
+        showroomOrbit.yaw += rawDt * 0.19;
+      }
+      menuOrbitAngle = showroomOrbit.yaw;
       ensureTargets();
     } else if (isPaused) {
       updateHUD(rawDt);
@@ -4487,24 +4717,27 @@ export function bootBeiyiGame() {
       if (groundH > 0 && camEye[1] < groundH + 0.52) camEye[1] = groundH + 0.52;
       fovDeg = photoCfg.fov;
     } else if (inMenuShowroom && !isGarageCockpit) {
-      // Live 3D Racing Showroom Orbit Camera around the player's chosen car on Beiyi Highway!
-      const orbitR = sp.halfL > 3.0 ? 10.6 : (sp.isMoto ? 4.6 : 6.1);
-      const orbitH = sp.halfL > 3.0 ? 3.2 : (sp.isMoto ? 1.55 : 1.78);
-      const ang = menuOrbitAngle;
-      const ox = -Math.cos(ang) * phys.fwd[0] + Math.sin(ang) * phys.right[0];
-      const oz = -Math.cos(ang) * phys.fwd[2] + Math.sin(ang) * phys.right[2];
-      // Offset target slightly left of screen center so the car frames nicely to the right of the left-docked menu!
-      const rightBias = portrait ? 0.0 : -0.95;
+      // Strada + Low Sun Interactive 360° Showroom Camera (open right-of-diagonal framing + drag-to-orbit + zoom!)
+      const baseR = sp.halfL > 3.0 ? 10.6 : (sp.isMoto ? 4.5 : 5.75);
+      const orbitR = baseR * showroomOrbit.distMul;
+      const cosP = Math.cos(showroomOrbit.pitch), sinP = Math.sin(showroomOrbit.pitch);
+      const ang = showroomOrbit.yaw;
+      const ox = (-Math.cos(ang) * phys.fwd[0] + Math.sin(ang) * phys.right[0]) * cosP;
+      const oz = (-Math.cos(ang) * phys.fwd[2] + Math.sin(ang) * phys.right[2]) * cosP;
+      // Offset target left so the entire hero car gleams cleanly in the open right 62% of the frame!
+      const rightBias = portrait ? 0.0 : -1.62;
+      const tgtY = phys.pos[1] + (sp.halfL > 3.0 ? 1.48 : 0.78);
       camEye[0] = phys.pos[0] + ox * orbitR;
-      camEye[1] = phys.pos[1] + orbitH;
+      camEye[1] = tgtY + sinP * orbitR + 0.16;
       camEye[2] = phys.pos[2] + oz * orbitR;
       const groundH = world.sampleLocalHeight(camEye[0], camEye[2]);
-      if (groundH > 0 && camEye[1] < groundH + 1.05) camEye[1] = groundH + 1.05;
-      const latX = -oz, latZ = ox;
+      if (groundH > 0 && camEye[1] < groundH + 0.85) camEye[1] = groundH + 0.85;
+      const latLen = Math.hypot(ox, oz) || 1;
+      const latX = -oz / latLen, latZ = ox / latLen;
       camTgt[0] = phys.pos[0] + latX * rightBias;
-      camTgt[1] = phys.pos[1] + (sp.halfL > 3.0 ? 1.45 : 0.72);
+      camTgt[1] = tgtY;
       camTgt[2] = phys.pos[2] + latZ * rightBias;
-      fovDeg = 48;
+      fovDeg = showroomOrbit.fov;
     } else if (phys.finished) {
       // Cinematic Victory Orbit Camera gliding around the vehicle past the checkered finish gantry!
       const orbitR = sp.halfL > 3.0 ? 11.5 : (sp.isMoto ? 5.2 : 6.8);
@@ -4608,6 +4841,19 @@ export function bootBeiyiGame() {
       fovDeg = 64 + Math.min(7, Math.abs(phys.v) * 0.15) + accelFov * 0.7;
     }
 
+    // Smooth Strada/Low-Sun Cinematic Camera Swoop-In when transitioning from Showroom -> Driving!
+    let inFlySwoop = false;
+    if (gamePhase === 'playing' && !isPaused && flyTimer > 0) {
+      flyTimer = Math.max(0, flyTimer - rawDt);
+      const u = 1.0 - flyTimer / FLY_DUR;
+      const ease = 1.0 - Math.pow(1.0 - u, 3.0);
+      for (let i = 0; i < 3; i++) {
+        camEye[i] = flyStartEye[i] + (camEye[i] - flyStartEye[i]) * ease;
+        camTgt[i] = flyStartTgt[i] + (camTgt[i] - flyStartTgt[i]) * ease;
+      }
+      if (flyTimer > 0.14) inFlySwoop = true;
+    }
+
     // Legacy 2D SVG cockpit stays hidden — true 3D WebGL 2 cockpit now renders inside HDR scene!
     if (elCockpit) elCockpit.classList.remove('show');
 
@@ -4689,12 +4935,12 @@ export function bootBeiyiGame() {
     renderEnvCubePass(tm, tSec);
 
     // ========= NORMAL PLAYER CAMERA RENDER PASS =========
-    const drawCockpit = useCockpitCam;
+    const drawCockpit = useCockpitCam && !inFlySwoop;
     if (drawCockpit) {
       cockpit3D.updateCluster(phys, now);
       renderMirrorPass(camEye, tm, tSec);
     }
-    const drawPlayer = photoMode || (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = photoMode || inFlySwoop || (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
     if (tm.wet > 0.24) {
       roadMirFrame++;
       if (!roadMirReady || photoMode || Math.abs(phys.v) < 6.0 || (roadMirFrame % 2 === 0)) {

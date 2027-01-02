@@ -482,6 +482,36 @@ void main(){
   float shore = (1.0 - inLandTex) * (1.0 - smoothstep(0.5, 5.5, h)) * (1.0 - isPlain * 0.6);
   albedo = mix(albedo, vec3(0.24, 0.21, 0.17), shore * 0.7);
 
+  // Phase 1 (1:1 Corridor Cut-Slope): Triplanar Fractured Taiwan Slate/Sandstone Rock Cliff + Damp Moss Ledges!
+  // Eliminates smooth plastic-grey steep slopes with crisp horizontal/tilted strata, dark crevices & faceted rock normals!
+  if (slope > 0.16 && dist < 480.0) {
+    float cliffMask = smoothstep(0.16, 0.42, slope) * (1.0 - smoothstep(320.0, 480.0, dist)) * (1.0 - nlscWater);
+    float sCoord = vWorld.x * 0.707 + vWorld.z * 0.707;
+    float strataWarp = fbm(vec2(sCoord * 0.09, vWorld.y * 0.14)) * 2.8;
+    float strata = fbm(vec2(sCoord * 0.16, (vWorld.y + strataWarp) * 0.85));
+    float crag = fbm(vec2(sCoord * 0.52, vWorld.y * 0.78));
+    float grit = vnoise(vec2(sCoord * 2.4, vWorld.y * 3.1));
+    // Vertical fracture seams & dark rock crevices
+    float crackH = 1.0 - smoothstep(0.0, 0.11, abs(fract((vWorld.y + strataWarp * 0.45) * 0.55) - 0.5));
+    float crackV = 1.0 - smoothstep(0.0, 0.09, abs(fbm(vec2(sCoord * 0.38, vWorld.y * 0.22)) - 0.5));
+    float crevice = sat(crackH * 0.75 + crackV * 0.85);
+    // Authentic Taiwan Beiyi dark grey-slate + warm iron-ochre sandstone + wet rain-drip streaks
+    vec3 slateCol = mix(vec3(0.095, 0.102, 0.105), vec3(0.185, 0.175, 0.155), strata);
+    slateCol = mix(slateCol, vec3(0.24, 0.17, 0.10), smoothstep(0.54, 0.82, crag) * 0.52);
+    slateCol *= (0.72 + 0.44 * grit) * (1.0 - crevice * 0.58);
+    // Damp seepage vertical streaks + lush emerald moss/fern ledges clinging to upper rock shelves
+    float dripStreak = smoothstep(0.46, 0.72, vnoise(vec2(sCoord * 0.75, vWorld.y * 0.06))) * (0.28 + uAtmo.z * 0.28);
+    slateCol *= (1.0 - dripStreak);
+    float mossPatch = smoothstep(0.44, 0.76, fbm(vec2(sCoord * 0.24 + 5.1, vWorld.y * 0.32)))
+                    * smoothstep(0.22, 0.72, N.y + 0.25 * crag);
+    vec3 mossCol = mix(vec3(0.032, 0.072, 0.024), vec3(0.068, 0.118, 0.038), grit);
+    vec3 cliffCol = mix(slateCol, mossCol, mossPatch * 0.74);
+    albedo = mix(albedo, cliffCol, cliffMask * 0.92);
+    // Faceted rock normal perturbation so sunlight catches crags & ledges cleanly!
+    vec3 rockBump = vec3((crag - 0.5) * 0.55 + (grit - 0.5) * 0.22, (strata - 0.5) * 0.42 - crevice * 0.35, (grit - 0.5) * 0.45);
+    N = normalize(mix(N, normalize(N + rockBump), cliffMask * 0.72));
+  }
+
   // Lighting + Real-time Shadow Map + Forest Canopy Ground Shadows (eliminates bright floating trunks!)
   float ndl = max(dot(N, uSunDir), 0.0);
   float realSh = sampleSunShadow(vWorld, N);
@@ -695,6 +725,14 @@ void main(){
     // Micro-chipped thermoplastic paint wear (aggregate peeks slightly through paint!)
     float paintScrub = smoothstep(0.14, 0.34, g2 * 0.65 + g1 * 0.35);
     float paintWear = (0.74 + 0.26 * g1) * (1.0 - puddle * 0.25) * (0.85 + 0.15 * paintScrub);
+    // Widened OSM pullout / viewpoint / parking apron paving (abs(d) > 4.45m) with crisp parking bay lines!
+    if (abs(d) > 4.45) {
+      float apronMix = smoothstep(4.45, 4.95, abs(d));
+      albedo = mix(albedo, vec3(0.088, 0.090, 0.092) * (0.84 + 0.24 * g2), apronMix * 0.68);
+      float bayBar = (1.0 - smoothstep(0.04, 0.09, abs(fract(s / 5.2) - 0.5) * 5.2))
+                   * smoothstep(4.85, 5.15, abs(d)) * (1.0 - smoothstep(7.4, 7.9, abs(d)));
+      albedo = mix(albedo, vec3(0.78, 0.78, 0.76) * paintWear, bayBar * 0.72 * paintScrub);
+    }
     albedo = mix(albedo, vec3(0.86, 0.58, 0.04) * paintWear, yellowMask * 0.94 * paintScrub);
     vec3 edgeCol = mix(vec3(0.80, 0.80, 0.78), vec3(0.68, 0.14, 0.12), isShipeiRed);
     albedo = mix(albedo, edgeCol * paintWear, edgeLine * 0.90 * paintScrub);
@@ -740,7 +778,7 @@ void main(){
     float ref = 1.0 - smoothstep(0.06, 0.14, abs(fract(s * 0.125) - 0.5) * 8.0);
     vec3 refCol = d > 0.0 ? vec3(2.4, 0.22, 0.10) : vec3(2.2, 1.35, 0.28);
     emissive += refCol * ref * (0.35 + 1.85 * uCarLights.x);
-  } else {
+  } else if (stype < 4.5) {
     // --- Mountain-Side Weathered Concrete Toe-Wall (北宜風化深灰水泥矮牆 + 雨水黑漬 + 青苔與排水孔) ---
     float n1 = fbm(vec2(s * 0.26, vWorld.y * 0.65));
     float n2 = vnoise(vec2(s * 2.1, vWorld.y * 3.0));
@@ -754,6 +792,19 @@ void main(){
     toeWall *= (1.0 - drip) * (1.0 - weep * 0.78) * (1.0 - uAtmo.z * 0.22);
     albedo = toeWall;
     rough = mix(0.96, 0.55, uAtmo.z);
+  } else {
+    // --- Taiwan Highway Concrete Jersey Bridge Parapet (橋樑紐澤西水泥護欄 + 伸縮縫 + 反光導標!) ---
+    float panelJoint = 1.0 - smoothstep(0.015, 0.045, abs(fract(s * 0.25) - 0.5) * 4.0);
+    float grime = fbm(vec2(s * 0.32, vWorld.y * 1.4));
+    vec3 conc = vec3(0.30, 0.305, 0.295) * (0.82 + 0.24 * grime) * (1.0 - panelJoint * 0.42) * (1.0 - uAtmo.z * 0.20);
+    // Classic Taiwan bridge yellow-black reflective delineator plates every 6m
+    float delin = 1.0 - smoothstep(0.05, 0.12, abs(fract(s / 6.0) - 0.5) * 6.0);
+    float stripe = step(0.5, fract((s + vWorld.y) * 4.5));
+    vec3 warnCol = mix(vec3(0.05), vec3(0.95, 0.78, 0.06), stripe);
+    albedo = mix(conc, warnCol, delin * 0.82);
+    emissive += vec3(1.6, 1.2, 0.15) * delin * stripe * (0.28 + 1.35 * uCarLights.x);
+    rough = mix(0.84, 0.44, uAtmo.z);
+    specK = mix(0.08, 0.22, uAtmo.z);
   }
 
   // Lighting + Specular Reflections + Real-time Shadow Map
