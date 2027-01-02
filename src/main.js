@@ -8,7 +8,7 @@ import {
   SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS, WINDSHIELD_VS, WINDSHIELD_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20270102v35';
+} from './shaders.js?v=20270102v36';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
 import { BeiyiWorld } from './road_world.js?v=20270102v35';
 import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v35';
@@ -2472,12 +2472,12 @@ export function bootBeiyiGame() {
     ctx.lineTo(padL + plotW, padT + plotH);
     ctx.closePath();
     const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
-    grad.addColorStop(0, 'rgba(255,191,49,0.42)');
-    grad.addColorStop(1, 'rgba(255,191,49,0.02)');
+    grad.addColorStop(0, 'rgba(239,68,68,0.42)');
+    grad.addColorStop(1, 'rgba(239,68,68,0.02)');
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // Real OSM named bridge spans (cyan bars under the profile, Strada drawRoute style!)
+    // Real OSM named bridge spans (cyan bars under the profile)
     const bridges = world.corridorMeta?.bridges || world.meta.bridges || [];
     ctx.fillStyle = 'rgba(56,189,248,0.85)';
     for (const br of bridges) {
@@ -2493,13 +2493,13 @@ export function bootBeiyiGame() {
       const px = padL + frac * plotW, py = toY(world.ry[idx]);
       if (k === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
     }
-    ctx.strokeStyle = '#ffbf31';
+    ctx.strokeStyle = '#ef4444';
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Real OSM pullouts / viewpoints (small diamond beacons!)
+    // Real OSM pullouts / viewpoints (crisp pearl-white diamond beacons!)
     const pullouts = world.corridorMeta?.pullouts || [];
-    ctx.fillStyle = '#fde68a';
+    ctx.fillStyle = '#f8fafc';
     for (const po of pullouts) {
       const px = toX(po.s);
       const rf = world.sampleRoad(po.s, {});
@@ -4747,6 +4747,7 @@ export function bootBeiyiGame() {
     const dofBokeh = (photoMode && tScene.depthTex) ? photoCfg.aperture : 0.0;
     P.post.use()
       .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2).set('uDepthTex', 3)
+      .set('uTexel', 1 / tScene.w, 1 / tScene.h)
       .set('uExposure', tm.exposure * expMul)
       .set('uBloomK', tm.bloomK)
       .set('uSpeedBlur', speedBlur)

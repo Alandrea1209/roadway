@@ -667,104 +667,131 @@
     cursor: pointer; display: inline-flex; align-items: center; justify-content: center; gap: 3px;
   }
 
-  /* ===== ERGONOMIC 3-TAB SETTINGS MODAL (AAA Mobile Racing UX) ===== */
+  /* ===== RIDGELINE EDITORIAL 3-TAB SETTINGS / PAUSE MODAL ===== */
   #drawer-backdrop {
     display: none; position: absolute; inset: 0; width: 100%; height: 100%; touch-action: pan-y;
-    background: rgba(4, 7, 14, 0.76); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    background: rgba(5, 7, 11, 0.78); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
     z-index: 60; align-items: center; justify-content: center; padding: 10px;
   }
   #drawer-backdrop.open { display: flex; }
   .drawer, .drawer * { touch-action: pan-y; }
   .drawer {
-    width: min(460px, 96%); max-height: 92%;
-    background: rgba(11, 16, 27, 0.97); border: 1px solid rgba(255,255,255,0.18);
-    border-radius: 20px; box-shadow: 0 24px 60px rgba(0,0,0,0.78);
+    position: relative; width: min(468px, 96%); max-height: 92%;
+    background: rgba(8, 10, 15, 0.96); border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 4px; box-shadow: 0 24px 64px rgba(0,0,0,0.82);
     display: flex; flex-direction: column; overflow: hidden;
+  }
+  .drawer::before {
+    content: ""; position: absolute; top: 0; left: 0; width: 42%; height: 2px; z-index: 2;
+    background: linear-gradient(90deg, #ef4444, rgba(239,68,68,0.45) 75%, transparent);
+    box-shadow: 0 0 12px rgba(239,68,68,0.7); pointer-events: none;
   }
   .drawer-head {
     display: flex; justify-content: space-between; align-items: center;
-    padding: 12px 16px 10px; border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0;
+    padding: 13px 16px 11px; border-bottom: 1px solid rgba(255,255,255,0.12); flex-shrink: 0;
   }
-  .drawer-head h2 { font-size: 15px; font-weight: 800; color: #fde68a; letter-spacing: 0.03em; }
+  .drawer-head h2 {
+    font-family: "Noto Serif TC", "Songti TC", serif;
+    font-size: 15.5px; font-weight: 800; color: #f8fafc; letter-spacing: 0.10em;
+  }
   .close-btn {
-    width: 34px; height: 34px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.2);
-    background: rgba(255,255,255,0.08); color: #fff; font-size: 16px; cursor: pointer;
-    display: flex; align-items: center; justify-content: center;
+    width: 30px; height: 30px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.20);
+    background: rgba(255,255,255,0.05); color: rgba(241,245,249,0.9); font-size: 14px; cursor: pointer;
+    display: flex; align-items: center; justify-content: center; transition: border-color 0.15s, color 0.15s;
   }
-  /* 3-Tab Segmented Navigation Bar */
+  .close-btn:hover { border-color: #ef4444; color: #fff; }
+  /* 3-Tab Hairline Editorial Navigation Bar */
   .tab-bar {
     display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px;
-    padding: 8px 12px; background: rgba(255,255,255,0.03); border-bottom: 1px solid rgba(255,255,255,0.08); flex-shrink: 0;
+    padding: 7px 12px; background: rgba(255,255,255,0.02); border-bottom: 1px solid rgba(255,255,255,0.10); flex-shrink: 0;
   }
   .tab-btn {
-    border: none; border-radius: 11px; padding: 9px 6px; font-size: 12px; font-weight: 800;
-    background: transparent; color: rgba(226,232,240,0.68); cursor: pointer; transition: background 0.14s, color 0.14s;
+    position: relative; border: 1px solid transparent; border-radius: 2px; padding: 8px 6px;
+    font-size: 11.5px; font-weight: 700; letter-spacing: 0.08em;
+    background: transparent; color: rgba(203,213,225,0.65); cursor: pointer; transition: background 0.14s, color 0.14s, border-color 0.14s;
   }
-  .tab-btn.active { background: rgba(250, 204, 21, 0.20); color: #fef08a; box-shadow: inset 0 0 0 1px rgba(250, 204, 21, 0.55); }
+  .tab-btn:hover { color: #f8fafc; }
+  .tab-btn.active {
+    background: rgba(239, 68, 68, 0.12); color: #fff;
+    border-color: rgba(239, 68, 68, 0.45);
+    box-shadow: inset 0 -2px 0 #ef4444;
+  }
   .drawer-body {
-    flex: 1 1 auto; overflow-y: auto; padding: 12px 14px; display: flex; flex-direction: column; gap: 13px;
+    flex: 1 1 auto; overflow-y: auto; padding: 13px 15px; display: flex; flex-direction: column; gap: 13px;
   }
   .tab-pane { display: none; flex-direction: column; gap: 13px; }
   .tab-pane.active { display: flex; }
   .drawer-foot {
-    padding: 10px 14px 12px; border-top: 1px solid rgba(255,255,255,0.08);
-    display: flex; gap: 8px; flex-shrink: 0; background: rgba(8,12,20,0.7);
+    padding: 10px 15px 12px; border-top: 1px solid rgba(255,255,255,0.12);
+    display: flex; gap: 8px; flex-shrink: 0; background: rgba(6,8,12,0.86);
   }
   .btn-resume {
-    flex: 1; height: 42px; border: none; border-radius: 12px; font-size: 13px; font-weight: 900; letter-spacing: 0.05em;
-    background: linear-gradient(135deg, #facc15, #f59e0b); color: #090d16; cursor: pointer;
-    box-shadow: 0 6px 18px rgba(245,158,11,0.35);
+    flex: 1; height: 40px; border: 1px solid rgba(239,68,68,0.75); border-radius: 2px;
+    font-family: "Noto Serif TC", "Songti TC", serif; font-size: 13.5px; font-weight: 800; letter-spacing: 0.14em;
+    background: linear-gradient(90deg, rgba(220,38,38,0.92), rgba(239,68,68,0.85)); color: #fff; cursor: pointer;
+    box-shadow: 0 6px 20px rgba(239,68,68,0.28); transition: filter 0.15s;
   }
+  .btn-resume:hover { filter: brightness(1.1); }
   .btn-reset-sm {
-    height: 42px; padding: 0 14px; border-radius: 12px; font-size: 12px; font-weight: 800;
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16); color: #e2e8f0; cursor: pointer;
+    height: 40px; padding: 0 13px; border-radius: 2px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0; cursor: pointer;
   }
+  .btn-reset-sm:hover { border-color: rgba(255,255,255,0.42); color: #fff; }
 
-  .sec-label { font-size: 11px; font-weight: 800; color: rgba(148,163,184,0.9); letter-spacing: 0.05em; margin-bottom: 6px; }
-  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
-  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .sec-label {
+    font-size: 10.5px; font-weight: 700; color: rgba(203,213,225,0.72);
+    letter-spacing: 0.12em; text-transform: uppercase; margin-bottom: 6px;
+  }
+  .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
   .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
   .opt-btn {
-    background: rgba(255,255,255,0.06); border: 1.5px solid rgba(255,255,255,0.12);
-    border-radius: 12px; padding: 10px 6px; color: #f1f5f9; font-size: 12px; font-weight: 700;
-    cursor: pointer; text-align: center; transition: background 0.12s, border-color 0.12s, transform 0.08s;
-    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 42px;
+    position: relative; background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.14);
+    border-radius: 2px; padding: 9px 7px; color: rgba(226,232,240,0.88); font-size: 11.5px; font-weight: 700;
+    cursor: pointer; text-align: center; transition: background 0.12s, border-color 0.12s, color 0.12s;
+    display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-height: 40px;
   }
-  .opt-btn:active { transform: scale(0.97); }
-  .opt-btn.sel { background: rgba(250, 204, 21, 0.18); border-color: #facc15; color: #fef08a; }
-  .veh-sub { font-size: 9px; font-weight: 700; color: rgba(203,213,225,0.65); }
-  .opt-btn.sel .veh-sub { color: rgba(254,240,138,0.85); }
+  .opt-btn:hover { border-color: rgba(255,255,255,0.34); color: #fff; background: rgba(255,255,255,0.07); }
+  .opt-btn:active { transform: scale(0.985); }
+  .opt-btn.sel {
+    background: linear-gradient(90deg, rgba(239,68,68,0.20), rgba(239,68,68,0.06));
+    border-color: rgba(239,68,68,0.78); color: #fff;
+    box-shadow: inset 2px 0 0 #ef4444;
+  }
+  .veh-sub { font-size: 9px; font-weight: 600; color: rgba(148,163,184,0.82); letter-spacing: 0.04em; }
+  .opt-btn.sel .veh-sub { color: rgba(254,202,202,0.88); }
 
-  /* Real Ergonomic Toggle Switch Rows */
+  /* Real Ergonomic Toggle Switch Rows (Ridgeline Hairline Style) */
   .toggle-list { display: flex; flex-direction: column; gap: 6px; }
   .toggle-row {
     width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 10px 12px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.10);
-    background: rgba(255,255,255,0.045); color: #f1f5f9; font-size: 12.5px; font-weight: 700; cursor: pointer; text-align: left;
+    padding: 9px 11px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255,255,255,0.03); color: #f1f5f9; font-size: 12px; font-weight: 700; cursor: pointer; text-align: left;
   }
-  .toggle-row small { display: block; font-size: 10px; font-weight: 500; color: rgba(148,163,184,0.85); margin-top: 1px; }
+  .toggle-row small { display: block; font-size: 10px; font-weight: 500; color: rgba(148,163,184,0.85); margin-top: 2px; }
   .switch-pill {
-    width: 42px; height: 24px; border-radius: 999px; background: rgba(148,163,184,0.32);
+    width: 38px; height: 20px; border-radius: 999px; background: rgba(148,163,184,0.28);
     position: relative; flex-shrink: 0; transition: background 0.16s;
   }
   .switch-pill::after {
-    content: ''; position: absolute; top: 3px; left: 3px; width: 18px; height: 18px;
+    content: ''; position: absolute; top: 2px; left: 2px; width: 16px; height: 16px;
     border-radius: 50%; background: #fff; transition: transform 0.16s; box-shadow: 0 2px 5px rgba(0,0,0,0.35);
   }
-  .toggle-row.sel .switch-pill { background: #10b981; }
+  .toggle-row.sel { border-color: rgba(239,68,68,0.42); background: rgba(239,68,68,0.06); }
+  .toggle-row.sel .switch-pill { background: #ef4444; }
   .toggle-row.sel .switch-pill::after { transform: translateX(18px); }
 
   .swatch-row { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
   .swatch {
-    padding: 8px 4px; border-radius: 11px; border: 1.5px solid rgba(255,255,255,0.16);
-    background: rgba(255,255,255,0.05); color: #fff; font-size: 10.5px; font-weight: 700; cursor: pointer;
-    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    padding: 7px 4px; border-radius: 2px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.04); color: rgba(226,232,240,0.86); font-size: 10px; font-weight: 700; cursor: pointer;
+    display: flex; flex-direction: column; align-items: center; gap: 4px; transition: border-color 0.14s, background 0.14s;
   }
-  .swatch .dot { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); }
-  .swatch.sel { border-color: #facc15; background: rgba(250, 204, 21, 0.20); color: #fef08a; }
+  .swatch .dot { width: 15px; height: 15px; border-radius: 50%; border: 1.5px solid rgba(255,255,255,0.65); }
+  .swatch.sel { border-color: #ef4444; background: rgba(239, 68, 68, 0.18); color: #fff; }
   .data-source-note {
-    padding: 8px 11px; border-radius: 10px;
-    background: rgba(15, 23, 42, 0.55); border: 1px solid rgba(148, 163, 184, 0.20);
+    padding: 8px 11px; border-radius: 2px;
+    background: rgba(15, 23, 42, 0.45); border: 1px solid rgba(255, 255, 255, 0.12);
     font-size: 10px; line-height: 1.5; color: rgba(148, 163, 184, 0.92);
     letter-spacing: 0.01em;
   }
@@ -935,22 +962,22 @@
   }
   #main-menu.open { display: flex; }
   #main-menu .mm-panel, #main-menu .mm-panel * { touch-action: pan-y; }
-  /* Strada diagonal carbon veil: leaves right 65% of live 3D car showroom 100% crisp & interactive! */
+  /* Ridgeline Editorial Sub-Menu Scrim: crisp non-skewed obsidian gradient leaving open right 62% showroom! */
   .mm-scrim {
     position: absolute; inset: 0; pointer-events: none;
-    background: linear-gradient(180deg, rgba(6,10,16,0.42) 0%, transparent 20%, transparent 78%, rgba(5,8,13,0.68) 100%);
+    background: linear-gradient(180deg, rgba(6,8,12,0.52) 0%, transparent 18%, transparent 76%, rgba(5,7,11,0.82) 100%);
     transition: opacity 0.3s ease;
   }
   .mm-scrim::before {
-    content: ""; position: absolute; top: 0; bottom: 0; left: -4vh;
-    width: calc(var(--mm-w) + 12vh); transform: skewX(-9deg); transform-origin: top right;
-    background: linear-gradient(108deg, rgba(8,12,17,0.95) 8%, rgba(11,17,24,0.88) 54%, rgba(14,20,27,0.68) 88%, rgba(14,20,27,0.22) 100%);
-    border-right: 1px solid rgba(255,210,115,0.24);
-    box-shadow: 18px 0 54px rgba(0,0,0,0.48);
+    content: ""; position: absolute; top: 0; bottom: 0; left: 0;
+    width: calc(var(--mm-w) + 32px); transform: none;
+    background: linear-gradient(90deg, rgba(6,8,12,0.94) 0%, rgba(8,10,15,0.88) 76%, rgba(8,10,15,0.55) 92%, transparent 100%);
+    border-right: 1px solid rgba(255,255,255,0.12);
+    box-shadow: 18px 0 48px rgba(0,0,0,0.45);
   }
   #main-menu.cockpit-preview .mm-scrim::before {
-    width: calc(min(300px, 44vw) + 8vh);
-    background: linear-gradient(108deg, rgba(8,12,17,0.84) 10%, rgba(11,17,24,0.66) 72%, transparent 100%);
+    width: calc(min(305px, 45vw) + 18px);
+    background: linear-gradient(90deg, rgba(6,8,12,0.88) 0%, rgba(8,10,15,0.72) 78%, transparent 100%);
   }
   /* Open-canvas 360° orbit drag surface on right side of showroom */
   #mm-orbit-pad {
@@ -962,35 +989,37 @@
 
   .mm-panel {
     position: relative; z-index: 2; pointer-events: auto;
-    width: var(--mm-w); height: 100%; padding: clamp(18px, 4.2vh, 40px) 22px 18px clamp(18px, 3vw, 38px);
+    width: var(--mm-w); height: 100%; padding: clamp(18px, 3.6vh, 34px) 20px 18px clamp(18px, 2.8vw, 34px);
     display: none; flex-direction: column; gap: 11px; overflow-y: auto;
     background: transparent; scrollbar-width: thin; scrollbar-color: rgba(255,255,255,0.22) transparent;
   }
   .mm-panel.active { display: flex; }
   #main-menu.cockpit-preview .mm-panel { width: min(305px, 45vw); padding: 14px 16px; }
 
-  /* Strada Top-Right Breadcrumb Bar */
+  /* Ridgeline Top-Right Live Telemetry Breadcrumb */
   .mm-breadcrumb {
-    position: absolute; top: max(18px, 3.6vh); right: clamp(18px, 3.4vw, 48px);
+    position: absolute; top: max(18px, 3.4vh); right: clamp(18px, 3.4vw, 48px);
     z-index: 3; pointer-events: none; display: flex; align-items: center; gap: 11px;
-    font-size: clamp(11px, 1.05vw, 13.5px); font-weight: 700; letter-spacing: 0.08em;
-    color: rgba(248,250,252,0.92); text-shadow: 0 2px 10px rgba(0,0,0,0.85);
+    font-size: clamp(11px, 1.0vw, 13px); font-weight: 700; letter-spacing: 0.14em;
+    color: rgba(248,250,252,0.88); text-shadow: 0 2px 12px rgba(0,0,0,0.88);
   }
-  .mm-breadcrumb i { display: inline-block; width: 1px; height: 13px; background: rgba(255,255,255,0.45); }
-  .mm-breadcrumb .bc-accent { color: #ffcb5d; font-weight: 900; }
+  .mm-breadcrumb i { display: inline-block; width: 1px; height: 12px; background: rgba(255,255,255,0.32); }
+  .mm-breadcrumb .bc-accent { color: #f8fafc; font-weight: 800; display: inline-flex; align-items: center; gap: 7px; }
+  .mm-breadcrumb .bc-accent::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #ef4444; box-shadow: 0 0 10px rgba(239,68,68,0.85); }
 
   .mm-brand { display: flex; flex-direction: column; gap: 4px; padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.14); }
   .mm-brand-top { display: flex; align-items: center; gap: 8px; }
   .mm-shield {
-    padding: 2px 8px; border-radius: 3px; background: #ffbf31; color: #111418;
-    font-size: 10.5px; font-weight: 900; letter-spacing: 0.08em; transform: skewX(-10deg);
+    padding: 2px 8px; border-radius: 2px; background: #ef4444; color: #fff;
+    font-size: 10.5px; font-weight: 800; letter-spacing: 0.10em;
   }
-  .mm-ver { font-size: 10.5px; font-weight: 800; color: rgba(255,212,120,0.9); letter-spacing: 0.14em; text-transform: uppercase; }
+  .mm-ver { font-size: 10.5px; font-weight: 700; color: rgba(226,232,240,0.72); letter-spacing: 0.16em; text-transform: uppercase; }
   .mm-title {
-    font-size: clamp(24px, 2.8vw, 34px); font-weight: 900; font-style: italic;
-    letter-spacing: 0.04em; color: #fff; line-height: 1.06; transform: skewX(-8deg); transform-origin: left bottom;
+    font-family: "Noto Serif TC", "Songti TC", serif;
+    font-size: clamp(24px, 2.8vw, 34px); font-weight: 800;
+    letter-spacing: 0.08em; color: #fff; line-height: 1.08;
   }
-  .mm-tagline { font-size: 11px; color: rgba(203,213,225,0.78); letter-spacing: 0.06em; }
+  .mm-tagline { font-size: 11px; color: rgba(203,213,225,0.78); letter-spacing: 0.08em; }
 
   .mm-summary {
     display: flex; flex-direction: column; gap: 4px; padding: 8px 0;
@@ -1000,49 +1029,56 @@
     display: flex; align-items: center; justify-content: space-between;
     font-size: 11.5px; color: rgba(226,232,240,0.82); gap: 8px; padding: 2px 0;
   }
-  .mm-sum-row b { color: #ffcf64; font-weight: 800; }
+  .mm-sum-row b { color: #f8fafc; font-weight: 800; }
 
   .mm-nav { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; }
   .mm-btn {
     position: relative; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-    padding: 12px 14px 12px 16px; border: 0; border-left: 3px solid transparent; border-radius: 2px;
-    cursor: pointer; text-align: left; background: transparent;
-    border-bottom: 1px solid rgba(255,255,255,0.10);
-    color: rgba(248,250,252,0.92); font-weight: 800; font-size: 14.5px; letter-spacing: 0.04em;
+    padding: 11px 14px; border: 1px solid rgba(255,255,255,0.14); border-left: 2px solid transparent; border-radius: 2px;
+    cursor: pointer; text-align: left; background: rgba(255,255,255,0.03);
+    color: rgba(248,250,252,0.92); font-weight: 700; font-size: 13.5px; letter-spacing: 0.10em;
     transition: background 0.14s ease, border-color 0.14s ease, transform 0.14s ease, color 0.14s ease;
   }
   .mm-btn:hover, .mm-btn.selected {
-    background: linear-gradient(90deg, rgba(255,191,49,0.22), rgba(255,191,49,0.04) 85%, transparent);
-    border-left-color: #ffbf31; color: #fff; transform: translateX(3px);
+    background: linear-gradient(90deg, rgba(239,68,68,0.18), rgba(239,68,68,0.04) 85%, transparent);
+    border-left-color: #ef4444; border-color: rgba(239,68,68,0.55); color: #fff;
   }
-  .mm-btn:active { transform: translateX(3px) scale(0.985); }
-  .mm-btn small { display: block; font-size: 10.5px; font-weight: 500; color: rgba(203,213,225,0.72); margin-top: 2px; letter-spacing: 0.02em; }
+  .mm-btn:active { transform: scale(0.99); }
+  .mm-btn small { display: block; font-size: 10.5px; font-weight: 500; color: rgba(203,213,225,0.72); margin-top: 2px; letter-spacing: 0.04em; }
   .mm-btn.primary {
-    margin-bottom: 6px; padding: 14px 16px; font-size: 16px; font-style: italic; font-weight: 900;
-    background: linear-gradient(105deg, #ffbf31 0%, #f59e0b 100%);
-    border-left: 4px solid #fff7cc; border-bottom: 0; color: #0f1318;
-    box-shadow: 0 10px 26px rgba(255,181,18,0.34); transform: skewX(-6deg);
+    margin-top: 2px; padding: 12px 16px; font-family: "Noto Serif TC", "Songti TC", serif;
+    font-size: 15px; font-weight: 800; letter-spacing: 0.16em;
+    background: linear-gradient(90deg, rgba(220,38,38,0.92) 0%, rgba(239,68,68,0.82) 100%);
+    border: 1px solid rgba(248,113,113,0.65); border-left: 3px solid #fff; color: #fff;
+    box-shadow: 0 8px 24px rgba(239,68,68,0.28);
   }
-  .mm-btn.primary > * { transform: skewX(6deg); }
-  .mm-btn.primary small { color: rgba(15,23,42,0.82); font-weight: 700; font-style: normal; }
+  .mm-btn.primary small { color: rgba(254,226,226,0.86); font-weight: 600; }
   .mm-btn.primary:hover, .mm-btn.primary.selected {
-    background: linear-gradient(105deg, #ffd25a 0%, #fbbf24 100%);
-    color: #0b0e12; transform: skewX(-6deg) translateX(4px);
+    background: linear-gradient(90deg, #ef4444 0%, #f87171 100%);
+    color: #fff; transform: translateX(3px);
   }
 
   .mm-subhead {
-    display: flex; align-items: center; justify-content: space-between; gap: 8px;
-    padding-bottom: 8px; border-bottom: 1px solid rgba(255,191,49,0.32);
+    position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding-bottom: 10px; border-bottom: 1px solid rgba(255,255,255,0.16);
+  }
+  .mm-subhead::after {
+    content: ""; position: absolute; left: 0; bottom: -1px; width: 96px; height: 2px;
+    background: linear-gradient(90deg, #ef4444, rgba(239,68,68,0.25));
+    box-shadow: 0 0 10px rgba(239,68,68,0.75);
   }
   .mm-subhead h3 {
-    font-size: 19px; font-weight: 900; font-style: italic; color: #fff;
-    margin: 0; letter-spacing: 0.04em; transform: skewX(-7deg);
+    font-family: "Noto Serif TC", "Songti TC", serif;
+    font-size: 17px; font-weight: 800; color: #fff;
+    margin: 0; letter-spacing: 0.12em;
   }
   .mm-back {
-    padding: 5px 10px; border-radius: 3px; background: rgba(255,255,255,0.08);
-    border: 1px solid rgba(255,255,255,0.22); color: #f8fafc; font-size: 11px; font-weight: 800; cursor: pointer;
+    padding: 5px 10px; border-radius: 2px; background: rgba(255,255,255,0.05);
+    border: 1px solid rgba(255,255,255,0.22); color: rgba(241,245,249,0.92);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.08em; cursor: pointer;
+    transition: border-color 0.15s, color 0.15s, background 0.15s;
   }
-  .mm-back:hover { border-color: #ffbf31; color: #ffbf31; }
+  .mm-back:hover { border-color: #ef4444; background: rgba(239,68,68,0.14); color: #fff; }
 
   /* ===== v33.0: RIDGELINE (越嶺) FULL-BLEED EDITORIAL TOUGE MAIN MENU ===== */
   #main-menu.is-home .mm-scrim {
@@ -1220,83 +1256,88 @@
   .rd-bot-btn:hover { color: #fff; }
   .rd-bot-btn:hover kbd { border-color: #ef4444; color: #fff; }
 
-  /* Preview Mode Switcher + Strada Bottom-Right Stage Tag & Keycap Hints (shown in Garage/Route sub-panels) */
+  /* Preview Mode Switcher + Ridgeline Bottom-Right Stage Tag & Keycap Hints (shown in Garage/Route sub-panels) */
   .mm-preview-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
   .mm-preview-btn {
-    padding: 7px 8px; border-radius: 3px; font-size: 11.5px; font-weight: 800; cursor: pointer;
-    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); color: #cbd5e1;
+    padding: 8px 8px; border-radius: 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; cursor: pointer;
+    background: rgba(255,255,255,0.035); border: 1px solid rgba(255,255,255,0.14); color: rgba(203,213,225,0.82);
+    transition: border-color 0.14s, background 0.14s, color 0.14s;
   }
+  .mm-preview-btn:hover { border-color: rgba(255,255,255,0.34); color: #fff; }
   .mm-preview-btn.sel {
-    background: rgba(255,191,49,0.22); border-color: #ffbf31; color: #fff4cc;
+    background: rgba(239,68,68,0.16); border-color: rgba(239,68,68,0.78); color: #fff;
+    box-shadow: inset 0 -2px 0 #ef4444;
   }
   .mm-stage-tag {
     position: absolute; right: clamp(18px, 3.4vw, 48px); bottom: 52px; z-index: 3; pointer-events: none;
-    text-align: right; color: #e2e8f0; font-size: 11.5px; font-weight: 700;
-    text-shadow: 0 2px 12px rgba(0,0,0,0.88);
+    text-align: right; color: #e2e8f0; font-size: 11.5px; font-weight: 600;
+    text-shadow: 0 2px 14px rgba(0,0,0,0.92);
   }
   .mm-stage-tag b {
-    color: #fff; display: block; font-size: clamp(16px, 2vw, 24px); font-weight: 900;
-    font-style: italic; letter-spacing: 0.04em; transform: skewX(-7deg);
+    color: #fff; display: block; font-size: clamp(16px, 1.9vw, 23px); font-weight: 900;
+    letter-spacing: 0.16em;
   }
-  .mm-stage-tag span { color: #ffcf64; letter-spacing: 0.08em; }
+  .mm-stage-tag span { color: rgba(226,232,240,0.78); letter-spacing: 0.16em; }
   .mm-hints {
     position: absolute; right: clamp(18px, 3.4vw, 48px); bottom: max(16px, 2.8vh);
     z-index: 3; pointer-events: none; display: flex; align-items: center; gap: 14px;
-    font-size: 11px; font-weight: 700; letter-spacing: 0.06em; color: rgba(241,245,249,0.86);
-    text-shadow: 0 1px 8px rgba(0,0,0,0.9);
+    font-size: 11px; font-weight: 700; letter-spacing: 0.08em; color: rgba(226,232,240,0.82);
+    text-shadow: 0 1px 10px rgba(0,0,0,0.9);
   }
   .mm-hints span { display: inline-flex; align-items: center; gap: 5px; }
 
-  /* Strada Skewed Metallic Paint Swatches */
+  /* Ridgeline Architectural Paint Swatches */
   #drawer-paints .swatch {
-    transform: skewX(-11deg); border-radius: 3px; border: 1px solid rgba(255,255,255,0.24);
-    background: rgba(255,255,255,0.06);
+    transform: none; border-radius: 2px; border: 1px solid rgba(255,255,255,0.16);
+    background: rgba(255,255,255,0.035);
   }
-  #drawer-paints .swatch.sel { border-color: #ffbf31; background: rgba(255,191,49,0.18); box-shadow: 0 0 0 1px #ffbf31; }
+  #drawer-paints .swatch.sel { border-color: #ef4444; background: rgba(239,68,68,0.16); box-shadow: inset 0 -2px 0 #ef4444; color: #fff; }
 
-  /* Live Route Elevation Profile Canvas (Strada drawRoute style!) */
+  /* Live Route Elevation Profile Canvas (Ridgeline Editorial Style) */
   .elev-card {
-    padding: 8px 10px 6px; border-radius: 4px;
-    background: rgba(8,13,20,0.72); border: 1px solid rgba(255,255,255,0.14);
+    padding: 9px 10px 7px; border-radius: 2px;
+    background: rgba(6,8,12,0.72); border: 1px solid rgba(255,255,255,0.14);
   }
-  .elev-head { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 800; color: #cbd5e1; margin-bottom: 4px; }
-  .elev-head b { color: #ffcf64; font-variant-numeric: tabular-nums; }
+  .elev-head { display: flex; justify-content: space-between; font-size: 10.5px; font-weight: 700; letter-spacing: 0.06em; color: rgba(203,213,225,0.8); margin-bottom: 4px; }
+  .elev-head b { color: #f8fafc; font-variant-numeric: tabular-nums; }
   #route-elev-map { display: block; width: 100%; height: 74px; }
 
-  /* Vehicle Performance Spec Bars (Strada clean telemetry rows!) */
+  /* Vehicle Performance Spec Bars (Ridgeline Editorial Telemetry Rows) */
   .spec-card {
-    padding: 8px 10px; border-radius: 4px; background: rgba(10,15,24,0.68);
-    border: 1px solid rgba(255,255,255,0.12); display: flex; flex-direction: column; gap: 5px;
+    padding: 9px 10px; border-radius: 2px; background: rgba(6,8,12,0.70);
+    border: 1px solid rgba(255,255,255,0.14); display: flex; flex-direction: column; gap: 6px;
   }
-  .spec-row { display: grid; grid-template-columns: 44px 1fr 56px; align-items: center; gap: 7px; font-size: 10.5px; color: #cbd5e1; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .spec-bar-bg { height: 4px; border-radius: 1px; background: rgba(255,255,255,0.12); overflow: hidden; transform: skewX(-16deg); }
-  .spec-bar-fill { height: 100%; background: linear-gradient(90deg, #ff9900, #ffcf56); transition: width 0.22s ease; }
+  .spec-row { display: grid; grid-template-columns: 44px 1fr 56px; align-items: center; gap: 7px; font-size: 10.5px; color: rgba(226,232,240,0.85); font-weight: 700; font-variant-numeric: tabular-nums; }
+  .spec-bar-bg { height: 3px; border-radius: 1px; background: rgba(255,255,255,0.14); overflow: hidden; }
+  .spec-bar-fill { height: 100%; background: linear-gradient(90deg, #dc2626, #ef4444, #f87171); transition: width 0.22s ease; }
 
   /* Seat Position & Angle Sliders (Shared by Garage & Pause Menu!) */
   .seat-box {
-    padding: 9px 10px; border-radius: 6px; background: rgba(10,16,26,0.74);
-    border: 1px solid rgba(255,191,49,0.28); display: flex; flex-direction: column; gap: 7px;
+    padding: 10px 11px; border-radius: 2px; background: rgba(6,8,12,0.72);
+    border: 1px solid rgba(255,255,255,0.14); border-top: 2px solid rgba(239,68,68,0.68);
+    display: flex; flex-direction: column; gap: 7px;
   }
   .seat-row { display: flex; flex-direction: column; gap: 2px; }
-  .seat-row-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: #e2e8f0; }
-  .seat-row-top span:last-child { color: #ffcf64; font-variant-numeric: tabular-nums; }
+  .seat-row-top { display: flex; justify-content: space-between; font-size: 11px; font-weight: 700; color: rgba(226,232,240,0.88); }
+  .seat-row-top span:last-child { color: #fca5a5; font-variant-numeric: tabular-nums; }
   .seat-slider {
-    width: 100%; height: 20px; accent-color: #ffbf31; cursor: pointer; margin: 0;
+    width: 100%; height: 20px; accent-color: #ef4444; cursor: pointer; margin: 0;
   }
   .seat-actions { display: flex; gap: 6px; margin-top: 2px; }
   .seat-reset-btn {
-    flex: 1; padding: 6px 8px; border-radius: 4px; font-size: 11px; font-weight: 800; cursor: pointer;
-    background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0;
+    flex: 1; padding: 7px 8px; border-radius: 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.08em; cursor: pointer;
+    background: rgba(255,255,255,0.05); border: 1px solid rgba(255,255,255,0.18); color: #e2e8f0;
   }
-  .seat-reset-btn:hover { background: rgba(255,255,255,0.16); }
+  .seat-reset-btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.38); }
   .lock-note {
-    padding: 8px 10px; border-radius: 6px; font-size: 11px; font-weight: 700; line-height: 1.4;
-    background: rgba(245,158,11,0.12); border: 1px solid rgba(245,158,11,0.38); color: #fde68a;
+    padding: 8px 10px; border-radius: 2px; font-size: 11px; font-weight: 700; line-height: 1.45;
+    background: rgba(239,68,68,0.10); border: 1px solid rgba(239,68,68,0.38); color: #fecaca;
   }
   .btn-mainmenu-sm {
-    height: 40px; padding: 0 12px; border-radius: 6px; font-size: 12px; font-weight: 800; cursor: pointer;
-    background: rgba(255,191,49,0.16); border: 1px solid rgba(255,191,49,0.45); color: #fff4cc;
+    height: 40px; padding: 0 12px; border-radius: 2px; font-size: 11.5px; font-weight: 700; letter-spacing: 0.06em; cursor: pointer;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.22); color: #f8fafc;
   }
+  .btn-mainmenu-sm:hover { border-color: #ef4444; color: #fff; background: rgba(239,68,68,0.14); }
   .btn-reset-sm.confirming {
     background: rgba(220,38,38,0.88) !important; border-color: #fca5a5 !important; color: #fff !important;
   }
@@ -1334,30 +1375,31 @@
     color: #fde68a; font-size: 10.5px; font-weight: 900;
   }
 
-  /* v31.0: Cinematic Photo Mode Bar (360° Orbit + Aperture Bokeh DOF + Focus + PNG Export!) */
+  /* v33.1: Ridgeline Editorial Photo Mode Bar (360° Orbit + Aperture Bokeh DOF + Focus + PNG Export!) */
   #photo-bar {
     display: none; position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom));
     transform: translateX(-50%); z-index: 44; width: min(680px, 94vw);
-    padding: 10px 14px; border-radius: 16px;
-    background: rgba(9, 13, 24, 0.84); backdrop-filter: blur(12px);
-    border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    padding: 11px 14px; border-radius: 4px;
+    background: rgba(8, 10, 15, 0.88); backdrop-filter: blur(12px);
+    border: 1px solid rgba(255, 255, 255, 0.16); border-top: 2px solid rgba(239, 68, 68, 0.78);
+    box-shadow: 0 12px 36px rgba(0,0,0,0.65);
     flex-direction: column; gap: 8px; pointer-events: auto;
   }
   #photo-bar.show { display: flex; }
   .pb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .pb-title { font-size: 12px; font-weight: 900; color: #f8fafc; letter-spacing: 0.4px; }
-  .pb-hint { font-size: 10px; color: #94a3b8; }
+  .pb-title { font-family: "Noto Serif TC", "Songti TC", serif; font-size: 12.5px; font-weight: 800; color: #f8fafc; letter-spacing: 0.08em; }
+  .pb-hint { font-size: 10px; color: rgba(203,213,225,0.68); letter-spacing: 0.06em; }
   .pb-sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
   .pb-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; font-weight: 700; color: #cbd5e1; }
   .pb-field-top { display: flex; justify-content: space-between; }
-  .pb-field-top b { color: #38bdf8; font-variant-numeric: tabular-nums; }
-  .pb-field input[type="range"] { width: 100%; height: 18px; accent-color: #38bdf8; cursor: pointer; }
+  .pb-field-top b { color: #fca5a5; font-variant-numeric: tabular-nums; }
+  .pb-field input[type="range"] { width: 100%; height: 18px; accent-color: #ef4444; cursor: pointer; }
   .pb-actions { display: flex; gap: 7px; justify-content: flex-end; flex-wrap: wrap; }
   .pb-btn {
-    padding: 6px 11px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;
-    background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); color: #f8fafc;
+    padding: 6px 11px; border-radius: 2px; font-size: 11px; font-weight: 700; letter-spacing: 0.06em; cursor: pointer;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.18); color: #f8fafc;
   }
-  .pb-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: rgba(125,211,252,0.55); }
+  .pb-btn.primary { background: linear-gradient(90deg, #dc2626, #ef4444); border-color: rgba(248,113,113,0.65); }
   .pb-btn:hover { filter: brightness(1.12); }
   body.in-photo #topbar, body.in-photo #minimap-wrap, body.in-photo #telemetry,
   body.in-photo #touch-ui, body.in-photo #desk-hint, body.in-photo #callouts,
@@ -1638,7 +1680,7 @@
             <span class="rd-inline-key">L</span>
             <button class="rd-opt sel" data-rd-dir="1" type="button" id="rd-dir-fwd">全程下山</button>
             <button class="rd-opt" data-rd-dir="-1" type="button" id="rd-dir-rev">反向爬坡</button>
-            <button class="rd-opt" id="mm-btn-route" type="button" style="color:rgba(255,207,100,0.88);">路線海拔 ↗</button>
+            <button class="rd-opt" id="mm-btn-route" type="button" style="color:rgba(252,165,165,0.92);">路線海拔 ↗</button>
           </div>
         </div>
       </div>
@@ -1674,13 +1716,13 @@
   <!-- Sub-Panel 2: Garage Showroom + Live Cockpit Seat Customizer -->
   <div class="mm-panel" id="mm-garage">
     <div class="mm-subhead">
-      <h3>GARAGE · 車庫與坐姿</h3>
+      <h3>車庫與坐姿 <small style="font-size:10px;letter-spacing:0.22em;color:rgba(226,232,240,0.62);font-family:sans-serif;margin-left:6px;">GARAGE</small></h3>
       <button class="mm-back" data-mm-back type="button">← 返回</button>
     </div>
 
     <div class="mm-preview-tabs">
-      <button class="mm-preview-btn sel" id="mm-prev-ext" type="button">🚘 車外 360° 賞車</button>
-      <button class="mm-preview-btn" id="mm-prev-ck" type="button">👁 座艙坐姿預覽</button>
+      <button class="mm-preview-btn sel" id="mm-prev-ext" type="button">車外 360° 賞車</button>
+      <button class="mm-preview-btn" id="mm-prev-ck" type="button">座艙坐姿預覽</button>
     </div>
 
     <div class="spec-card" id="mm-spec-card">
@@ -1691,7 +1733,7 @@
     </div>
 
     <div>
-      <div class="sec-label">選擇載具（共 7 款）</div>
+      <div class="sec-label">選擇載具 · FLEET（共 7 款）</div>
       <div class="grid-2" id="drawer-vehicles">
         <button class="opt-btn sel" data-veh="0"><span>🏎 Nissan GT-R R35</span><span class="veh-sub">NISMO GLB · 600PS</span></button>
         <button class="opt-btn" data-veh="1"><span>🏍 公升級重機</span><span class="veh-sub">14.5K轉 · ±44°壓車</span></button>
@@ -1704,7 +1746,7 @@
     </div>
 
     <div>
-      <div class="sec-label">車身塗裝（斜切金屬烤漆）</div>
+      <div class="sec-label">車身塗裝 · PAINT</div>
       <div class="swatch-row" id="drawer-paints">
         <button class="swatch sel" data-paint="0"><span class="dot" style="background:#1449c7"></span>灣岸藍</button>
         <button class="swatch" data-paint="1"><span class="dot" style="background:linear-gradient(135deg,#f1f5f9 50%,#111827 50%)"></span>熊貓白</button>
@@ -1715,7 +1757,7 @@
     </div>
 
     <div class="seat-box">
-      <div class="sec-label" style="margin-bottom:2px;color:#ffcf64;">💺 第一人稱坐姿、左右駕與後照鏡客製（拖曳即時預覽）</div>
+      <div class="sec-label" style="margin-bottom:2px;color:#fca5a5;">第一人稱坐姿、左右駕與後照鏡客製（拖曳即時預覽）</div>
       <div class="grid-2" id="mm-drive-side" style="margin-bottom:2px;">
         <button class="opt-btn sel" data-dside="1">🚗 左駕（台灣 LHD）</button>
         <button class="opt-btn" data-dside="-1">🇯🇵 右駕（日規 RHD）</button>
@@ -1752,7 +1794,7 @@
       </div>
       <div class="seat-actions">
         <button class="seat-reset-btn" id="mm-seat-reset" type="button">↺ 還原預設</button>
-        <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:rgba(255,191,49,0.28);border-color:#ffbf31;color:#fff4cc;">▶ 立即發車</button>
+        <button class="seat-reset-btn" id="mm-garage-go" type="button" style="background:linear-gradient(90deg,#dc2626,#ef4444);border-color:rgba(248,113,113,0.7);color:#fff;">開始挑戰 ──→</button>
       </div>
     </div>
   </div>
@@ -1760,7 +1802,7 @@
   <!-- Sub-Panel 3: Route, Elevation Profile, Direction, Sector & Weather -->
   <div class="mm-panel" id="mm-route">
     <div class="mm-subhead">
-      <h3>THE ROUTE · 路線與天候</h3>
+      <h3>路線與海拔 <small style="font-size:10px;letter-spacing:0.22em;color:rgba(226,232,240,0.62);font-family:sans-serif;margin-left:6px;">ROUTE</small></h3>
       <button class="mm-back" data-mm-back type="button">← 返回</button>
     </div>
 
@@ -1811,7 +1853,7 @@
       <button class="toggle-row sel" id="opt-traffic"><span>🚗 雙向車流與車隊<small>遇阻自我煞停不互撞，重機可超車</small></span><span class="switch-pill"></span></button>
       <button class="toggle-row sel" id="opt-radar"><span>📸 測速照相舉發<small>警政署核對固定桿，超速雙閃光拍照</small></span><span class="switch-pill"></span></button>
     </div>
-    <button class="mm-btn primary" id="mm-route-go" type="button" style="justify-content:center;">▶ 確認路線並立即發車</button>
+    <button class="mm-btn primary" id="mm-route-go" type="button" style="justify-content:center;">開始挑戰 ───→</button>
   </div>
 
   <div class="mm-stage-tag" id="mm-stage-tag">
@@ -1830,7 +1872,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v33.0</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v33.1</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -2041,14 +2083,14 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v33.0 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v33.1 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20270102v35';
+  import { bootBeiyiGame } from './src/main.js?v=20270102v36';
   bootBeiyiGame();
 </script>
 </body>

@@ -610,6 +610,15 @@ git push origin main
    - **彈性追尾攝影機與 FOV 縮放節奏**：跟車視角（`camMode === 0`）實作彈簧阻尼偏航延遲（`camYawLag` 過彎自然擺向外彎展現車尾動態與出彎路線）、細微地平線傾角（`camRollDyn`），以及節奏感彈性 FOV 呼吸（`camFovDyn`：煞車壓縮 `-3.6°` → 甩尾張開 `+5.0°` → 鐘擺展開 `+2.5°` → 出彎彈射 `+6.2°`），並保留路壁與切坡安全淨空。
    - **全線驗證**：單檔離線版（`dist/beiyi_touge_standalone.html`，**1.60 MB / 1601.7 KB < 2.0 MB**）與主站雙雙通過無頭 Chrome 實機截圖與遙測驗證（`MAIN_ERRORS: 0`、`STANDALONE_ERRORS: 0`、`WEBGL_WARNINGS: 0`）。
 
+### 11.6 v33.1 車身輪廓反光反鋸齒（Toksvig Specular AA ＋ FXAA）與全套次選單《越嶺》風格統一
+
+1. **消除車身輪廓過閃與鋸齒閃爍（`src/shaders.js` `CAR_FS` / `waterBeads` / `POST_FS` ＋ `src/main.js`）**：
+   - **法線變異高光抗鋸齒（Toksvig / Kaplanyan Specular AA）**：於 `CAR_FS` 依螢幕空間法線導數（`dFdx(N)`、`dFdy(N)`）計算 `nVar` / `edgeCurv`，於保桿氣壩、引擎蓋散熱孔與車身折角自動放寬 GGX 粗糙度並拉高 256px 環境貼圖採樣 Mip LOD（`baseLod`），同時對掠射輪廓菲涅耳施加 `rimCalm` 滾降，徹底消除 1 像素輪廓發白與雨天水珠閃爍；夜間路燈反光條紋限定夜間（`uAtmo.y > 0.22`）以避免白天雨天噪點。
+   - **HDR 感知 FXAA 邊緣平滑（`POST_FS` `sampleFxaa`）**：於後處理階段傳入 `uTexel` 並以 Reinhard 壓縮亮度執行 HDR-safe FXAA（拍照模式對焦清晰車體同步受惠，不影響背景景深散景），大幅平滑手機與桌機畫面的車身輪廓、頭燈與標線鋸齒。
+2. **全套次選單與彈窗統一為《越嶺 | RIDGELINE》風格（`index.html` ＋ `src/main.js`）**：
+   - 將「車庫與坐姿（`#mm-garage`）」、「路線與海拔（`#mm-route`）」、「操作與暫停設定（`#drawer`）」與「拍照模式列（`#photo-bar`）」全面移除舊版黃色斜切與圓角樣式，統一為深曜石黑底、精簡襯線標題、朱紅頂底細線高光、朱紅選中狀態與滑桿、朱紅海拔剖面圖（`drawRouteElevationProfile`）與右上紅點麵包屑條。
+   - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.61 MB < 2.0 MB**）與手機直向雨天／桌機全次選單皆通過無頭 Chrome 驗證（`MAIN_ERRORS: 0`、`STANDALONE_ERRORS: 0`、`WEBGL_WARNINGS: 0`）。
+
 ---
 
 ## 附錄：二次開發需求變更單（可直接複製修改後交辦開發）

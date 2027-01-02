@@ -99,24 +99,24 @@ vec3 envSample(vec3 R, float lod){
   return R.y > -0.01 ? skyColor(normalize(vec3(R.x, max(R.y, 0.005), R.z))) : ground;
 }
 
-// Low-Sun style refractive rainwater beads on car paint & glass in wet weather
+// Low-Sun style refractive rainwater beads on car paint & glass in wet weather (anti-aliased for clean silhouette!)
 vec3 waterBeads(vec3 col, vec3 p, vec3 n, vec3 sky, vec3 light, float finish, float gPx){
   float wet = smoothstep(0.12, 0.45, uAtmo.z);
-  if (wet < 0.02 || gPx > 0.014 || finish < 0.04) return col;
+  if (wet < 0.02 || gPx > 0.010 || finish < 0.04) return col;
   vec2 uv = abs(n.x) > 0.56 ? p.zy : (abs(n.y) > 0.68 ? p.xz : p.xy);
-  vec2 cell = uv * 38.0;
+  vec2 cell = uv * 34.0;
   vec3 h = hash32(floor(cell));
-  vec2 q = (fract(cell) - 0.5) - 0.52 * (h.xy - 0.5);
+  vec2 q = (fract(cell) - 0.5) - 0.48 * (h.xy - 0.5);
   q.y *= 0.84 + 0.16 * abs(n.y);
-  float radius = (0.075 + 0.105 * h.z) * (0.75 + 0.35 * wet);
-  float aa = max(0.018, gPx * 20.0);
+  float radius = (0.075 + 0.095 * h.z) * (0.75 + 0.30 * wet);
+  float aa = max(0.026, gPx * 24.0);
   float dist = length(q);
-  float mask = (1.0 - smoothstep(radius - aa, radius + aa, dist)) * smoothstep(0.32 - 0.12 * wet, 0.64, h.z);
-  mask *= finish * wet * (1.0 - smoothstep(0.003, 0.014, gPx));
+  float mask = (1.0 - smoothstep(radius - aa, radius + aa, dist)) * smoothstep(0.36 - 0.10 * wet, 0.68, h.z);
+  mask *= finish * wet * (1.0 - smoothstep(0.0025, 0.010, gPx));
   float edge = smoothstep(0.45 * radius, radius + aa, dist);
-  float spot = 1.0 - smoothstep(0.018, 0.058 + aa, length(q + radius * vec2(0.30, 0.48)));
-  vec3 glint = min(sky, vec3(0.80)) * 0.46 + light * 0.42 + vec3(0.06, 0.075, 0.095);
-  return col * (1.0 - mask * (0.10 + 0.40 * edge)) + glint * mask * (spot + 0.34 * edge);
+  float spot = 1.0 - smoothstep(0.024, 0.068 + aa, length(q + radius * vec2(0.30, 0.48)));
+  vec3 glint = min(sky, vec3(0.55)) * 0.28 + light * 0.22 + vec3(0.03, 0.04, 0.05);
+  return col * (1.0 - mask * (0.08 + 0.26 * edge)) + glint * mask * (spot * 0.72 + 0.20 * edge);
 }
 
 // Height-exponential Mie aerial perspective + humid Taiwan mountain valley mist pooling
@@ -1453,19 +1453,28 @@ void main(){
   vec3 skyFill   = uSkyZenith * 0.56 + uSkyHorizon * 0.28;
   vec3 amb = mix(groundCol, skyFill, smoothstep(-0.35, 0.75, N.y)) * mix(1.0, 0.26, uAtmo.y) * ao * (uInteriorPass > 0.5 ? 1.0 : mix(0.68, 1.0, groundAo));
 
-  // Crisp 256px live full-world cubemap reflections with filmic highlight shoulder (preserves deep sapphire paint & dark glass in bright noon!)
-  vec3 eSharp = doux(envSample(R, 0.0), 0.14);
-  vec3 eMid   = doux(envSample(R, 1.35), 0.20);
-  vec3 eBroad = doux(envSample(R, 2.80), 0.30);
-  eSharp = eSharp / (1.0 + eSharp * 0.56);
-  eMid   = eMid   / (1.0 + eMid   * 0.52);
-  eBroad = eBroad / (1.0 + eBroad * 0.48);
-  // Subtle sodium streetlight reflection streaks gliding across EXTERIOR roof & hood at night/rain (NEVER inside enclosed cabin!)
-  if (uInteriorPass < 0.5 && (uAtmo.y > 0.15 || uAtmo.z > 0.20)) {
+  // Geometric Normal-Variance Specular Anti-Aliasing (eliminates jagged sparkly white glints on bumper louvers, hood vents & silhouettes!)
+  vec3 dndx = dFdx(N);
+  vec3 dndy = dFdy(N);
+  float nVar = clamp(dot(dndx, dndx) + dot(dndy, dndy), 0.0, 1.0);
+  float edgeCurv = sqrt(nVar);
+  // Smooth silhouette & tight-bevel Fresnel rolloff so 1-pixel car outlines never glow bright white!
+  float rimCalm = smoothstep(0.05, 0.28, ndv) * (1.0 - smoothstep(0.14, 0.65, edgeCurv) * 0.68);
+
+  // Crisp 256px live full-world cubemap reflections with automatic curvature mip-LOD & filmic highlight shoulder
+  float baseLod = clamp(0.45 + edgeCurv * 2.55, 0.45, 3.4);
+  vec3 eSharp = doux(envSample(R, baseLod), 0.16);
+  vec3 eMid   = doux(envSample(R, max(1.45, baseLod + 0.75)), 0.22);
+  vec3 eBroad = doux(envSample(R, max(2.80, baseLod + 1.40)), 0.30);
+  eSharp = eSharp / (1.0 + eSharp * 0.65);
+  eMid   = eMid   / (1.0 + eMid   * 0.58);
+  eBroad = eBroad / (1.0 + eBroad * 0.52);
+  // Subtle sodium streetlight reflection streaks gliding across EXTERIOR roof & hood at night ONLY (never noisy in daytime rain!)
+  if (uInteriorPass < 0.5 && uAtmo.y > 0.22) {
     float streak = pow(max(0.0, sin(vWorld.z * 0.13 + vWorld.x * 0.13)), 14.0);
-    vec3 lampRef = vec3(1.25, 0.68, 0.24) * streak * (uAtmo.y * 0.98 + uAtmo.z * 0.38);
+    vec3 lampRef = vec3(1.15, 0.64, 0.22) * streak * uAtmo.y * 0.85 * rimCalm;
     eSharp += lampRef;
-    eMid   += lampRef * 0.55;
+    eMid   += lampRef * 0.50;
   }
 
   vec3 col = vec3(0.0);
@@ -1480,47 +1489,49 @@ void main(){
     float dust = (1.0 - smoothstep(0.18, 0.52, vRest.y)) * (0.45 + 0.55 * vnoise(vec2(vRest.z * 5.0, vRest.y * 9.0))) * (0.24 + uAtmo.z * 0.24);
     alb = mix(alb, vec3(0.11, 0.11, 0.12), dust * 0.36);
 
-    // Authentic 3-angle metallic automotive flop:
-    // Facing camera (ndv ~ 1) = deep velvety face-tone; mid angle = vibrant saturated pigment; grazing = bright metallic shift!
-    float Fcc = 0.042 + 0.958 * pow(1.0 - ndv, 5.0); // physical lacquer clearcoat Fresnel
-    float rim = pow(1.0 - ndv, 2.2);
+    // Authentic 3-angle metallic automotive flop with energy-conserving grazing Fresnel rolloff (ZERO whiteout rim aliasing!)
+    float grazing = pow(1.0 - ndv, 4.5);
+    float Fcc = 0.038 + 0.58 * grazing * (0.24 + 0.76 * rimCalm);
+    float rim = pow(1.0 - ndv, 2.2) * (0.35 + 0.65 * rimCalm);
     float midFlop = sin(ndv * PI) * (1.0 - dust);
     vec3 flopAlb = alb * mix(vec3(0.72, 0.77, 0.86), vec3(1.18, 1.12, 1.05), midFlop);
     flopAlb *= mix(vec3(1.0), vec3(0.86, 1.04, 1.18), rim * (1.0 - dust));
 
     // Metallic basecoat diffuse is tighter & deeper so light-vs-shadow sculpting pops dramatically!
     float shadowWrap = smoothstep(-0.12, 0.65, dot(N, uSunDir));
-    vec3 dif = flopAlb * (sun * 0.74 + amb * 0.52) * (0.56 + 0.44 * shadowWrap);
+    vec3 dif = flopAlb * (sun * 0.76 + amb * 0.54) * (0.58 + 0.42 * shadowWrap);
 
     float rough = min(0.82, dust * 0.72);
-    vec3 e1 = mix(eSharp, eMid, rough);
+    vec3 e1 = mix(eSharp, eMid, clamp(rough + edgeCurv * 0.55, 0.0, 1.0));
     // Crisp horizon reflection band contrast: sculpted sky ribbon above R.y=0 vs rich dark mountain/asphalt below R.y=0!
     float horBand = smoothstep(-0.08, 0.18, R.y);
-    vec3 envClear = e1 * mix(0.56, 0.96, horBand);
+    vec3 envClear = e1 * mix(0.54, 0.88, horBand);
 
-    // Lobe 1: Broad metallic aluminum flake reflection tinted by rich body pigment
-    vec3 baseSpec = (eMid * 0.46 + eBroad * 0.30) * flopAlb * (0.58 + 0.92 * rim) * aoR;
-    float ggxBase = ggxSpec(N, V, uSunDir, mix(0.24, 0.46, rough));
-    // Lobe 2: Razor-sharp wet automotive clearcoat GGX sun highlight
-    float ggxCoat = ggxSpec(N, V, uSunDir, mix(0.042, 0.16, rough));
+    // Lobe 1: Broad metallic aluminum flake reflection tinted by rich body pigment (curvature-filtered!)
+    vec3 baseSpec = (eMid * 0.44 + eBroad * 0.28) * flopAlb * (0.55 + 0.82 * rim) * aoR;
+    float rBase0 = mix(0.24, 0.46, rough);
+    float rCoat0 = mix(0.058, 0.18, rough);
+    float ggxBase = ggxSpec(N, V, uSunDir, clamp(sqrt(rBase0 * rBase0 + nVar * 0.36), 0.24, 0.68));
+    // Lobe 2: Anti-aliased wet automotive clearcoat GGX sun highlight
+    float ggxCoat = ggxSpec(N, V, uSunDir, clamp(sqrt(rCoat0 * rCoat0 + nVar * 0.48), 0.058, 0.56));
 
-    // Subtle grazing sun rim-backlight sculpting the fender & roof silhouettes against the mountains!
-    float backRim = pow(1.0 - ndv, 3.8) * smoothstep(-0.25, 0.85, dot(-V, uSunDir)) * carSunVis * sunDay;
-    vec3 rimGlow = (uSunCol * 0.28 + uSkyHorizon * 0.20) * backRim * aoR;
+    // Subtle grazing sun rim-backlight sculpting the fender & roof silhouettes against the mountains (never harsh on 1px edges!)
+    float backRim = pow(1.0 - ndv, 3.8) * smoothstep(-0.25, 0.85, dot(-V, uSunDir)) * carSunVis * sunDay * rimCalm;
+    vec3 rimGlow = (uSunCol * 0.22 + uSkyHorizon * 0.16) * backRim * aoR;
 
-    col = (dif + baseSpec) * (1.0 - Fcc * 0.56)
-        + envClear * (Fcc * 0.86 + 0.048 * (1.0 - rough)) * aoR
-        + uSunCol * (flopAlb * ggxBase * 1.18 + vec3(1.0) * ggxCoat * 0.54) * carSunVis * sunDay
+    col = (dif + baseSpec) * (1.0 - Fcc * 0.48)
+        + envClear * (Fcc * 0.72 + 0.042 * (1.0 - rough)) * aoR
+        + uSunCol * (flopAlb * ggxBase * 1.12 + vec3(1.0) * ggxCoat * 0.46) * carSunVis * sunDay
         + rimGlow;
 
     // Micro metallic aluminum paint flakes sparkling in direct sunlight up close (gPx anti-aliased!)
-    float coat = (1.0 - rough) * (1.0 - Fcc * 0.65) * aoR;
-    if (gPx < 0.009 && coat > 0.02 && carSunVis > 0.05) {
+    float coat = (1.0 - rough) * (1.0 - Fcc * 0.65) * aoR * rimCalm;
+    if (gPx < 0.008 && coat > 0.02 && carSunVis > 0.05) {
       vec3 fc = floor(vRest * 380.0);
       float fk = hash21(fc.xz + fc.y * 17.0);
       vec3 fn = normalize(N + (hash32(fc.xz + fc.y * 5.0) - 0.5) * 0.52);
       float flake = smoothstep(0.88, 0.99, fk) * pow(max(dot(fn, H), 0.0), 28.0);
-      col += uSunCol * mix(flopAlb * 2.2, vec3(1.0), 0.45) * flake * 0.85 * carSunVis * sunDay * coat * (1.0 - smoothstep(0.002, 0.009, gPx));
+      col += uSunCol * mix(flopAlb * 2.2, vec3(1.0), 0.45) * flake * 0.72 * carSunVis * sunDay * coat * (1.0 - smoothstep(0.002, 0.008, gPx));
     }
 
     // Subtle crisp panel-gap seam & chamfer bevel highlight on procedural cars ONLY (real GLB already has 3D panel seams!)
@@ -1549,22 +1560,22 @@ void main(){
       col = mix(col, steelCol, bareMetal * 0.82);
     }
 
-    // Rainwater beads resting on clearcoat paint!
-    col = waterBeads(col, vRest, nLoc, eSharp, sun + amb, coat, gPx);
+    // Rainwater beads resting on clearcoat paint (attenuated at grazing contours)!
+    col = waterBeads(col, vRest, nLoc, eMid, sun + amb, coat, gPx);
   } else if (m < 1.5) {
     // --- Clearcoated NISMO Dry Carbon Fiber / Satin Black Aero Trim ---
     float weaveFade = 1.0 - smoothstep(0.004, 0.026, gPx);
     float weave = 1.0 + 0.14 * sin(vRest.x * 210.0) * sin(vRest.z * 210.0) * weaveFade;
-    float F = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+    float F = 0.040 + 0.52 * pow(1.0 - ndv, 4.5) * (0.28 + 0.72 * rimCalm);
     vec3 base = vec3(0.018, 0.020, 0.024) * weave;
-    float ggxC = ggxSpec(N, V, uSunDir, 0.14);
-    col = base * (sun * 0.8 + amb * 0.9) + eSharp * (0.06 + 0.54 * F) * aoR + uSunCol * ggxC * 0.48 * carSunVis * sunDay;
+    float ggxC = ggxSpec(N, V, uSunDir, clamp(sqrt(0.16 * 0.16 + nVar * 0.42), 0.16, 0.58));
+    col = base * (sun * 0.8 + amb * 0.9) + eSharp * (0.05 + 0.42 * F) * aoR + uSunCol * ggxC * 0.42 * carSunVis * sunDay;
   } else if (m < 2.5) {
-    // --- Tinted Automotive Cockpit Glass (sharp 256px cubemap mirror Fresnel + defroster + water beads + cracks!) ---
-    float Fg = 0.065 + 0.935 * pow(1.0 - ndv, 5.0);
+    // --- Tinted Automotive Cockpit Glass (anti-aliased 256px cubemap mirror Fresnel + defroster + water beads + cracks!) ---
+    float Fg = 0.060 + 0.64 * pow(1.0 - ndv, 4.5) * (0.32 + 0.68 * rimCalm);
     vec3 tint = vec3(0.010, 0.018, 0.026);
-    float ggxG = ggxSpec(N, V, uSunDir, 0.035);
-    col = tint * (amb + sun * 0.30) + eSharp * (0.14 + 0.64 * Fg) + uSunCol * ggxG * 0.85 * carSunVis * sunDay;
+    float ggxG = ggxSpec(N, V, uSunDir, clamp(sqrt(0.055 * 0.055 + nVar * 0.45), 0.055, 0.52));
+    col = tint * (amb + sun * 0.30) + eSharp * (0.12 + 0.56 * Fg) + uSunCol * ggxG * 0.72 * carSunVis * sunDay;
     if (uDamageState.y > 0.05 && vRest.z > 0.10) {
       vec2 cp = vRest.xy - vec2(uDamageState.z * 0.28, 1.06);
       float r = length(cp);
@@ -1828,6 +1839,7 @@ uniform sampler2D uScene;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
 uniform sampler2D uDepthTex;
+uniform vec2 uTexel;
 uniform float uExposure;
 uniform float uBloomK;
 uniform float uSpeedBlur;
@@ -1851,13 +1863,54 @@ float linDepth(float z, float nearP, float farP){
   float ndc = z * 2.0 - 1.0;
   return (2.0 * nearP * farP) / max(0.0001, (farP + nearP - ndc * (farP - nearP)));
 }
+// Perceptual HDR-safe luma (Reinhard-compressed so bright headlights/sky don't skew FXAA edge weights!)
+float fxLuma(vec3 c){
+  vec3 t = c / (vec3(1.0) + max(c, vec3(0.0)));
+  return dot(sqrt(max(t, vec3(0.0))), vec3(0.299, 0.587, 0.114));
+}
+vec3 sampleFxaa(vec2 uv, vec3 rgbM){
+  vec2 px = uTexel;
+  if (px.x <= 0.0) return rgbM;
+  vec3 rgbNW = texture(uScene, uv + vec2(-px.x, -px.y)).rgb;
+  vec3 rgbNE = texture(uScene, uv + vec2( px.x, -px.y)).rgb;
+  vec3 rgbSW = texture(uScene, uv + vec2(-px.x,  px.y)).rgb;
+  vec3 rgbSE = texture(uScene, uv + vec2( px.x,  px.y)).rgb;
+
+  float lumaM  = fxLuma(rgbM);
+  float lumaNW = fxLuma(rgbNW);
+  float lumaNE = fxLuma(rgbNE);
+  float lumaSW = fxLuma(rgbSW);
+  float lumaSE = fxLuma(rgbSE);
+
+  float lumaMin = min(lumaM, min(min(lumaNW, lumaNE), min(lumaSW, lumaSE)));
+  float lumaMax = max(lumaM, max(max(lumaNW, lumaNE), max(lumaSW, lumaSE)));
+  if (lumaMax - lumaMin < max(0.035, lumaMax * 0.10)) return rgbM;
+
+  vec2 dir;
+  dir.x = -((lumaNW + lumaNE) - (lumaSW + lumaSE));
+  dir.y =  ((lumaNW + lumaSW) - (lumaNE + lumaSE));
+  float dirReduce = max((lumaNW + lumaNE + lumaSW + lumaSE) * 0.03125, 0.0078125);
+  float rcpDirMin = 1.0 / (min(abs(dir.x), abs(dir.y)) + dirReduce);
+  dir = clamp(dir * rcpDirMin, vec2(-6.0), vec2(6.0)) * px;
+
+  vec3 rgbA = 0.5 * (
+    texture(uScene, uv + dir * (1.0 / 3.0 - 0.5)).rgb +
+    texture(uScene, uv + dir * (2.0 / 3.0 - 0.5)).rgb
+  );
+  vec3 rgbB = rgbA * 0.5 + 0.25 * (
+    texture(uScene, uv + dir * -0.5).rgb +
+    texture(uScene, uv + dir *  0.5).rgb
+  );
+  float lumaB = fxLuma(rgbB);
+  return (lumaB < lumaMin || lumaB > lumaMax) ? rgbA : rgbB;
+}
 
 void main(){
   vec2 uv = vUv;
   vec3 col = texture(uScene, uv).rgb;
   float rainLv = uRainCfg.x;
 
-  // Strada Photo Mode: 16-tap golden-angle Bokeh Depth-of-Field (zero overhead when uPhotoDof.x <= 0.001!)
+  // Strada Photo Mode: 16-tap golden-angle Bokeh Depth-of-Field (with FXAA on crisp in-focus car silhouettes!)
   if (uPhotoDof.x > 0.001) {
     float nearP = max(0.05, uPhotoDof.z);
     float farP  = max(100.0, uPhotoDof.w);
@@ -1884,17 +1937,22 @@ void main(){
         dir = mat2(-0.737369, 0.67549, -0.67549, -0.737369) * dir;
       }
       col = sqrt(max(acc / max(wSum, 0.001), vec3(0.0)));
+    } else {
+      col = sampleFxaa(uv, col);
     }
-  } else if (uSpeedBlur > 0.002) {
-    // Radial touge speed blur near screen edges at high speed
-    vec2 dir = uv - vec2(0.5, 0.52);
-    float edge = smoothstep(0.18, 0.72, length(dir));
-    vec2 stepUV = dir * uSpeedBlur * edge;
-    vec3 acc = col;
-    for (int i = 1; i <= 3; i++) {
-      acc += texture(uScene, uv - stepUV * (float(i) * 0.32)).rgb;
+  } else {
+    col = sampleFxaa(uv, col);
+    if (uSpeedBlur > 0.002) {
+      // Radial touge speed blur near screen edges at high speed
+      vec2 dir = uv - vec2(0.5, 0.52);
+      float edge = smoothstep(0.18, 0.72, length(dir));
+      vec2 stepUV = dir * uSpeedBlur * edge;
+      vec3 acc = col;
+      for (int i = 1; i <= 3; i++) {
+        acc += texture(uScene, uv - stepUV * (float(i) * 0.32)).rgb;
+      }
+      col = acc * 0.25;
     }
-    col = acc * 0.25;
   }
 
   // Multi-scale Bloom + subtle film halation + Low-Sun style horizontal anamorphic lens streak!
