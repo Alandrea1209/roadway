@@ -4,20 +4,22 @@
 // rotatable steering wheel, alpha-blended glass, and unified 1st-person interior!
 
 const MAT_LIST = [
-  'paint',         // 0: dual-lobe clearcoat metallic body paint
-  'carbon',        // 1: carbon fiber / satin black aero trim
-  'glass',         // 2: tinted automotive glass (alpha-blended exterior, hidden windshield in 1st-person)
-  'tire',          // 3: semi-slick rubber tire
-  'rim',           // 4: NISMO forged gunmetal alloy rim / brushed magnesium
-  'headlight',     // 5: HID / LED headlights & white DRLs
-  'taillight',     // 6: iconic quad round R35 afterburner LED taillights
-  'amber',         // 7: amber signals / fogs
-  'chrome',        // 8: mirror chrome / titanium quad exhausts
-  'rotor',         // 9: cross-drilled Brembo brake rotor
-  'nismo_red',     // 10: NISMO crimson Alcantara / red aero pinstripes / seat bolsters
-  'interior_dark', // 11: dark charcoal Alcantara / leather cabin interior
-  'piano_black',   // 12: gloss piano-black console / mirror housing
-  'caliper_gold',  // 13: Brembo metallic gold brake calipers
+  'paint',          // 0: dual-lobe clearcoat metallic body paint
+  'carbon',         // 1: carbon fiber / satin black aero trim
+  'glass',          // 2: tinted automotive glass (alpha-blended exterior, hidden windshield in 1st-person)
+  'tire',           // 3: semi-slick rubber tire
+  'rim',            // 4: NISMO forged dark gunmetal RAYS alloy rim
+  'headlight',      // 5: HID / LED headlights & white DRLs
+  'taillight',      // 6: iconic quad round R35 afterburner LED taillight rings
+  'amber',          // 7: amber signals / fogs
+  'chrome',         // 8: mirror chrome / burnt titanium quad exhausts
+  'rotor',          // 9: cross-drilled Brembo brake rotor
+  'nismo_red',      // 10: NISMO crimson Alcantara / red aero pinstripes / seat bolsters
+  'interior_dark',  // 11: dark charcoal Alcantara / leather cabin interior
+  'piano_black',    // 12: gloss piano-black console / mirror housing
+  'caliper_gold',   // 13: Brembo metallic copper-gold brake calipers
+  'plate',          // 14: non-emissive anodized aluminum license plate
+  'taillight_lens', // 15: deep glossy ruby-red polycarbonate taillight outer housing
 ];
 
 const NCOMP = { SCALAR: 1, VEC2: 2, VEC3: 3, VEC4: 4, MAT4: 16 };
@@ -144,10 +146,12 @@ export class GlbCarModel {
     this.ready = false;
     this.isGlb = true;
     this.bodyOpaque = null;
+    this.interiorOnly = null;
+    this.wipersExt = null;
     this.glassWindshield = null;
     this.glassOther = null;
     this.steerWheel = null;
-    this.steerPiv = [-0.352, 0.901, 0.403];
+    this.steerPiv = [-0.352, 0.838, 0.392];
     this.wheels = [];
     this.brakes = [];
     this.tris = 0;
@@ -165,6 +169,10 @@ export class GlbCarModel {
       totalI += part.count;
       if (nd.name === 'body_opaque') {
         this.bodyOpaque = part;
+      } else if (nd.name === 'interior_only') {
+        this.interiorOnly = part;
+      } else if (nd.name === 'wipers_ext') {
+        this.wipersExt = part;
       } else if (nd.name === 'glass_windshield') {
         this.glassWindshield = part;
       } else if (nd.name === 'glass_other') {
@@ -207,6 +215,8 @@ export class GlbCarModel {
 
     prog.set('uMirrorX', mirrorX);
     prog.set('uGlassPass', 0.0);
+    prog.set('uIsGlb', 1.0);
+    prog.set('uInteriorPass', interiorOnly ? 1.0 : 0.0);
     prog.set('uWheelPiv', 0, 0, 0, 0);
     prog.set('uWheelSpin', 0, 0);
     prog.set('uSteerPiv', 0, 0, 0, 0);
@@ -215,6 +225,18 @@ export class GlbCarModel {
     // 1) Opaque car body + complete 1:1 matching interior!
     gl.bindVertexArray(this.bodyOpaque.vao);
     gl.drawElements(gl.TRIANGLES, this.bodyOpaque.count, gl.UNSIGNED_INT, 0);
+
+    // 1b) Interior-only headliner/trim/center-waterfall (NEVER protrudes on exterior camera!)
+    if (interiorOnly && this.interiorOnly) {
+      gl.bindVertexArray(this.interiorOnly.vao);
+      gl.drawElements(gl.TRIANGLES, this.interiorOnly.count, gl.UNSIGNED_INT, 0);
+    }
+
+    // 1c) Exterior-only parked wipers & wing mirror glass (hidden in 1st-person so GPU wipers & live mirrors sit 100% flush!)
+    if (!interiorOnly && this.wipersExt) {
+      gl.bindVertexArray(this.wipersExt.vao);
+      gl.drawElements(gl.TRIANGLES, this.wipersExt.count, gl.UNSIGNED_INT, 0);
+    }
 
     // 2) Rotatable R35 NISMO Alcantara steering wheel (spins live around steering column!)
     if (this.steerWheel) {
@@ -258,6 +280,7 @@ export class GlbCarModel {
       gl.drawElements(gl.TRIANGLES, this.glassWindshield.count, gl.UNSIGNED_INT, 0);
     }
     prog.set('uGlassPass', 0.0);
+    prog.set('uIsGlb', 0.0);
     prog.set('uMirrorX', 1.0);
     gl.depthMask(true);
     gl.disable(gl.BLEND);

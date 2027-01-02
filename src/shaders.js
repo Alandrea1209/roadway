@@ -1369,6 +1369,8 @@ in float vDent;
 uniform vec3 uPaint;
 uniform vec3 uPaintAccent;
 uniform float uGlassPass;
+uniform float uIsGlb;
+uniform float uInteriorPass;
 uniform vec4 uDamageState; // x: bodyWear (0..1), y: glassCrack (0..1), z: scrapeSide, w: unused
 out vec4 o;
 
@@ -1377,16 +1379,35 @@ out vec4 o;
 // 1: carbon / matte black trim (splitter, diffuser, wing uprights, vents)
 // 2: tinted automotive glass (windshield & side windows + defroster + water beads)
 // 3: rubber tire (sidewall bead rings + speed-faded tread blocks)
-// 4: forged alloy rim (machined lathe finish + polished lip + speed blur)
+// 4: forged RAYS dark gunmetal alloy rim (machined lathe finish + polished lip + speed blur)
 // 5: headlights (vertical optic ribs + HID projector core)
-// 6: taillights / brake lights (Low-Sun radial prism optics + glowing crimson LEDs)
+// 6: taillights / brake lights (iconic R35 glowing crimson LED afterburner rings)
 // 7: amber fog lights / turn signals (faceted amber optics)
 // 8: burnt titanium exhaust / mirror chrome
 // 9: cross-drilled brake rotor (glows cherry-orange under hard downhill braking!)
 // 10: NISMO crimson red Alcantara / aero pinstripes / Recaro seat bolsters
 // 11: dark charcoal Alcantara / leather cabin interior
 // 12: gloss piano-black interior trim / mirror housing
-// 13: Brembo metallic gold brake calipers
+// 13: Brembo metallic copper-gold brake calipers
+// 14: anodized matte-white rear license plate (non-emissive, zero headlight bloom!)
+// 15: deep glossy ruby-red polycarbonate taillight outer housing
+// Physically-based GGX isotropic microfacet specular BRDF for dual-lobe automotive clearcoat & metallic basecoat
+float ggxSpec(vec3 N, vec3 V, vec3 L, float rough) {
+  vec3 H = normalize(V + L);
+  float ndh = sat(dot(N, H));
+  float ndl = sat(dot(N, L));
+  float ndv = max(dot(N, V), 0.001);
+  float a = rough * rough;
+  float a2 = a * a;
+  float d = ndh * ndh * (a2 - 1.0) + 1.0;
+  float D = a2 / max(PI * d * d, 1e-5);
+  float k = (rough + 1.0);
+  k = (k * k) * 0.125;
+  float gV = ndv / (ndv * (1.0 - k) + k);
+  float gL = ndl / (ndl * (1.0 - k) + k);
+  return (D * gV * gL) / max(4.0 * ndv * ndl + 0.001, 0.001) * ndl;
+}
+
 void main(){
   vec3 toF = vWorld - uCam;
   float dist = length(toF);
@@ -1402,13 +1423,15 @@ void main(){
 
   float m = floor(vMatAo.x + 0.5);
   float ao = vMatAo.y;
-  float aoR = mix(0.32, 1.0, ao);
+  // Physical vertical ground-contact & wheel-arch cavity occlusion (anchors car mass richly onto asphalt!)
+  float groundAo = mix(0.42, 1.0, smoothstep(0.08, 0.62, vRest.y)) * mix(0.55, 1.0, smoothstep(-0.45, 0.35, N.y));
+  float aoR = mix(0.24, 1.0, ao) * (uInteriorPass > 0.5 ? 1.0 : groundAo);
 
-  // Subtle automotive clearcoat lacquer wave / orange-peel normal micro-modulation on paint!
+  // Subtle automotive clearcoat lacquer micro-modulation on paint
   if (m < 0.5) {
     float skin = 1.0 - smoothstep(0.008, 0.042, gPx);
     vec3 wave = sin(vRest.zxy * vec3(7.4, 10.2, 11.4) + vRest.yzx * 4.2);
-    N = normalize(N + wave * (0.0045 + skin * 0.0035));
+    N = normalize(N + wave * (0.0026 + skin * 0.0020));
   }
 
   float ndl = max(dot(N, uSunDir), 0.0);
@@ -1416,24 +1439,31 @@ void main(){
   vec3 R = reflect(rd, N);
   vec3 H = normalize(uSunDir + V);
   float rs = sat(dot(R, uSunDir));
-  float sunSpec = pow(rs, 640.0) * 16.0 + pow(rs, 64.0) * 0.95;
+  float sunSpec = pow(rs, 640.0) * 18.0 + pow(rs, 64.0) * 1.15;
 
-  // Real-time PCF directional shadow + dappled mountain canopy shadow rolling across the car!
+  // Real-time PCF directional shadow + dynamic dappled mountain tree-canopy shadow gliding across hood & roof!
   vec2 cShUV = vWorld.xz - uSunDir.xz / max(0.32, uSunDir.y) * 6.5;
   float realCarSh = sampleSunShadow(vWorld, N);
-  float carSunVis = realCarSh * mix(1.0, 1.0 - smoothstep(0.30, 0.72, fbm(cShUV * 0.032)) * smoothstep(0.28, 0.76, fbm(cShUV * 0.28 + vec2(1.7, 3.1))) * 0.58, 1.0 - uAtmo.y);
-  float sunDay = mix(1.0, 0.20, uAtmo.y) * (1.0 - uAtmo.z * 0.35);
+  float canopyDapple = 1.0 - smoothstep(0.32, 0.72, fbm(cShUV * 0.042)) * smoothstep(0.26, 0.74, fbm(cShUV * 0.24 + vec2(1.7, 3.1))) * 0.62;
+  float carSunVis = realCarSh * mix(1.0, canopyDapple, 1.0 - uAtmo.y);
+  float sunDay = mix(1.0, 0.22, uAtmo.y) * (1.0 - uAtmo.z * 0.30);
   vec3 sun = uSunCol * ndl * carSunVis * sunDay;
-  vec3 amb = mix(vec3(0.11, 0.12, 0.14), uSkyZenith * 0.52 + uSkyHorizon * 0.38, N.y * 0.5 + 0.5) * mix(1.0, 0.28, uAtmo.y) * ao;
+  // Sculpted hemisphere ambient: cool zenith sky overhead vs deep dark warm-asphalt bounce underneath (ZERO flat grey wash!)
+  vec3 groundCol = mix(vec3(0.028, 0.030, 0.034), vec3(0.055, 0.050, 0.045), sunDay);
+  vec3 skyFill   = uSkyZenith * 0.56 + uSkyHorizon * 0.28;
+  vec3 amb = mix(groundCol, skyFill, smoothstep(-0.35, 0.75, N.y)) * mix(1.0, 0.26, uAtmo.y) * ao * (uInteriorPass > 0.5 ? 1.0 : mix(0.68, 1.0, groundAo));
 
-  // Live mipmapped environment cubemap reflections (sharp clearcoat + broad metallic basecoat!)
-  vec3 eSharp = doux(envSample(R, 0.22), 0.18);
-  vec3 eMid   = doux(envSample(R, 1.40), 0.24);
-  vec3 eBroad = doux(envSample(R, 2.85), 0.34);
-  // Subtle sodium streetlight reflection streaks gliding across roof & hood at night/rain!
-  if (uAtmo.y > 0.15 || uAtmo.z > 0.20) {
+  // Crisp 256px live full-world cubemap reflections with filmic highlight shoulder (preserves deep sapphire paint & dark glass in bright noon!)
+  vec3 eSharp = doux(envSample(R, 0.0), 0.14);
+  vec3 eMid   = doux(envSample(R, 1.35), 0.20);
+  vec3 eBroad = doux(envSample(R, 2.80), 0.30);
+  eSharp = eSharp / (1.0 + eSharp * 0.56);
+  eMid   = eMid   / (1.0 + eMid   * 0.52);
+  eBroad = eBroad / (1.0 + eBroad * 0.48);
+  // Subtle sodium streetlight reflection streaks gliding across EXTERIOR roof & hood at night/rain (NEVER inside enclosed cabin!)
+  if (uInteriorPass < 0.5 && (uAtmo.y > 0.15 || uAtmo.z > 0.20)) {
     float streak = pow(max(0.0, sin(vWorld.z * 0.13 + vWorld.x * 0.13)), 14.0);
-    vec3 lampRef = vec3(1.15, 0.62, 0.22) * streak * (uAtmo.y * 0.95 + uAtmo.z * 0.35);
+    vec3 lampRef = vec3(1.25, 0.68, 0.24) * streak * (uAtmo.y * 0.98 + uAtmo.z * 0.38);
     eSharp += lampRef;
     eMid   += lampRef * 0.55;
   }
@@ -1441,45 +1471,60 @@ void main(){
   vec3 col = vec3(0.0);
 
   if (m < 0.5) {
-    // --- Dual-Layer Clearcoat Metallic Paint (Low Sun sh_carmesh.js formulation!) ---
+    // --- Dual-Lobe GGX Automotive Clearcoat + 3-Angle Metallic Flop Paint (Gran Turismo / Low Sun studio depth!) ---
     vec3 alb = uPaint;
-    if (vLocal.y < 0.42 && length(uPaintAccent - uPaint) > 0.05) {
+    if (vLocal.y < (uIsGlb > 0.5 ? 0.30 : 0.42) && length(uPaintAccent - uPaint) > 0.05) {
       alb = uPaintAccent;
     }
     // Lower-body subtle road spray dust / wetness darkening
-    float dust = (1.0 - smoothstep(0.22, 0.56, vRest.y)) * (0.45 + 0.55 * vnoise(vec2(vRest.z * 5.0, vRest.y * 9.0))) * (0.28 + uAtmo.z * 0.24);
-    alb = mix(alb, vec3(0.14, 0.13, 0.12), dust * 0.42);
-    // Clearcoat Fresnel + subtle metallic grazing color-flip
-    float F = 0.044 + 0.956 * pow(1.0 - ndv, 5.0);
-    float rim = pow(1.0 - ndv, 2.0);
-    float flip = smoothstep(0.12, 0.78, 1.0 - ndv) * (1.0 - dust);
-    alb *= mix(vec3(1.0), vec3(0.92, 1.04, 1.10), flip);
+    float dust = (1.0 - smoothstep(0.18, 0.52, vRest.y)) * (0.45 + 0.55 * vnoise(vec2(vRest.z * 5.0, vRest.y * 9.0))) * (0.24 + uAtmo.z * 0.24);
+    alb = mix(alb, vec3(0.11, 0.11, 0.12), dust * 0.36);
 
-    vec3 dif = alb * (sun + amb) * (0.72 + 0.28 * ndv);
-    float rough = min(0.85, dust * 0.75);
+    // Authentic 3-angle metallic automotive flop:
+    // Facing camera (ndv ~ 1) = deep velvety face-tone; mid angle = vibrant saturated pigment; grazing = bright metallic shift!
+    float Fcc = 0.042 + 0.958 * pow(1.0 - ndv, 5.0); // physical lacquer clearcoat Fresnel
+    float rim = pow(1.0 - ndv, 2.2);
+    float midFlop = sin(ndv * PI) * (1.0 - dust);
+    vec3 flopAlb = alb * mix(vec3(0.72, 0.77, 0.86), vec3(1.18, 1.12, 1.05), midFlop);
+    flopAlb *= mix(vec3(1.0), vec3(0.86, 1.04, 1.18), rim * (1.0 - dust));
+
+    // Metallic basecoat diffuse is tighter & deeper so light-vs-shadow sculpting pops dramatically!
+    float shadowWrap = smoothstep(-0.12, 0.65, dot(N, uSunDir));
+    vec3 dif = flopAlb * (sun * 0.74 + amb * 0.52) * (0.56 + 0.44 * shadowWrap);
+
+    float rough = min(0.82, dust * 0.72);
     vec3 e1 = mix(eSharp, eMid, rough);
-    vec3 baseCoat = eBroad * alb * (0.18 + rim * 0.44);
-    float glint = pow(rs, 105.0) * (0.18 + 0.62 * rim);
-    col = (dif + baseCoat * aoR) * (1.0 - F * 0.48)
-        + e1 * (F * 1.28 + 0.068 * ndv) * aoR
-        + uSunCol * (sunSpec * 0.16 + glint) * carSunVis * sunDay * (1.0 - rough * 0.62);
+    // Crisp horizon reflection band contrast: sculpted sky ribbon above R.y=0 vs rich dark mountain/asphalt below R.y=0!
+    float horBand = smoothstep(-0.08, 0.18, R.y);
+    vec3 envClear = e1 * mix(0.56, 0.96, horBand);
 
-    // Sub-clearcoat aluminum metallic pigment glow
-    vec3 pigment = alb / max(0.09, max(alb.r, max(alb.g, alb.b)));
-    float coat = (1.0 - rough) * (1.0 - F) * aoR;
-    col += pigment * (eBroad * 0.11 + e1 * 0.055) * coat * (0.55 + 0.55 * rim);
+    // Lobe 1: Broad metallic aluminum flake reflection tinted by rich body pigment
+    vec3 baseSpec = (eMid * 0.46 + eBroad * 0.30) * flopAlb * (0.58 + 0.92 * rim) * aoR;
+    float ggxBase = ggxSpec(N, V, uSunDir, mix(0.24, 0.46, rough));
+    // Lobe 2: Razor-sharp wet automotive clearcoat GGX sun highlight
+    float ggxCoat = ggxSpec(N, V, uSunDir, mix(0.042, 0.16, rough));
 
-    // Micro metallic paint flakes catching sunlight up close (gPx anti-aliased!)
-    if (gPx < 0.008 && coat > 0.02 && carSunVis > 0.05) {
-      vec3 fc = floor(vRest * 360.0);
+    // Subtle grazing sun rim-backlight sculpting the fender & roof silhouettes against the mountains!
+    float backRim = pow(1.0 - ndv, 3.8) * smoothstep(-0.25, 0.85, dot(-V, uSunDir)) * carSunVis * sunDay;
+    vec3 rimGlow = (uSunCol * 0.28 + uSkyHorizon * 0.20) * backRim * aoR;
+
+    col = (dif + baseSpec) * (1.0 - Fcc * 0.56)
+        + envClear * (Fcc * 0.86 + 0.048 * (1.0 - rough)) * aoR
+        + uSunCol * (flopAlb * ggxBase * 1.18 + vec3(1.0) * ggxCoat * 0.54) * carSunVis * sunDay
+        + rimGlow;
+
+    // Micro metallic aluminum paint flakes sparkling in direct sunlight up close (gPx anti-aliased!)
+    float coat = (1.0 - rough) * (1.0 - Fcc * 0.65) * aoR;
+    if (gPx < 0.009 && coat > 0.02 && carSunVis > 0.05) {
+      vec3 fc = floor(vRest * 380.0);
       float fk = hash21(fc.xz + fc.y * 17.0);
-      vec3 fn = normalize(N + (hash32(fc.xz + fc.y * 5.0) - 0.5) * 0.55);
-      float flake = smoothstep(0.89, 0.99, fk) * pow(max(dot(fn, H), 0.0), 26.0);
-      col += uSunCol * flake * 0.78 * carSunVis * sunDay * coat * (1.0 - smoothstep(0.0018, 0.008, gPx));
+      vec3 fn = normalize(N + (hash32(fc.xz + fc.y * 5.0) - 0.5) * 0.52);
+      float flake = smoothstep(0.88, 0.99, fk) * pow(max(dot(fn, H), 0.0), 28.0);
+      col += uSunCol * mix(flopAlb * 2.2, vec3(1.0), 0.45) * flake * 0.85 * carSunVis * sunDay * coat * (1.0 - smoothstep(0.002, 0.009, gPx));
     }
 
-    // Subtle crisp panel-gap seam & chamfer bevel highlight on doors/hood!
-    if (vIsWheel < 0.5 && gPx < 0.022) {
+    // Subtle crisp panel-gap seam & chamfer bevel highlight on procedural cars ONLY (real GLB already has 3D panel seams!)
+    if (uIsGlb < 0.5 && vIsWheel < 0.5 && gPx < 0.022) {
       float aa = clamp(gPx * 0.6, 0.002, 0.020);
       float doorSeam = min(abs(vRest.z - 0.62), abs(vRest.z + 0.58));
       float sideMask = smoothstep(0.62, 0.88, abs(nLoc.x)) * step(0.28, vRest.y) * step(vRest.y, 0.86);
@@ -1507,17 +1552,19 @@ void main(){
     // Rainwater beads resting on clearcoat paint!
     col = waterBeads(col, vRest, nLoc, eSharp, sun + amb, coat, gPx);
   } else if (m < 1.5) {
-    // --- Carbon Fiber / Satin Black Aero Trim ---
-    float weaveFade = 1.0 - smoothstep(0.004, 0.025, gPx);
-    float weave = 1.0 + 0.09 * sin(vRest.x * 190.0) * sin(vRest.z * 190.0) * weaveFade;
-    float F = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-    vec3 base = vec3(0.024, 0.026, 0.030) * weave;
-    col = base * (sun + amb) + eBroad * 0.34 * F * aoR + uSunCol * pow(max(dot(N, H), 0.0), 38.0) * 0.32 * carSunVis * sunDay;
+    // --- Clearcoated NISMO Dry Carbon Fiber / Satin Black Aero Trim ---
+    float weaveFade = 1.0 - smoothstep(0.004, 0.026, gPx);
+    float weave = 1.0 + 0.14 * sin(vRest.x * 210.0) * sin(vRest.z * 210.0) * weaveFade;
+    float F = 0.045 + 0.955 * pow(1.0 - ndv, 5.0);
+    vec3 base = vec3(0.018, 0.020, 0.024) * weave;
+    float ggxC = ggxSpec(N, V, uSunDir, 0.14);
+    col = base * (sun * 0.8 + amb * 0.9) + eSharp * (0.06 + 0.54 * F) * aoR + uSunCol * ggxC * 0.48 * carSunVis * sunDay;
   } else if (m < 2.5) {
-    // --- Tinted Automotive Cockpit Glass (crisp live cubemap Fresnel + rear defroster + rainwater beads + cracks!) ---
-    float Fg = 0.085 + 0.915 * pow(1.0 - ndv, 5.0);
-    vec3 tint = vec3(0.018, 0.032, 0.042);
-    col = tint * (amb + sun * 0.4) + eSharp * (0.34 + 0.82 * Fg) + uSunCol * pow(rs, 280.0) * 3.2 * carSunVis * sunDay;
+    // --- Tinted Automotive Cockpit Glass (sharp 256px cubemap mirror Fresnel + defroster + water beads + cracks!) ---
+    float Fg = 0.065 + 0.935 * pow(1.0 - ndv, 5.0);
+    vec3 tint = vec3(0.010, 0.018, 0.026);
+    float ggxG = ggxSpec(N, V, uSunDir, 0.035);
+    col = tint * (amb + sun * 0.30) + eSharp * (0.14 + 0.64 * Fg) + uSunCol * ggxG * 0.85 * carSunVis * sunDay;
     if (uDamageState.y > 0.05 && vRest.z > 0.10) {
       vec2 cp = vRest.xy - vec2(uDamageState.z * 0.28, 1.06);
       float r = length(cp);
@@ -1538,7 +1585,7 @@ void main(){
   } else if (m < 3.5) {
     // --- Semi-Slick Rubber Tires (Low-Sun procedural sidewall bead rings & tread grooves!) ---
     float F = 0.04 + 0.96 * pow(1.0 - ndv, 5.0);
-    vec3 base = vec3(0.024, 0.024, 0.027);
+    vec3 base = vec3(0.022, 0.022, 0.025);
     col = base * (sun + amb) + eBroad * 0.06 * F * aoR;
     if (vIsWheel > 0.5) {
       float rr = length(vRest.yz);
@@ -1558,18 +1605,24 @@ void main(){
       col += eMid * F * uAtmo.z * 0.28 * aoR;
     }
   } else if (m < 4.5) {
-    // --- Forged Alloy Rims (machined lathe sheen + polished outer lip + speed blur!) ---
-    vec3 base = vec3(0.42, 0.31, 0.17);
-    float F = 0.08 + 0.92 * pow(1.0 - ndv, 4.0);
-    col = base * (sun + amb) * 0.62 + eMid * mix(base, vec3(0.85, 0.78, 0.68), F) * 0.72 * aoR
-        + uSunCol * pow(max(dot(N, H), 0.0), 80.0) * 1.6 * carSunVis * sunDay;
-    if (vIsWheel > 0.5) {
-      float rr = length(vRest.yz);
-      float lathe = cos(rr * 880.0) * (1.0 - smoothstep(0.002, 0.009, gPx));
-      col *= 0.95 + 0.10 * lathe;
-      // Blend smoothly toward motion-blurred metallic sheen at highway speed
-      vec3 blurred = base * 0.55 * (sun + amb) + eBroad * 0.34 * aoR;
-      col = mix(col, blurred, sat((uCarLights.z - 8.0) / 26.0) * 0.45);
+    // --- RAYS Forged Satin Dark Titanium-Gunmetal Alloy Rims & Brushed Interior Trim ---
+    vec3 base = uIsGlb > 0.5 ? vec3(0.14, 0.15, 0.17) : vec3(0.32, 0.30, 0.26);
+    float F = 0.09 + 0.91 * pow(1.0 - ndv, 4.0);
+    if (uInteriorPass > 0.5) {
+      // Cool satin brushed magnesium/titanium inside cockpit (neutral cabin bounce, never orange-tinted!)
+      vec3 cabRimAmb = amb * 1.15 + vec3(0.08, 0.09, 0.11) * (0.65 + 0.35 * ao);
+      col = base * (sun * 0.65 + cabRimAmb) * 1.35 + vec3(0.18, 0.20, 0.24) * F * 0.45 * aoR
+          + uSunCol * pow(max(dot(N, H), 0.0), 64.0) * 0.45 * carSunVis * sunDay;
+    } else {
+      col = base * (sun + amb) * 0.68 + eMid * mix(base * 1.4, vec3(0.62, 0.66, 0.72), F) * 0.64 * aoR
+          + uSunCol * pow(max(dot(N, H), 0.0), 86.0) * 1.35 * carSunVis * sunDay;
+      if (vIsWheel > 0.5) {
+        float rr = length(vRest.yz);
+        float lathe = cos(rr * 880.0) * (1.0 - smoothstep(0.002, 0.009, gPx));
+        col *= 0.95 + 0.10 * lathe;
+        vec3 blurred = base * 0.58 * (sun + amb) + eBroad * 0.28 * aoR;
+        col = mix(col, blurred, sat((uCarLights.z - 8.0) / 26.0) * 0.45);
+      }
     }
   } else if (m < 5.5) {
     // --- HID Projector Headlights (vertical glass lens ribs + bright projector core!) ---
@@ -1579,12 +1632,12 @@ void main(){
     vec3 core = vec3(0.88, 0.93, 1.00) * (0.72 + 6.8 * uCarLights.x) * (0.85 + 0.30 * relief);
     col = core + eSharp * Fg * 0.45;
   } else if (m < 6.5) {
-    // --- Iconic Glowing Crimson LED Taillights (Low-Sun radial prism & concentric lens optics!) ---
+    // --- Iconic R35 Glowing Deep Crimson LED Afterburner Rings (rich saturated red, zero pink washout!) ---
     float detail = 1.0 - smoothstep(0.004, 0.022, gPx);
-    float optic = 0.68 + 0.22 * cos(vRest.x * 260.0) * cos(vRest.y * 260.0) * detail;
-    float Fg = 0.08 + 0.92 * pow(1.0 - ndv, 4.0);
-    float glow = (1.15 + 6.2 * uCarLights.y + 1.9 * uCarLights.x) * optic;
-    col = vec3(1.18, 0.055, 0.025) * glow + eMid * Fg * 0.35 + uSunCol * pow(rs, 180.0) * 0.9 * carSunVis * sunDay;
+    float optic = 0.80 + 0.20 * cos(vRest.x * 260.0) * cos(vRest.y * 260.0) * detail;
+    float Fg = 0.05 + 0.95 * pow(1.0 - ndv, 5.0);
+    float glow = (1.35 + 6.4 * uCarLights.y + 2.2 * uCarLights.x) * optic;
+    col = vec3(1.55, 0.010, 0.006) * glow + eSharp * Fg * 0.10 + uSunCol * pow(rs, 240.0) * 0.55 * carSunVis * sunDay;
   } else if (m < 7.5) {
     // --- Faceted JDM Yellow Fog Lights & Amber Indicators ---
     float optic = 0.78 + 0.22 * cos(vRest.x * 240.0) * (1.0 - smoothstep(0.004, 0.020, gPx));
@@ -1594,7 +1647,6 @@ void main(){
     // --- Mirror Chrome & Heat-Anodized Burnt Titanium Exhaust Tips! ---
     float F = 0.55 + 0.45 * pow(1.0 - ndv, 4.0);
     vec3 metalTint = vec3(0.76, 0.79, 0.84);
-    // Subtle burnt blue-purple titanium patina right at rear exhaust tips
     float tipZone = smoothstep(-2.12, -2.26, vRest.z) * step(vRest.y, 0.36);
     metalTint = mix(metalTint, vec3(0.50, 0.62, 0.98), tipZone * 0.65);
     col = eSharp * metalTint * (0.72 + 0.42 * F) * aoR + metalTint * (sun + amb) * 0.28
@@ -1610,30 +1662,49 @@ void main(){
     // --- NISMO Crimson Red Alcantara / Recaro Seat Bolsters / Aero Red Pinstripe ---
     float F = 0.04 + 0.96 * pow(1.0 - ndv, 4.2);
     float grain = 0.92 + 0.08 * vnoise(vRest.xz * 240.0 + vRest.y * 190.0);
-    vec3 redAlb = vec3(0.76, 0.038, 0.042) * grain;
+    vec3 redAlb = vec3(0.68, 0.025, 0.030) * grain;
     col = redAlb * (sun + amb * 1.15) * (0.78 + 0.22 * ndv)
-        + eBroad * mix(redAlb, vec3(0.95, 0.25, 0.25), F) * 0.28 * aoR
-        + uSunCol * pow(max(dot(N, H), 0.0), 48.0) * 0.35 * carSunVis * sunDay;
+        + eBroad * mix(redAlb, vec3(0.85, 0.18, 0.18), F) * 0.24 * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 48.0) * 0.30 * carSunVis * sunDay;
   } else if (m < 11.5) {
     // --- Dark Charcoal Alcantara / Stitched Leather Cabin Interior ---
     float F = 0.04 + 0.96 * pow(1.0 - ndv, 3.8);
     float grain = 0.90 + 0.10 * vnoise(vRest.xz * 210.0 + vRest.y * 210.0);
-    vec3 cabAlb = vec3(0.048, 0.050, 0.056) * grain;
-    // Soft cabin ambient bounce so R35 interior is richly legible both inside and through glass!
-    vec3 cabAmb = amb * 1.35 + vec3(0.022, 0.025, 0.032) * (0.6 + 0.4 * ao);
-    col = cabAlb * (sun * 0.85 + cabAmb) + eBroad * 0.16 * F * aoR
-        + uSunCol * pow(max(dot(N, H), 0.0), 26.0) * 0.16 * carSunVis * sunDay;
+    vec3 cabAlb = vec3(0.045, 0.048, 0.054) * grain;
+    vec3 cabAmb = amb * 1.35 + vec3(0.020, 0.023, 0.030) * (0.6 + 0.4 * ao);
+    col = cabAlb * (sun * 0.85 + cabAmb) + eBroad * 0.15 * F * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 26.0) * 0.15 * carSunVis * sunDay;
   } else if (m < 12.5) {
     // --- Gloss Piano-Black Console / Mirror Housing / Window Pillars ---
     float F = 0.05 + 0.95 * pow(1.0 - ndv, 4.8);
     col = vec3(0.016, 0.018, 0.022) * (sun + amb) + eSharp * (0.24 + 0.82 * F) * aoR
         + uSunCol * pow(rs, 220.0) * 1.4 * carSunVis * sunDay;
-  } else {
-    // --- Brembo Metallic Gold / Amber Racing Brake Caliper ---
+  } else if (m < 13.5) {
+    // --- Brembo Metallic Copper-Gold Racing Brake Caliper ---
     float F = 0.12 + 0.88 * pow(1.0 - ndv, 4.0);
-    vec3 gold = vec3(0.84, 0.56, 0.10);
-    col = gold * (sun + amb) * 0.72 + eMid * mix(gold, vec3(1.0, 0.88, 0.55), F) * 0.65 * aoR
-        + uSunCol * pow(max(dot(N, H), 0.0), 96.0) * 1.2 * carSunVis * sunDay;
+    vec3 gold = vec3(0.76, 0.42, 0.06);
+    col = gold * (sun + amb) * 0.72 + eMid * mix(gold, vec3(1.0, 0.84, 0.48), F) * 0.62 * aoR
+        + uSunCol * pow(max(dot(N, H), 0.0), 96.0) * 1.1 * carSunVis * sunDay;
+  } else if (m < 14.5) {
+    // --- Non-Emissive Brushed Anodized Show-Plate (sleek carbon frame + satin silver plate + subtle NISMO crimson stripe, ZERO bloom!) ---
+    float px = clamp((vRest.x + 0.185) / 0.37, 0.0, 1.0);
+    float py = clamp((vRest.y - 0.818) / 0.068, 0.0, 1.0);
+    float border = step(0.025, px) * step(px, 0.975) * step(0.06, py) * step(py, 0.94);
+    float redStripe = border * step(0.10, py) * step(py, 0.22) * step(0.06, px) * step(px, 0.94);
+    float boltL = 1.0 - smoothstep(0.016, 0.024, length(vec2((px - 0.14) * 3.0, py - 0.82)));
+    float boltR = 1.0 - smoothstep(0.016, 0.024, length(vec2((px - 0.86) * 3.0, py - 0.82)));
+    vec3 plateFace = mix(vec3(0.74, 0.76, 0.79), vec3(0.62, 0.03, 0.04), redStripe);
+    plateFace = mix(plateFace, vec3(0.14, 0.15, 0.17), max(boltL, boltR) * 0.75);
+    vec3 plateAlb = mix(vec3(0.05, 0.055, 0.065), plateFace, border);
+    float F = 0.04 + 0.96 * pow(1.0 - ndv, 4.5);
+    col = plateAlb * (sun * 0.55 + amb * 0.78 + vec3(0.06) * uCarLights.x) + eMid * F * 0.14 * aoR;
+  } else {
+    // --- Deep Glossy Ruby-Red Polycarbonate Taillight Outer Housing (rich dark ruby, vivid brake glow!) ---
+    float Fg = 0.06 + 0.94 * pow(1.0 - ndv, 5.0);
+    vec3 ruby = vec3(0.26, 0.004, 0.006);
+    float brakeSpill = (0.18 + 1.15 * uCarLights.y + 0.35 * uCarLights.x);
+    col = ruby * (sun * 0.72 + amb * 0.80) + vec3(0.75, 0.010, 0.006) * brakeSpill
+        + eSharp * (0.05 + 0.36 * Fg) + uSunCol * pow(rs, 280.0) * 1.4 * carSunVis * sunDay;
   }
 
   col = applyHaze(col, rd, dist, vWorld.y);
@@ -1641,7 +1712,7 @@ void main(){
   if (uGlassPass > 0.5 && m > 1.5 && m < 2.5) {
     // Physical tinted glass transparency: clearly reveals the 1:1 R35 interior through the windows!
     float Fg = 0.08 + 0.92 * pow(1.0 - ndv, 4.5);
-    alpha = clamp(0.28 + 0.62 * Fg, 0.28, 0.90);
+    alpha = clamp(0.26 + 0.62 * Fg, 0.26, 0.88);
   }
   o = vec4(col, alpha);
 }

@@ -69,7 +69,7 @@ const WHEEL_HUBS = {
   wheel_RL: { piv: [-0.905, 0.360, -1.400], front: false, side: -1 },
   wheel_RR: { piv: [ 0.905, 0.360, -1.400], front: false, side:  1 },
 };
-const STEER_PIV = [-0.352, 0.858, 0.398];
+const STEER_PIV = [-0.352, 0.818, 0.390];
 
 // Spatial voxel clustering decimation per material group: preserves sharp edges via normal octant!
 function decimateGroup(tris, cellSize, normalQuant = 1.0, sidewallMode = false) {
@@ -185,14 +185,30 @@ function buildR35SteeringWheelTris() {
     tris.push({ p: [a, c, d], n: [na, na, na], ao: [ao, ao, ao], mat });
   };
 
-  // 1) Alcantara wrapped sculpted rim (R = 0.156m, thumb grips, NISMO red 12-o'clock racing band!)
-  const R = 0.156, rTube = 0.0165, segU = 40, segV = 12;
+  // Sculpted tapered prism helper between two local-XY trapezoids at zFront..zBack
+  const addTaperPrism = (pts2d, zFront, zBack, mat, ao = 0.86) => {
+    const f = pts2d.map(([x, y]) => xf(x, y, zFront));
+    const b = pts2d.map(([x, y]) => xf(x, y, zBack));
+    // Front face (facing driver, -Z) and back face (+Z)
+    for (let i = 1; i + 1 < pts2d.length; i++) {
+      const nF = xn(0, 0, -1), nB = xn(0, 0, 1);
+      tris.push({ p: [f[0], f[i + 1], f[i]], n: [nF, nF, nF], ao: [ao, ao, ao], mat });
+      tris.push({ p: [b[0], b[i], b[i + 1]], n: [nB, nB, nB], ao: [ao * 0.8, ao * 0.8, ao * 0.8], mat });
+    }
+    for (let i = 0; i < pts2d.length; i++) {
+      const j = (i + 1) % pts2d.length;
+      pushQuad(f[i], f[j], b[j], b[i], mat, ao * 0.90);
+    }
+  };
+
+  // 1) Authentic R35 NISMO Alcantara-wrapped sculpted rim (R = 0.148m, ergonomic 10-and-2 thumb grips, flush red 12-o'clock band!)
+  const R = 0.148, rTube = 0.0158, segU = 48, segV = 14;
   const grid = [];
   for (let i = 0; i <= segU; i++) {
     const u = (i / segU) * Math.PI * 2;
     const cu = Math.cos(u), su = Math.sin(u);
-    const isTopStripe = Math.abs(u - Math.PI * 0.5) < 0.088;
-    const bolster = (Math.abs(u - 0.52) < 0.22 || Math.abs(u - (Math.PI - 0.52)) < 0.22) ? 1.15 : 1.0;
+    const isTopStripe = Math.abs(u - Math.PI * 0.5) < 0.072;
+    const bolster = (Math.abs(u - 0.56) < 0.24 || Math.abs(u - (Math.PI - 0.56)) < 0.24) ? 1.16 : 1.0;
     const row = [];
     for (let j = 0; j <= segV; j++) {
       const v = (j / segV) * Math.PI * 2;
@@ -203,7 +219,7 @@ function buildR35SteeringWheelTris() {
         p: xf(lx, ly, lz),
         n: xn(cu * cv, su * cv, sv),
         mat: isTopStripe ? 'nismo_red' : 'interior_dark',
-        ao: 0.78 + 0.20 * Math.max(0, -sv * 0.5 + su * 0.35 + 0.4),
+        ao: 0.78 + 0.20 * Math.max(0, -sv * 0.55 + su * 0.30 + 0.42),
       });
     }
     grid.push(row);
@@ -230,46 +246,81 @@ function buildR35SteeringWheelTris() {
     for (const f of faces) pushQuad(f[0], f[1], f[2], f[3], mat, ao);
   };
 
-  // 2) Sleek slim 3-spoke NISMO dark-carbon spokes + brushed chrome accent inlays (clear sightline to gauges!)
-  addLocalBox(-0.088, -0.010, 0.005, 0.064, 0.012, 0.008, 'carbon', 0.86);
-  addLocalBox( 0.088, -0.010, 0.005, 0.064, 0.012, 0.008, 'carbon', 0.86);
-  addLocalBox(-0.090, -0.010, -0.004, 0.044, 0.0035, 0.002, 'chrome', 0.90);
-  addLocalBox( 0.090, -0.010, -0.004, 0.044, 0.0035, 0.002, 'chrome', 0.90);
-  // Twin lower V-spokes with open center cutout (classic R35 NISMO!)
-  addLocalBox(-0.013, -0.092, 0.005, 0.007, 0.060, 0.008, 'carbon', 0.86);
-  addLocalBox( 0.013, -0.092, 0.005, 0.007, 0.060, 0.008, 'carbon', 0.86);
-  addLocalBox( 0.000, -0.140, 0.005, 0.020, 0.010, 0.008, 'carbon', 0.84);
-  // Steering wheel audio/cruise thumb switch pods
-  addLocalBox(-0.098, -0.008, -0.005, 0.022, 0.014, 0.005, 'interior_dark', 0.78);
-  addLocalBox( 0.098, -0.008, -0.005, 0.022, 0.014, 0.005, 'interior_dark', 0.78);
-  // Compact sculpted airbag leather boss + authentic GT-R emblem!
-  const bossSegs = 24, rBoss = 0.045;
+  // 2) Authentic Tapered Trapezoidal R35 NISMO 3-Spoke Arms (wide brushed-gunmetal/carbon spokes, clear upper gauge window!)
+  // Left 9-o'clock spoke (flares ergonomically toward rim, tapers into boss)
+  addTaperPrism([[-0.144, 0.017], [-0.044, 0.012], [-0.042, -0.022], [-0.144, -0.026]], -0.005, 0.011, 'interior_dark', 0.84);
+  // Right 3-o'clock spoke
+  addTaperPrism([[0.044, 0.012], [0.144, 0.017], [0.144, -0.026], [0.042, -0.022]], -0.005, 0.011, 'interior_dark', 0.84);
+  // Brushed gunmetal-silver metallic V-inlay accents along lower edge of 9 & 3 spokes (signature R35 detail!)
+  addTaperPrism([[-0.136, -0.012], [-0.050, -0.010], [-0.048, -0.021], [-0.136, -0.024]], -0.0075, -0.003, 'rim', 0.92);
+  addTaperPrism([[0.050, -0.010], [0.136, -0.012], [0.136, -0.024], [0.048, -0.021]], -0.0075, -0.003, 'rim', 0.92);
+  // Sculpted 6-o'clock split-V lower spoke (tapered brushed-gunmetal outer frame with open trapezoid center cutout!)
+  addTaperPrism([[-0.032, -0.036], [-0.012, -0.040], [-0.015, -0.140], [-0.030, -0.136]], -0.005, 0.011, 'rim', 0.88);
+  addTaperPrism([[0.012, -0.040], [0.032, -0.036], [0.030, -0.136], [0.015, -0.140]], -0.005, 0.011, 'rim', 0.88);
+  addTaperPrism([[-0.026, -0.126], [0.026, -0.126], [0.022, -0.144], [-0.022, -0.144]], -0.005, 0.011, 'carbon', 0.84);
+
+  // Sculpted thumb audio & cruise switch pods on 9 & 3 spokes (with subtle metallic rocker pips)
+  addLocalBox(-0.098, -0.001, -0.007, 0.025, 0.013, 0.004, 'piano_black', 0.82);
+  addLocalBox( 0.098, -0.001, -0.007, 0.025, 0.013, 0.004, 'piano_black', 0.82);
+  for (const sx of [-0.110, -0.098, -0.086, 0.086, 0.098, 0.110]) {
+    addLocalBox(sx, -0.001, -0.0115, 0.0038, 0.0045, 0.0015, 'rim', 0.90);
+  }
+
+  // 3) Sculpted Rounded-Shield Stitched Leather Airbag Center Pad (authentic R35 trapezoidal-round boss!)
+  const bossSegs = 28;
+  const bossPt = (a, s) => {
+    const ca = Math.cos(a), sa = Math.sin(a);
+    // Authentic R35 slightly wider top-half shield contour
+    const rx = (0.056 + 0.005 * Math.max(0, sa)) * s;
+    const ry = (0.049 - 0.004 * Math.max(0, -sa)) * s;
+    return [ca * rx, sa * ry - 0.004];
+  };
   for (let i = 0; i < bossSegs; i++) {
     const a0 = (i / bossSegs) * Math.PI * 2, a1 = ((i + 1) / bossSegs) * Math.PI * 2;
-    const p0 = xf(Math.cos(a0) * rBoss, Math.sin(a0) * rBoss, -0.015);
-    const p1 = xf(Math.cos(a1) * rBoss, Math.sin(a1) * rBoss, -0.015);
-    const p2 = xf(Math.cos(a1) * rBoss * 1.12, Math.sin(a1) * rBoss * 1.12, 0.022);
-    const p3 = xf(Math.cos(a0) * rBoss * 1.12, Math.sin(a0) * rBoss * 1.12, 0.022);
-    const pc = xf(0, 0, -0.019);
-    pushQuad(p0, p1, p2, p3, 'interior_dark', 0.80);
+    const [x0, y0] = bossPt(a0, 1.0), [x1, y1] = bossPt(a1, 1.0);
+    const [bx0, by0] = bossPt(a0, 1.10), [bx1, by1] = bossPt(a1, 1.10);
+    const [ix0, iy0] = bossPt(a0, 0.88), [ix1, iy1] = bossPt(a1, 0.88);
+    // Side skirt
+    pushQuad(xf(x0, y0, -0.016), xf(x1, y1, -0.016), xf(bx1, by1, 0.022), xf(bx0, by0, 0.022), 'interior_dark', 0.78);
+    // Beveled front cushion
+    pushQuad(xf(ix0, iy0, -0.022), xf(ix1, iy1, -0.022), xf(x1, y1, -0.016), xf(x0, y0, -0.016), 'interior_dark', 0.86);
+    // Center face
+    const pc = xf(0, -0.004, -0.0235);
     const nFace = xn(0, 0, -1);
-    tris.push({ p: [pc, p1, p0], n: [nFace, nFace, nFace], ao: [0.86, 0.80, 0.80], mat: 'interior_dark' });
+    tris.push({ p: [pc, xf(ix1, iy1, -0.022), xf(ix0, iy0, -0.022)], n: [nFace, nFace, nFace], ao: [0.88, 0.84, 0.84], mat: 'interior_dark' });
+    // Thin brushed-silver perimeter accent ring around the airbag shield!
+    const [rx0, ry0] = bossPt(a0, 0.76), [rx1, ry1] = bossPt(a1, 0.76);
+    const [ro0, ro1] = [bossPt(a0, 0.81), bossPt(a1, 0.81)];
+    pushQuad(xf(rx0, ry0, -0.0238), xf(rx1, ry1, -0.0238), xf(ro1[0], ro1[1], -0.0232), xf(ro0[0], ro0[1], -0.0232), 'rim', 0.90);
   }
-  addLocalBox(0, 0.001, -0.020, 0.015, 0.011, 0.002, 'chrome', 0.96);
-  addLocalBox(0.005, -0.003, -0.0215, 0.006, 0.005, 0.0015, 'nismo_red', 0.98); // crimson 'R' emblem!
-  // Sleek dark-anodized paddle shifters behind spokes (- left / + right)
-  addLocalBox(-0.088, 0.024, 0.036, 0.014, 0.038, 0.004, 'carbon', 0.82);
-  addLocalBox( 0.088, 0.024, 0.036, 0.014, 0.038, 0.004, 'carbon', 0.82);
-  addLocalBox(-0.088, 0.048, 0.033, 0.007, 0.003, 0.002, 'nismo_red', 0.95);
-  addLocalBox( 0.088, 0.048, 0.033, 0.007, 0.003, 0.002, 'nismo_red', 0.95);
-  // Compact steering column shroud
-  addLocalBox(0, -0.014, 0.085, 0.044, 0.038, 0.068, 'interior_dark', 0.62);
+
+  // Sculpted 3D GT-R Shield Emblem in center of airbag (dark gunmetal tapered shield + chrome frame + crimson R accent!)
+  addTaperPrism([[-0.017, 0.011], [0.017, 0.011], [0.014, -0.016], [0.000, -0.021], [-0.014, -0.016]], -0.0258, -0.0225, 'piano_black', 0.92);
+  addTaperPrism([[-0.0185, 0.0125], [0.0185, 0.0125], [0.0155, -0.017], [0.000, -0.0225], [-0.0155, -0.017]], -0.0250, -0.0225, 'chrome', 0.94);
+  // Crisp GT chrome upper bar + iconic crimson R lower bar inside shield
+  addLocalBox(0.000, 0.004, -0.0266, 0.011, 0.0028, 0.0008, 'chrome', 0.98);
+  addLocalBox(0.002, -0.007, -0.0268, 0.0085, 0.0048, 0.0009, 'nismo_red', 0.98);
+
+  // 4) Contoured Satin-Magnesium Paddle Shifters behind spokes (- left / + right, real R35 curved ergonomic blades!)
+  addTaperPrism([[-0.096, 0.068], [-0.072, 0.056], [-0.070, -0.020], [-0.090, -0.026]], 0.030, 0.036, 'rim', 0.88);
+  addTaperPrism([[0.072, 0.056], [0.096, 0.068], [0.090, -0.026], [0.070, -0.020]], 0.030, 0.036, 'rim', 0.88);
+  // Subtle crimson - / + tip accent on upper paddle blades
+  addLocalBox(-0.084, 0.054, 0.0295, 0.0065, 0.0018, 0.0010, 'nismo_red', 0.95);
+  addLocalBox( 0.084, 0.054, 0.0295, 0.0065, 0.0018, 0.0010, 'nismo_red', 0.95);
+  addLocalBox( 0.084, 0.054, 0.0295, 0.0018, 0.0065, 0.0010, 'nismo_red', 0.95);
+
+  // 5) Compact steering column shroud
+  addLocalBox(0, -0.012, 0.088, 0.044, 0.036, 0.070, 'interior_dark', 0.60);
 
   return tris;
 }
 
-// Build clean, sculpted R35 NISMO interior dashboard binnacle arch, MFD pod, cylindrical turbine vents,
-// low-profile carbon tunnel, frameless matte rearview mirror, and dark headliner brow!
+// Build authentic, contoured R35 NISMO INTERIOR-ONLY cabin details (rendered ONLY in 1st-person mode — NEVER protrudes outside!):
+//   1) Sculpted curved Alcantara instrument binnacle arch with closed side cheeks (unobstructed sightline to all 3 gauges!)
+//   2) Recessed Polyphony Digital GT-R MFD hood with sleek gloss-black bezel (NO floating red bar!)
+//   3) Authentic R35 center waterfall: twin metallic air vents, red hazard switch, 3 rotary climate dials, 3 silver R-Mode switches!
+//   4) Low-profile matte-carbon center tunnel, red GT-R Engine Start button, leather-booted 6DCT shift lever
+//   5) Slim frameless auto-dimming center rearview mirror + contoured interior-only dark Alcantara headliner & A-pillar seal!
 function buildR35InteriorEnhancementTris() {
   const tris = [];
   const pushQuad = (a, b, c, d, mat, ao = 0.82) => {
@@ -298,18 +349,28 @@ function buildR35InteriorEnhancementTris() {
     ];
     for (const f of faces) pushQuad(rot(...f[0]), rot(...f[1]), rot(...f[2]), rot(...f[3]), mat, ao);
   };
+  const addCylinderZ = (cx, cy, cz, r, len, mat, ao = 0.86, segs = 16) => {
+    const hz = len * 0.5;
+    for (let i = 0; i < segs; i++) {
+      const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
+      const c0 = Math.cos(a0) * r, s0 = Math.sin(a0) * r;
+      const c1 = Math.cos(a1) * r, s1 = Math.sin(a1) * r;
+      pushQuad([cx + c0, cy + s0, cz - hz], [cx + c1, cy + s1, cz - hz], [cx + c1, cy + s1, cz + hz], [cx + c0, cy + s0, cz + hz], mat, ao * 0.9);
+      const nF = [0, 0, -1];
+      tris.push({ p: [[cx, cy, cz - hz], [cx + c1, cy + s1, cz - hz], [cx + c0, cy + s0, cz - hz]], n: [nF, nF, nF], ao: [ao, ao, ao], mat });
+    }
+  };
   const addRoundVent = (cx, cy, cz, rOut, rIn, depth) => {
-    const segs = 16;
+    const segs = 18;
     for (let i = 0; i < segs; i++) {
       const a0 = (i / segs) * Math.PI * 2, a1 = ((i + 1) / segs) * Math.PI * 2;
       const c0 = Math.cos(a0), s0 = Math.sin(a0), c1 = Math.cos(a1), s1 = Math.sin(a1);
-      // Outer metallic turbine bezel ring
       pushQuad(
         [cx + c0 * rOut, cy + s0 * rOut, cz],
         [cx + c1 * rOut, cy + s1 * rOut, cz],
         [cx + c1 * rIn,  cy + s1 * rIn,  cz - 0.004],
         [cx + c0 * rIn,  cy + s0 * rIn,  cz - 0.004],
-        'carbon', 0.86
+        'rim', 0.90
       );
       pushQuad(
         [cx + c0 * rOut, cy + s0 * rOut, cz + depth],
@@ -318,70 +379,128 @@ function buildR35InteriorEnhancementTris() {
         [cx + c0 * rOut, cy + s0 * rOut, cz],
         'interior_dark', 0.72
       );
-      // Dark recessed circular air duct back
       const nBack = [0, 0, -1];
       tris.push({
         p: [[cx, cy, cz + 0.006], [cx + c1 * rIn, cy + s1 * rIn, cz + 0.006], [cx + c0 * rIn, cy + s0 * rIn, cz + 0.006]],
         n: [nBack, nBack, nBack],
-        ao: [0.35, 0.35, 0.35],
+        ao: [0.30, 0.30, 0.30],
         mat: 'interior_dark',
       });
     }
-    // Thin horizontal turbine louver slats
     for (const ly of [-0.010, 0.0, 0.010]) {
-      addBox(cx, cy + ly, cz + 0.002, rIn * 0.86, 0.0018, 0.003, 'carbon', 0.65);
+      addBox(cx, cy + ly, cz + 0.002, rIn * 0.86, 0.0016, 0.003, 'piano_black', 0.68);
     }
   };
 
-  // 1) Sculpted Curved Arched R35 NISMO Alcantara Instrument Binnacle Hood (clearly frames cluster at y=0.948, z=0.534!)
-  const archSegs = 12, bCx = -0.352, bRx = 0.175, bRy = 0.072, bBaseY = 0.962;
+  // 1) Sculpted Curved Arched R35 NISMO Alcantara Instrument Binnacle Hood (cleanly encloses cluster at y=0.971, z=0.542!)
+  const archSegs = 16, bCx = -0.352, bRx = 0.168, bRy = 0.068, bBaseY = 0.978;
   for (let i = 0; i < archSegs; i++) {
     const t0 = (i / archSegs) * Math.PI, t1 = ((i + 1) / archSegs) * Math.PI;
     const x0 = bCx - Math.cos(t0) * bRx, y0 = bBaseY + Math.sin(t0) * bRy;
     const x1 = bCx - Math.cos(t1) * bRx, y1 = bBaseY + Math.sin(t1) * bRy;
-    // Smooth dark Alcantara curved canopy
-    pushQuad([x0, y0, 0.635], [x1, y1, 0.635], [x1, y1, 0.505], [x0, y0, 0.505], 'interior_dark', 0.84);
-    // Inner dark visor underside
-    pushQuad([x0, y0 - 0.010, 0.505], [x1, y1 - 0.010, 0.505], [x1, y1 - 0.010, 0.625], [x0, y0 - 0.010, 0.625], 'interior_dark', 0.58);
-    // Signature NISMO crimson stitched front lip along the curved arch!
-    pushQuad([x0, y0, 0.505], [x1, y1, 0.505], [x1, y1 - 0.007, 0.504], [x0, y0 - 0.007, 0.504], 'nismo_red', 0.94);
+    // Smooth outer Alcantara hood canopy
+    pushQuad([x0, y0, 0.655], [x1, y1, 0.655], [x1, y1, 0.512], [x0, y0, 0.512], 'interior_dark', 0.84);
+    // Inner recessed visor underside
+    pushQuad([x0, y0 - 0.010, 0.512], [x1, y1 - 0.010, 0.512], [x1, y1 - 0.010, 0.640], [x0, y0 - 0.010, 0.640], 'interior_dark', 0.52);
+    // Subtle dark-stitched front lip (clean authentic R35 NISMO hood contour — NOT garish thick red strip!)
+    pushQuad([x0, y0, 0.512], [x1, y1, 0.512], [x1, y1 - 0.009, 0.511], [x0, y0 - 0.009, 0.511], 'interior_dark', 0.78);
+    // Thin authentic NISMO crimson seam stitching tucked along top arch
+    if (i >= 3 && i <= archSegs - 4) {
+      pushQuad([x0, y0 + 0.001, 0.516], [x1, y1 + 0.001, 0.516], [x1, y1 + 0.001, 0.521], [x0, y0 + 0.001, 0.521], 'nismo_red', 0.90);
+    }
   }
-  // Matte dark recessed cluster backing plate (strictly behind cluster screen z=0.534 -> zero z-fighting!)
-  addBox(-0.352, 0.948, 0.556, 0.168, 0.074, 0.008, 'interior_dark', 0.45, -0.06, 0);
+  // Closed left & right binnacle side cheeks blending smoothly into dashboard (zero floating dark gaps!)
+  addBox(bCx - bRx + 0.005, 0.942, 0.580, 0.008, 0.048, 0.068, 'interior_dark', 0.70);
+  addBox(bCx + bRx - 0.005, 0.942, 0.580, 0.008, 0.048, 0.068, 'interior_dark', 0.70);
+  // Matte dark recessed cluster backing plate (strictly behind live cluster quad at z=0.542)
+  addBox(-0.352, 0.971, 0.558, 0.162, 0.068, 0.010, 'interior_dark', 0.42, -0.05, 0);
 
-  // 2) Sleek Matte-Dark Polyphony Digital GT-R Center MFD Hooded Pod (backing z=0.555, front screen sits cleanly at z=0.526!)
-  addBox(0.000, 0.935, 0.562, 0.130, 0.080, 0.020, 'interior_dark', 0.72, -0.10, 0);
-  // Thin sunshade hood lip over top of MFD screen (extends forward to z=0.508 above y=1.012!)
-  addBox(0.000, 1.014, 0.548, 0.134, 0.008, 0.042, 'interior_dark', 0.82, 0.04, 0);
-  addBox(0.000, 1.008, 0.506, 0.132, 0.003, 0.005, 'nismo_red', 0.90);
+  // 2) Seamless Sculpted Polyphony Digital GT-R Center MFD Hooded Binnacle (screen sits flush at y=0.946, z=0.522!)
+  // Sculpted matte Alcantara hood housing seamlessly bridging from dash top
+  addBox(0.000, 0.946, 0.558, 0.124, 0.072, 0.032, 'interior_dark', 0.74, -0.10, 0);
+  // Sleek gloss piano-black slim bezel frame right around the 8-inch MFD glass
+  addBox(0.000, 0.946, 0.529, 0.118, 0.067, 0.004, 'piano_black', 0.86, -0.12, 0);
+  // Sculpted Alcantara upper sunshade visor smoothly hooded over the MFD (zero floating red bar!)
+  addBox(0.000, 1.016, 0.554, 0.128, 0.009, 0.044, 'interior_dark', 0.82, 0.04, 0);
+  addBox(-0.123, 0.952, 0.546, 0.007, 0.066, 0.036, 'interior_dark', 0.72);
+  addBox( 0.123, 0.952, 0.546, 0.007, 0.066, 0.036, 'interior_dark', 0.72);
 
-  // 3) Low-Profile Sloped Carbon Center Console (blends seamlessly into R35 GLB cabin, zero blocky cube!)
-  addBox(0.000, 0.755, 0.515, 0.128, 0.085, 0.075, 'carbon', 0.74, -0.26, 0);
-  addBox(0.000, 0.620, 0.300, 0.130, 0.042, 0.240, 'carbon', 0.70);
-  // 3 iconic R35 R-Mode Setup Switches (Transmission / Suspension / VDC)
-  for (const sx of [-0.042, 0.0, 0.042]) {
-    addBox(sx, 0.818, 0.492, 0.011, 0.014, 0.006, 'chrome', 0.88);
-    addBox(sx, 0.822, 0.488, 0.007, 0.004, 0.003, 'nismo_red', 0.95);
+  // 3) Authentic Sloped R35 NISMO Center Waterfall Stack (REPLACES old blocky carbon cube!)
+  // Sleek recessed angled waterfall panel flowing cleanly beneath MFD (z ~ 0.532 -> 0.495)
+  addBox(0.000, 0.816, 0.548, 0.122, 0.078, 0.022, 'interior_dark', 0.72, -0.16, 0);
+  addBox(0.000, 0.814, 0.528, 0.112, 0.072, 0.006, 'carbon', 0.78, -0.16, 0);
+
+  // 3a) Twin Center Metallic-Bezel Air Vents right underneath MFD (exact MY17+ R35 layout!) + central Red Hazard Switch!
+  for (const vx of [-0.058, 0.058]) {
+    addBox(vx, 0.862, 0.524, 0.040, 0.017, 0.005, 'rim', 0.88, -0.16, 0);
+    addBox(vx, 0.862, 0.526, 0.035, 0.013, 0.006, 'interior_dark', 0.35, -0.16, 0);
+    for (const ly of [-0.006, 0.0, 0.006]) {
+      addBox(vx, 0.862 + ly, 0.521, 0.034, 0.0014, 0.003, 'piano_black', 0.70, -0.16, 0);
+    }
   }
-  // Iconic red GT-R Engine Start/Stop button on center console
-  addBox(0.000, 0.664, 0.375, 0.015, 0.005, 0.015, 'nismo_red', 0.96);
-  addBox(0.000, 0.663, 0.375, 0.019, 0.004, 0.019, 'chrome', 0.92);
-  // Sleek carbon/leather 6DCT shift lever
-  addBox(-0.025, 0.705, 0.295, 0.012, 0.052, 0.012, 'interior_dark', 0.76, 0.10, 0);
-  addBox(-0.025, 0.756, 0.300, 0.017, 0.022, 0.018, 'carbon', 0.84);
-  addBox(-0.025, 0.766, 0.300, 0.014, 0.004, 0.014, 'nismo_red', 0.94);
+  // Red Hazard triangle button nestled between the twin center vents
+  addBox(0.000, 0.862, 0.520, 0.010, 0.010, 0.004, 'piano_black', 0.80, -0.16, 0);
+  addBox(0.000, 0.862, 0.517, 0.005, 0.005, 0.002, 'nismo_red', 0.96, -0.16, 0);
 
-  // 4) True Circular R35 Jet-Turbine Air Vents (4x round cylindrical bezels!)
-  for (const vx of [-0.595, 0.595, -0.155, 0.155]) {
-    addRoundVent(vx, 0.892, 0.542, 0.032, 0.025, 0.016);
+  // 3b) Brushed-Titanium Dual-Zone Climate & Audio Control Fascia with 3 Round Knurled Rotary Knobs!
+  addBox(0.000, 0.812, 0.515, 0.104, 0.022, 0.005, 'piano_black', 0.78, -0.18, 0);
+  for (const dx of [-0.062, 0.000, 0.062]) {
+    const rDial = dx === 0 ? 0.0135 : 0.0115;
+    addCylinderZ(dx, 0.812, 0.506, rDial, 0.011, 'rim', 0.92, 16);
+    addCylinderZ(dx, 0.812, 0.500, rDial * 0.72, 0.003, 'piano_black', 0.82, 14);
   }
 
-  // 5) Sleek Frameless Matte-Charcoal Center Rear-View Mirror (front face at z=0.228, glass sits cleanly at z=0.222!)
-  addBox(0.000, 1.244, 0.256, 0.009, 0.032, 0.014, 'interior_dark', 0.65);
-  addBox(0.000, 1.202, 0.242, 0.104, 0.030, 0.014, 'interior_dark', 0.72);
+  // 3c) Iconic 3 Silver Metallic R-Mode Setup Switches (TRANS / SUSP / VDC) cleanly visible below climate bar!
+  addBox(0.000, 0.764, 0.506, 0.096, 0.016, 0.006, 'piano_black', 0.74, -0.22, 0);
+  for (const sx of [-0.044, 0.000, 0.044]) {
+    addBox(sx, 0.764, 0.499, 0.013, 0.011, 0.007, 'rim', 0.92, -0.22, 0);
+    addBox(sx, 0.774, 0.500, 0.009, 0.0022, 0.002, 'nismo_red', 0.96, -0.22, 0); // crimson R-Mode active indicator!
+  }
 
-  // 6) Full Matte Charcoal Interior Roof Headliner Canopy (completely seals top of cabin from exterior roof paint!)
-  addBox(0.000, 1.302, 0.080, 0.740, 0.042, 0.260, 'interior_dark', 0.50);
+  // 3d) Sleek Low-Profile Matte-Carbon Center Tunnel + Signature Red GT-R Engine Start Button + 6DCT Shifter!
+  addBox(0.000, 0.625, 0.305, 0.118, 0.036, 0.225, 'carbon', 0.72);
+  // Leather side knee-bolsters flanking center tunnel
+  addBox(-0.122, 0.655, 0.340, 0.016, 0.052, 0.190, 'interior_dark', 0.74);
+  addBox( 0.122, 0.655, 0.340, 0.016, 0.052, 0.190, 'interior_dark', 0.74);
+  // Iconic round crimson GT-R Engine Start/Stop button on console
+  addBox(0.000, 0.663, 0.392, 0.017, 0.004, 0.017, 'chrome', 0.92);
+  addBox(0.000, 0.665, 0.392, 0.013, 0.005, 0.013, 'nismo_red', 0.98);
+  // Sculpted 6DCT shift gate + leather-booted shifter knob with NISMO crimson collar
+  addBox(-0.024, 0.663, 0.295, 0.032, 0.004, 0.044, 'piano_black', 0.80);
+  addBox(-0.024, 0.706, 0.295, 0.011, 0.046, 0.011, 'interior_dark', 0.76, 0.08, 0);
+  addBox(-0.024, 0.752, 0.300, 0.016, 0.021, 0.018, 'interior_dark', 0.86);
+  addBox(-0.024, 0.764, 0.300, 0.013, 0.004, 0.013, 'nismo_red', 0.95);
+
+  // 4) True Circular R35 Outer Jet-Turbine Side Air Vents (driver & passenger ends of dash)
+  for (const vx of [-0.585, 0.585]) {
+    addRoundVent(vx, 0.892, 0.534, 0.031, 0.024, 0.016);
+  }
+
+  // 5) Slim Frameless Auto-Dimming Center Rear-View Mirror (mounted neatly higher near headliner -> generous forward view!)
+  addBox(0.000, 1.258, 0.244, 0.007, 0.024, 0.010, 'interior_dark', 0.65);
+  addBox(0.000, 1.224, 0.236, 0.086, 0.022, 0.008, 'piano_black', 0.76);
+
+  // 6) Contoured Interior-Only Dark Alcantara Roof Headliner & A-Pillar Inner Trim Seal (ZERO exterior protrusion!)
+  const hZ = [0.220, 0.140, 0.020, -0.140, -0.340];
+  const hY = [1.262, 1.294, 1.326, 1.344, 1.342];
+  const hW = [0.710, 0.735, 0.745, 0.735, 0.710];
+  for (let i = 0; i < hZ.length - 1; i++) {
+    const z0 = hZ[i], z1 = hZ[i + 1], y0 = hY[i], y1 = hY[i + 1], w0 = hW[i], w1 = hW[i + 1];
+    pushQuad([-w0, y0, z0], [w0, y0, z0], [w1, y1, z1], [-w1, y1, z1], 'interior_dark', 0.48);
+    pushQuad([-w0 - 0.05, y0 - 0.035, z0], [-w0, y0, z0], [-w1, y1, z1], [-w1 - 0.05, y1 - 0.035, z1], 'interior_dark', 0.44);
+    pushQuad([w0, y0, z0], [w0 + 0.05, y0 - 0.035, z0], [w1 + 0.05, y1 - 0.035, z1], [w1, y1, z1], 'interior_dark', 0.44);
+  }
+  addBox(0.000, 1.268, 0.212, 0.720, 0.014, 0.020, 'interior_dark', 0.46);
+  // Sleek inner A-pillar Alcantara trim strips sealing the 1px vertical seam along left & right windshield edges!
+  for (const s of [-1, 1]) {
+    pushQuad(
+      [s * 0.618, 1.264, 0.218],
+      [s * 0.668, 1.264, 0.218],
+      [s * 0.720, 0.940, 0.805],
+      [s * 0.666, 0.940, 0.805],
+      'interior_dark', 0.56
+    );
+  }
 
   return tris;
 }
@@ -391,7 +510,7 @@ function writeGLB(nodeDefs, outPath) {
   const matNames = [
     'paint', 'carbon', 'glass', 'tire', 'rim', 'headlight',
     'taillight', 'amber', 'chrome', 'rotor', 'nismo_red',
-    'interior_dark', 'piano_black', 'caliper_gold'
+    'interior_dark', 'piano_black', 'caliper_gold', 'plate', 'taillight_lens'
   ];
   const matIdxOf = Object.fromEntries(matNames.map((n, i) => [n, i]));
 
@@ -548,6 +667,8 @@ async function main() {
 
   const buckets = {
     body_opaque: [],
+    interior_only: [],
+    wipers_ext: [],
     glass_windshield: [],
     glass_other: [],
     steering_wheel: [],
@@ -601,7 +722,6 @@ async function main() {
 
       const nFaces = dm.num_faces();
       const fIdx = new draco.DracoInt32Array();
-      const matNameSrc = g.materials[pr.material].name;
 
       for (let fi = 0; fi < nFaces; fi++) {
         decoder.GetFaceFromMesh(dm, fi, fIdx);
@@ -615,7 +735,6 @@ async function main() {
         const u256 = u256s[i0];
         const palIdx = Math.min(63, Math.floor(u256 / 4));
         const rgb = pal[palIdx][0];
-        const mr = pal[palIdx][1]; // [unused, rough, metal]
 
         // Node 1 = Brembo brake discs (stationary per wheel)
         if (ni === 1) {
@@ -661,26 +780,43 @@ async function main() {
           continue;
         }
 
-        // 3) Classify interior vs exterior
-        const isInterior = Math.abs(cx) < 0.74 && cy > 0.32 && cy < 1.24 && cz > -0.95 && cz < 0.84;
+        // 2b) Separate static exterior parked wipers & exterior wing-mirror glass into wipers_ext (hidden in 1st-person!)
+        const isExtWiper = (pi === 5 && u256 === 136 && Math.abs(cx) < 0.72 && cy > 0.92 && cy < 1.04 && cz > 0.68 && cz < 0.98);
+        const isExtMirrorGlass = (pi === 6 && Math.abs(cx) > 0.84 && cy > 0.94 && cy < 1.06 && cz > 0.22 && cz < 0.32);
+        if (isExtWiper || isExtMirrorGlass) {
+          const wMat = isExtMirrorGlass ? 'chrome' : 'carbon';
+          buckets.wipers_ext.push({ p: [p0, p1, p2], n: [n0, n1, n2], ao: [0.82, 0.82, 0.82], mat: wMat });
+          continue;
+        }
 
-        // 4) Map source primitive + palette UV to clean semantic material ID
+        // 3) Classify interior vs exterior (keep exterior roof & C-pillar paint untouched!)
+        const isInterior = Math.abs(cx) < 0.72 && cy > 0.32 && cy < 1.22 && cz > -0.88 && cz < 0.84;
+
+        // 4) Map source primitive + palette UV to clean real-car-accurate semantic material ID
         let mat = 'carbon';
+        // Both rear GT wing endplates (L & R) -> symmetrical authentic R35 NISMO dry carbon fiber!
+        const isWingEndplate = (Math.abs(cx) > 0.74 && cy > 1.10 && cz < -1.85);
         if (pi === 0) {
-          mat = 'headlight'; // clean white rear GT-R plate
+          mat = 'plate'; // crisp non-emissive anodized aluminum rear license plate (ZERO headlight bloom!)
         } else if (pi === 1) {
           mat = 'headlight'; // white LED headlights & DRLs
         } else if (pi === 2) {
-          mat = 'taillight'; // iconic quad round R35 afterburner taillights
+          mat = 'taillight'; // iconic quad round R35 afterburner glowing LED rings
         } else if (pi === 4) {
+          // Skip milky sky-reflecting outer glass directly over rear quad taillights so deep glossy ruby taillight_lens + LED rings pop!
+          if (cz < -1.95 && cy > 0.74 && cy < 1.00 && Math.abs(cx) > 0.24 && Math.abs(cx) < 0.78) {
+            continue;
+          }
           // Glass: separate front windshield (for clean 1st-person cockpit visibility!) from side/rear/lamp glass
           const isWindshield = (cz > 0.14 && cz < 0.96 && cy > 0.91 && Math.abs(cx) < 0.74 && (n0[2] > 0.15 || n0[1] > 0.25));
           const target = isWindshield ? buckets.glass_windshield : buckets.glass_other;
           target.push({ p: [p0, p1, p2], n: [n0, n1, n2], ao: [0.95, 0.95, 0.95], mat: 'glass' });
           continue;
+        } else if (isWingEndplate && (pi === 5 || pi === 6 || pi === 7)) {
+          mat = 'carbon'; // symmetrical carbon endplates on BOTH left and right sides of the GT wing!
         } else if (pi === 3) {
-          // PaletteMaterial001: uv256=8 is MAIN BODY PAINT! uv256=88 is carbon/interior dark! uv256=232 is metal trim!
-          if (Math.abs(u256 - 8) <= 5 && !isInterior) {
+          // PaletteMaterial001: uv256=8 is MAIN BODY PAINT (NEVER strip C-pillar/A-pillar paint via isInterior!)
+          if (Math.abs(u256 - 8) <= 5) {
             mat = 'paint';
           } else if (Math.abs(u256 - 232) <= 6) {
             mat = 'chrome';
@@ -688,18 +824,34 @@ async function main() {
             mat = isInterior ? 'interior_dark' : 'carbon';
           }
         } else if (pi === 5) {
-          // PaletteMaterial003: NISMO red aero pinstripe, signals/amber, chrome, dark leather/carbon
-          if (rgb[0] > 180 && rgb[1] < 50 && rgb[2] < 50) mat = 'nismo_red';
-          else if (rgb[0] > 180 && rgb[1] > 120 && rgb[2] < 60) mat = (cy < 0.48) ? 'nismo_red' : 'amber';
-          else if (rgb[0] > 140 && rgb[1] > 140 && rgb[2] > 140) mat = 'chrome';
-          else mat = isInterior ? 'interior_dark' : 'carbon';
+          // PaletteMaterial003: NISMO red aero pinstripes, emblems, rear reflectors, dark leather/carbon
+          if (rgb[0] > 180 && rgb[1] < 50 && rgb[2] < 50) {
+            mat = 'nismo_red';
+          } else if (rgb[0] > 180 && rgb[1] > 120 && rgb[2] < 60) {
+            // Source gold/orange accents: map accurately to real R35 NISMO finishes (NEVER glowing yellow wing/splitter!)
+            if (cz < -2.10 && cy >= 0.55 && cy < 0.75) {
+              mat = 'taillight_lens'; // deep ruby rear bumper reflectors
+            } else if (Math.abs(cx) > 0.88 && cy >= 0.20 && cy < 0.50 && cz < -1.75) {
+              mat = 'carbon'; // clean carbon rear side aero vent (removes bright red/yellow side sticker!)
+            } else if (cy < 0.36) {
+              mat = 'nismo_red'; // authentic NISMO crimson lower aero pinstripe on splitter/skirts/diffuser
+            } else if (cz > 1.65 && cy > 0.55 && cy < 0.88) {
+              mat = 'amber'; // front corner indicator only
+            } else {
+              mat = 'carbon';
+            }
+          } else if (rgb[0] > 140 && rgb[1] > 140 && rgb[2] > 140) {
+            mat = (cy > 1.15 && cz < -1.90) ? 'carbon' : 'chrome';
+          } else {
+            mat = isInterior ? 'interior_dark' : 'carbon';
+          }
         } else if (pi === 6) {
-          // PaletteMaterial005: polished chrome / metallic exhaust / emblems
+          // PaletteMaterial005: polished chrome / burnt titanium quad exhausts / Nissan emblems
           mat = 'chrome';
         } else if (pi === 7) {
-          // PaletteMaterial006: red NISMO stripe & Recaro seat red bolsters + chrome reflectors
+          // PaletteMaterial006: outer ruby taillight polycarbonate housing + chrome badges/reflectors
           if (rgb[0] > 160 && rgb[1] < 60) {
-            mat = (cz < -1.95 && cy > 0.78 && cy < 0.96) ? 'taillight' : 'nismo_red';
+            mat = (cz < -1.75 && cy > 0.75 && cy < 1.00) ? 'taillight_lens' : 'nismo_red';
           } else {
             mat = 'chrome';
           }
@@ -724,18 +876,21 @@ async function main() {
   console.log('Raw extracted triangle counts:');
   for (const [k, v] of Object.entries(buckets)) console.log(`  ${k.padEnd(18)}: ${v.length}`);
 
-  // Apply gentle edge-preserving spatial decimation so the GLB is super sleek, fast (60 FPS!), and compact!
-  buckets.body_opaque = decimateGroup(buckets.body_opaque, 0.017, 0.85);
-  buckets.glass_windshield = decimateGroup(buckets.glass_windshield, 0.019, 0.85);
-  buckets.glass_other = decimateGroup(buckets.glass_other, 0.018, 0.85);
+  // High-precision mirror-smooth decimation: keep windshield 100% raw (0 zigzag!), smooth curved paint & rear glass!
+  const bodyPaint = buckets.body_opaque.filter(t => t.mat === 'paint');
+  const bodyTrim  = buckets.body_opaque.filter(t => t.mat !== 'paint');
+  buckets.body_opaque = decimateGroup(bodyPaint, 0.010, 0.42).concat(decimateGroup(bodyTrim, 0.012, 0.72));
+  buckets.wipers_ext = decimateGroup(buckets.wipers_ext, 0.010, 0.75);
+  // glass_windshield is only ~644 raw tris -> zero decimation for optically flawless curved windshield reflections!
+  buckets.glass_other = decimateGroup(buckets.glass_other, 0.012, 0.35);
   for (const wk of ['wheel_FL', 'wheel_FR', 'wheel_RL', 'wheel_RR']) {
     const rimTris = buckets[wk].filter(t => t.mat !== 'tire');
     const tireTris = buckets[wk].filter(t => t.mat === 'tire');
-    buckets[wk] = decimateGroup(rimTris, 0.013, 0.85).concat(decimateGroup(tireTris, 0.028, 0.8, true));
+    buckets[wk] = decimateGroup(rimTris, 0.010, 0.88).concat(decimateGroup(tireTris, 0.024, 0.82, true));
   }
 
-  // Add crisp 1:1 R35 NISMO interior dashboard details + rigged rotatable Alcantara steering wheel!
-  buckets.body_opaque.push(...buildR35InteriorEnhancementTris());
+  // Add crisp 1:1 R35 NISMO INTERIOR-ONLY cabin details + rigged rotatable Alcantara steering wheel!
+  buckets.interior_only = buildR35InteriorEnhancementTris();
   buckets.steering_wheel = buildR35SteeringWheelTris();
 
   console.log('\nOptimized triangle counts:');
@@ -748,6 +903,8 @@ async function main() {
 
   const nodeDefs = [
     { name: 'body_opaque', tris: buckets.body_opaque },
+    { name: 'interior_only', tris: buckets.interior_only },
+    { name: 'wipers_ext', tris: buckets.wipers_ext },
     { name: 'glass_windshield', tris: buckets.glass_windshield },
     { name: 'glass_other', tris: buckets.glass_other },
     { name: 'steering_wheel', tris: buckets.steering_wheel, translation: STEER_PIV },

@@ -143,6 +143,10 @@ export class JdmPhysics {
     this.driftBannerTimer = 0;
     this.totalDriftScore = 0;
     this.driftActive = false;
+    this.driftSign = 0;
+    this.pendulumBoost = 0;
+    this.exitSurge = 0;
+    this.brakeTension = 0;
     this.runTime = 0;
     this.finished = false;
     this.topSpeed = 0;
@@ -385,8 +389,19 @@ export class JdmPhysics {
       accel = 0;
     }
 
+    // Decay pendulum & exit-boost telemetry smoothly; build brake-entry compression tension
+    this.pendulumBoost = Math.max(0, (this.pendulumBoost || 0) - dt * 2.4);
+    this.exitSurge = Math.max(0, (this.exitSurge || 0) - dt * 1.65);
+    const tgtBrakeTen = (this.brake > 0.25 && this.v > 8.0) ? Math.min(1.0, this.brake * Math.min(1.0, this.v / 22.0)) : 0.0;
+    this.brakeTension += (tgtBrakeTen - (this.brakeTension || 0)) * Math.min(1, dt * (tgtBrakeTen > this.brakeTension ? 9.0 : 5.5));
+
+    // Lighter drift scrub when on throttle so one-key touge drifts carry thrilling apex momentum!
     if (Math.abs(this.slip) > 0.12) {
-      accel -= Math.abs(this.slip) * 2.4;
+      const scrubK = this.throttle > 0.35 ? 1.15 : 2.35;
+      accel -= Math.abs(this.slip) * scrubK;
+    }
+    if (this.exitSurge > 0.05 && this.throttle > 0.35) {
+      accel += this.exitSurge * 2.85 * this.throttle;
     }
 
     const prevV = this.v;
@@ -395,15 +410,44 @@ export class JdmPhysics {
     this.accelG += (Math.max(-1.6, Math.min(1.8, netAccelG)) - this.accelG) * Math.min(1, dt * 8.5);
     if (this.v * 3.6 > this.topSpeed) this.topSpeed = this.v * 3.6;
 
-    // Intentional drift for drift-capable 4-wheelers (JDM / SUV / Blue Mini-Truck); motorcycles stay planted & lean!
-    const wantDrift = sp.driftAllow && this.v > 9.0 && Math.abs(this.steer) > 0.08 &&
-      (this.handbrake > 0.5 || (this.brake > 0.45 && this.v > 17.0 && lateralG > 1.05));
+    // ===== v33.0: ONE-KEY TOUGE DRIFT ASSIST + PENDULUM CHAINING (一鍵甩尾 ＋ 鐘擺過彎) =====
+    const wasDrifting = this.driftActive;
+    const oneKeyDrift = this.handbrake > 0.45 && this.v > 7.5;
+    const wantDrift = sp.driftAllow && this.v > 7.5 && (
+      (oneKeyDrift && (Math.abs(this.steer) > 0.04 || Math.abs(this.slip) > 0.12)) ||
+      (this.brake > 0.42 && this.v > 15.5 && lateralG > 0.95 && Math.abs(this.steer) > 0.08)
+    );
 
-    const tgtSlip = wantDrift
-      ? Math.sign(this.steer) * Math.min(0.46, (0.18 + this.handbrake * 0.24 + Math.max(0, lateralG - 0.9) * 0.14))
-      : 0;
-    this.slip += (tgtSlip - this.slip) * Math.min(1, dt * (wantDrift ? 6.5 : 11.5));
-    this.driftActive = Math.abs(this.slip) > 0.11 && this.v > 8.5;
+    // Detect Pendulum Transition (鐘擺過彎): snapping steering across center mid-drift whips tail cleanly to opposite angle!
+    const steerSign = Math.abs(this.steer) > 0.05 ? Math.sign(this.steer) : 0;
+    if (sp.driftAllow && Math.abs(this.slip) > 0.17 && steerSign !== 0 && this.driftSign !== 0 && steerSign !== this.driftSign && this.v > 9.0) {
+      this.pendulumBoost = 1.0;
+      this.backfire = 1.0;
+      this.driftSign = steerSign;
+      this.driftScore += 350;
+      this.camShake = Math.min(0.24, this.camShake + 0.06);
+    }
+
+    let tgtSlip = 0;
+    if (wantDrift) {
+      const activeSign = steerSign !== 0 ? steerSign : (this.driftSign || Math.sign(this.slip) || 1);
+      if (Math.abs(this.slip) > 0.12) this.driftSign = Math.sign(this.slip);
+      else this.driftSign = activeSign;
+      // Sweet-spot gyro-stabilized drift angle (0.24..0.56 rad = 14°..32°): throttle deepens angle, gyro prevents spin-out!
+      const steerMag = Math.min(1.0, Math.abs(this.steer) / 0.24);
+      const baseAngle = 0.23 + this.handbrake * 0.22 + this.throttle * 0.09 + Math.max(0, lateralG - 0.85) * 0.12 + this.pendulumBoost * 0.09;
+      tgtSlip = activeSign * Math.min(0.56, baseAngle * (0.58 + 0.42 * steerMag));
+    }
+    const slipRate = this.pendulumBoost > 0.25 ? 14.5 : (wantDrift ? 8.2 : 10.5);
+    this.slip += (tgtSlip - this.slip) * Math.min(1, dt * slipRate);
+    this.driftActive = Math.abs(this.slip) > 0.11 && this.v > 7.5;
+    if (this.driftActive) this.driftSign = Math.sign(this.slip);
+    else if (Math.abs(this.slip) < 0.04) this.driftSign = 0;
+
+    // Corner-Exit Turbo Surge: releasing drift cleanly on throttle snaps traction forward & triggers elastic camera FOV punch!
+    if (wasDrifting && !this.driftActive && this.throttle > 0.35 && this.v > 10.0) {
+      this.exitSurge = 1.0;
+    }
 
     const forwardV = this.v * Math.cos(this.yawRel);
     const roadTurnRate = forwardV * (dir * rf.k);
@@ -421,11 +465,11 @@ export class JdmPhysics {
       : (this.steer * this.yawRel < 0
           ? -this.yawRel * 1.45
           : (Math.abs(this.yawRel) > 0.22 && !this.driftActive ? -this.yawRel * 0.72 : 0));
-    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + flatPull + alignAssist - roadTurnRate;
+    const yawRate = steerTurnRate + this.slip * (0.78 + this.pendulumBoost * 0.35) + bankTurn + flatPull + alignAssist - roadTurnRate;
     this.yawRel += yawRate * dt;
     this.yawRel = Math.max(-0.92, Math.min(0.92, this.yawRel));
 
-    const travelHeading = this.yawRel - this.slip * 0.38;
+    const travelHeading = this.yawRel - this.slip * 0.44;
     const ds = dir * this.v * Math.cos(travelHeading) * dt;
     const dd = dir * this.v * Math.sin(travelHeading) * dt;
     this.s += ds;
@@ -602,21 +646,21 @@ export class JdmPhysics {
   _emitTireSmoke() {
     const sp = this.spec;
     const xs = sp.isMoto ? [0] : [-sp.halfW * 0.78, sp.halfW * 0.78];
-    const rearZ = sp.halfL * 0.56;
+    const rearZ = sp.halfL * 0.64;
     for (const sx of xs) {
       if (this.particles.length >= 260) this.particles.shift();
       this.particles.push({
         x: this.pos[0] - this.fwd[0] * rearZ + this.right[0] * sx,
-        y: this.pos[1] + 0.22,
+        y: this.pos[1] + 0.16,
         z: this.pos[2] - this.fwd[2] * rearZ + this.right[2] * sx,
-        vx: (Math.random() - 0.5) * 1.4,
-        vy: 0.9 + Math.random() * 0.7,
-        vz: (Math.random() - 0.5) * 1.4,
-        size: 0.45 + Math.random() * 0.35,
-        grow: 2.2,
+        vx: -this.fwd[0] * 1.6 + (Math.random() - 0.5) * 1.1,
+        vy: 0.55 + Math.random() * 0.45,
+        vz: -this.fwd[2] * 1.6 + (Math.random() - 0.5) * 1.1,
+        size: 0.30 + Math.random() * 0.20,
+        grow: 1.25,
         life: 0,
-        maxLife: 0.75 + Math.random() * 0.45,
-        r: 0.85, g: 0.87, b: 0.90, a: 0.38,
+        maxLife: 0.55 + Math.random() * 0.35,
+        r: 0.66, g: 0.69, b: 0.74, a: 0.16,
       });
     }
   }
