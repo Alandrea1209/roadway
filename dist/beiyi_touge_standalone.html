@@ -1025,6 +1025,53 @@
   #app-stage.landscape-ui .mm-summary { padding: 7px 9px; gap: 3px; }
   #app-stage.landscape-ui .mm-stage-tag { right: 10px; bottom: 8px; padding: 5px 9px; font-size: 10px; }
   #app-stage.landscape-ui .btn-mainmenu-sm { height: 34px; padding: 0 9px; font-size: 11px; }
+
+  /* v31.0: Real-Time Damage / Tire Blowout Warning & Repair Pill (Strada + Low Sun!) */
+  #damage-pill {
+    display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+    z-index: 26; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(127, 29, 29, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(252, 165, 165, 0.72); box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    color: #fef2f2; font-size: 11.5px; font-weight: 800; cursor: pointer; pointer-events: auto;
+    white-space: nowrap;
+  }
+  #damage-pill.show { display: flex; }
+  #damage-pill .dmg-fix {
+    background: rgba(255,255,255,0.22); padding: 2px 7px; border-radius: 999px;
+    color: #fde68a; font-size: 10.5px; font-weight: 900;
+  }
+
+  /* v31.0: Cinematic Photo Mode Bar (360° Orbit + Aperture Bokeh DOF + Focus + PNG Export!) */
+  #photo-bar {
+    display: none; position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 44; width: min(680px, 94vw);
+    padding: 10px 14px; border-radius: 16px;
+    background: rgba(9, 13, 24, 0.84); backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    flex-direction: column; gap: 8px; pointer-events: auto;
+  }
+  #photo-bar.show { display: flex; }
+  .pb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pb-title { font-size: 12px; font-weight: 900; color: #f8fafc; letter-spacing: 0.4px; }
+  .pb-hint { font-size: 10px; color: #94a3b8; }
+  .pb-sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pb-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; font-weight: 700; color: #cbd5e1; }
+  .pb-field-top { display: flex; justify-content: space-between; }
+  .pb-field-top b { color: #38bdf8; font-variant-numeric: tabular-nums; }
+  .pb-field input[type="range"] { width: 100%; height: 18px; accent-color: #38bdf8; cursor: pointer; }
+  .pb-actions { display: flex; gap: 7px; justify-content: flex-end; flex-wrap: wrap; }
+  .pb-btn {
+    padding: 6px 11px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); color: #f8fafc;
+  }
+  .pb-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: rgba(125,211,252,0.55); }
+  .pb-btn:hover { filter: brightness(1.12); }
+  body.in-photo #topbar, body.in-photo #minimap-wrap, body.in-photo #telemetry,
+  body.in-photo #touch-ui, body.in-photo #desk-hint, body.in-photo #callouts,
+  body.in-photo #damage-pill, body.in-photo #start-lights, body.in-photo #finish-banner,
+  body.in-photo #photo-toast, body.in-photo #rain-canvas {
+    display: none !important; pointer-events: none !important;
+  }
 </style>
 </head>
 <body class="in-loading">
@@ -1052,6 +1099,7 @@
     </button>
     <button class="icon-btn" id="btn-horn" title="按住鳴喇叭 [H]" aria-label="喇叭" style="font-size:14px;">📢</button>
     <button class="icon-btn" id="btn-wiper" title="切換雨刷（關/間歇/低速/高速）或擦拭安全帽面罩 [I]" aria-label="雨刷" style="font-size:11px;font-weight:900;width:auto;padding:0 7px;">雨刷關</button>
+    <button class="icon-btn" id="btn-photo-mode" title="自由拍照模式（360° 環繞＋景深光圈）[P]" aria-label="拍照模式" style="font-size:13px;">📷</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -1064,6 +1112,31 @@
     <button class="icon-btn" id="btn-menu" title="暫停與坐姿設定 [ESC]" aria-label="暫停選單">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
     </button>
+  </div>
+</div>
+
+<!-- Real-time Damage / Blowout Warning & Instant Repair Pill [R] -->
+<div id="damage-pill" title="點擊或按 R 立即修復車身、前擋玻璃與輪胎">
+  <span id="damage-pill-text">⚠ 車身受損</span>
+  <span class="dmg-fix">🔧 修復 [R]</span>
+</div>
+
+<!-- Cinematic Photo Mode Overlay [P] -->
+<div id="photo-bar">
+  <div class="pb-head">
+    <span class="pb-title">📷 拍照模式 · 拖曳畫面 360° 環繞取景</span>
+    <span class="pb-hint">滾輪縮放 · [P] / [ESC] 退出</span>
+  </div>
+  <div class="pb-sliders">
+    <label class="pb-field"><span class="pb-field-top"><span>焦距視角</span><b id="pb-fov-v">42°</b></span><input id="pb-fov" type="range" min="22" max="74" value="42"/></label>
+    <label class="pb-field"><span class="pb-field-top"><span>散景光圈</span><b id="pb-ap-v">f/2.8</b></span><input id="pb-ap" type="range" min="0" max="100" value="48"/></label>
+    <label class="pb-field"><span class="pb-field-top"><span>對焦距離</span><b id="pb-foc-v">5.5m</b></span><input id="pb-foc" type="range" min="20" max="160" value="55"/></label>
+  </div>
+  <div class="pb-actions">
+    <button class="pb-btn" id="pb-weather" type="button">🌤 切換天候</button>
+    <button class="pb-btn" id="pb-reset" type="button">↺ 重置鏡頭</button>
+    <button class="pb-btn primary" id="pb-save" type="button">📸 儲存 PNG</button>
+    <button class="pb-btn" id="pb-exit" type="button">✕ 退出</button>
   </div>
 </div>
 
@@ -1200,7 +1273,7 @@
     <div class="mm-brand">
       <div class="mm-brand-top">
         <span class="mm-shield">台9線</span>
-        <span class="mm-ver">v30.0 · 實景山道模擬</span>
+        <span class="mm-ver">v31.0 · 實景山道模擬</span>
       </div>
       <div class="mm-title">北宜公路 · 九彎十八拐</div>
       <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
@@ -1377,7 +1450,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v30.0</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v31.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1588,7 +1661,7 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v30.0 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v31.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
@@ -1668,11 +1741,10 @@ function compile(gl, type, src, label) {
   return sh;
 }
 
-function makeTarget(gl, w, h, hdr = true, withDepth = false) {
+function makeTarget(gl, w, h, hdr = true, withDepth = false, depthTex = false) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   const internal = hdr ? gl.RGBA16F : gl.RGBA8;
-  const type = hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
   gl.texStorage2D(gl.TEXTURE_2D, 1, internal, w, h);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -1684,7 +1756,17 @@ function makeTarget(gl, w, h, hdr = true, withDepth = false) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
 
   let rb = null;
-  if (withDepth) {
+  let dTex = null;
+  if (withDepth && depthTex) {
+    dTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, dTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, dTex, 0);
+  } else if (withDepth) {
     rb = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -1692,7 +1774,7 @@ function makeTarget(gl, w, h, hdr = true, withDepth = false) {
   }
   const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { fb, tex, rb, w, h, ok };
+  return { fb, tex, rb, depthTex: dTex, w, h, ok };
 }
 
 function freeTarget(gl, t) {
@@ -1700,6 +1782,7 @@ function freeTarget(gl, t) {
   gl.deleteTexture(t.tex);
   gl.deleteFramebuffer(t.fb);
   if (t.rb) gl.deleteRenderbuffer(t.rb);
+  if (t.depthTex) gl.deleteTexture(t.depthTex);
 }
 
 function makeShadowTarget(gl, size = 1024) {
@@ -2406,6 +2489,9 @@ void main(){
 `;
 
 const ROAD_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uRoadMirror;
+uniform mat4 uRoadMirVP;
+uniform float uHasRoadMir;
 in vec3 vWorld;
 in vec3 vNrm;
 in vec4 vUv;
@@ -2423,31 +2509,36 @@ void main(){
   vec3 albedo = vec3(0.08);
   float rough = 0.72;
   float specK = 0.05;
+  float roadPuddle = 0.0;
   vec3 emissive = vec3(0.0);
 
   if (stype < 0.5) {
-    // --- Taiwan mountain asphalt ---
+    // --- Taiwan mountain asphalt (Strada surface.js multi-scale aggregate, wheel-track polish & sandy shoulder!) ---
     float g1 = vnoise(vec2(d * 5.2, s * 1.8));
     float g2 = vnoise(vec2(d * 24.0, s * 14.0));
+    float g3 = vnoise(vec2(d * 68.0, s * 42.0));
     float patchN = smoothstep(0.62, 0.74, fbm(vec2(d * 0.22, s * 0.055)));
     // Dual lane tire-wear polish tracks (centers at d = -2.0m and +2.0m)
     float trackL = exp(-pow((abs(d + 2.0) - 0.78) * 2.4, 2.0));
     float trackR = exp(-pow((abs(d - 2.0) - 0.78) * 2.4, 2.0));
     float wear = sat(trackL + trackR);
 
-    albedo = vec3(0.056, 0.059, 0.064) * (0.82 + 0.34 * g2) * (0.88 + 0.18 * g1);
+    albedo = vec3(0.056, 0.059, 0.064) * (0.80 + 0.30 * g2 + 0.12 * g3) * (0.88 + 0.18 * g1);
     albedo = mix(albedo, vec3(0.038, 0.041, 0.046), patchN * 0.48);
     albedo *= 1.0 - wear * 0.16;
-    // Roadside rainwater gutter grime & leaf-litter contact darkening along both edges!
+    // Roadside sandy gutter grit & leaf-litter contact darkening along both shoulders!
+    float shoulderSand = smoothstep(3.55, 4.35, abs(d) + (g1 - 0.5) * 0.28);
+    albedo = mix(albedo, vec3(0.072, 0.066, 0.054), shoulderSand * 0.38);
     float edgeGrime = smoothstep(3.45, 4.35, abs(d)) * (0.55 + 0.45 * g1);
-    albedo = mix(albedo, vec3(0.034, 0.036, 0.032), edgeGrime * 0.58);
-    rough = mix(0.76, 0.46, wear);
+    albedo = mix(albedo, vec3(0.034, 0.036, 0.032), edgeGrime * 0.52);
+    rough = mix(0.76, 0.44, wear);
     // Asphalt aggregate pebble micro-bump normal so highlights sparkle realistically!
     float wet = uAtmo.z;
     // Standing puddles pool naturally inside wheel ruts & roadside gutters ONLY on genuinely wet/rainy roads (wet > 0.48)!
     float rutPool = sat(wear * 0.40 + smoothstep(3.15, 4.15, abs(d)) * 0.34);
     float puddleNoise = fbm(vec2(d * 0.36, s * 0.085)) * 0.72 + vnoise(vec2(d * 0.9, s * 0.22)) * 0.28 + rutPool * 0.22;
     float puddle = smoothstep(0.66 - wet * 0.14, 0.80 - wet * 0.10, puddleNoise) * smoothstep(0.48, 0.88, wet);
+    roadPuddle = puddle;
     float dampRing = smoothstep(0.50 - wet * 0.12, 0.66 - wet * 0.12, puddleNoise) * (1.0 - puddle) * smoothstep(0.35, 0.80, wet);
 
     if (dist < 75.0) {
@@ -2481,17 +2572,18 @@ void main(){
     albedo *= (1.0 - wet * 0.30) * (1.0 - dampRing * 0.22) * (1.0 - puddle * 0.36);
     specK = mix(0.04 + wet * 0.16, 0.62, puddle);
 
-    // Authentic Taiwan Beiyi Highway Road Markings (matched 1:1 against real footage!)
-    float px = max(0.015, dist * 0.0022);
+    // Authentic Taiwan Beiyi Highway Road Markings (Strada fwidth anti-aliased chipped thermoplastic paint!)
+    float px = max(0.008, max(fwidth(d) * 0.65, dist * 0.0018));
     float curvSigned = vUv.z;
+    float chipGrain = (g2 - 0.5) * 0.014;
     // 1) Vivid warm amber double solid yellow centerline (雙黃線)
     float isDoubleYellow = smoothstep(0.0025, 0.007, curv);
-    float yLeft  = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d + 0.115));
-    float yRight = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d - 0.115));
-    float yDash  = (1.0 - smoothstep(0.065 - px, 0.065 + px, abs(d))) * step(0.45, fract(s * 0.10));
+    float yLeft  = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d + 0.115 + chipGrain));
+    float yRight = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d - 0.115 + chipGrain));
+    float yDash  = (1.0 - smoothstep(0.065 - px, 0.065 + px, abs(d + chipGrain))) * step(0.45, fract(s * 0.10));
     float yellowMask = mix(yDash, sat(yLeft + yRight), max(isDoubleYellow, 0.90));
     // 2) Road edge line at ±3.95m: RED no-parking line near Shipei County Line (s < 720m), clean SOLID WHITE on Nine Bends!
-    float edgeLine = 1.0 - smoothstep(0.075 - px, 0.075 + px, abs(abs(d) - 3.95));
+    float edgeLine = 1.0 - smoothstep(0.075 - px, 0.075 + px, abs(abs(d) - 3.95 + chipGrain));
     float isShipeiRed = 1.0 - smoothstep(690.0, 740.0, s);
     // 3) Iconic Nine Bends Hairpin Inner White Diagonal Hatching (髮夾彎內側白色槽化線!)
     float innerSide = d * sign(curvSigned); // positive on inside of curve
@@ -2509,11 +2601,13 @@ void main(){
     float tarCrack = (1.0 - smoothstep(0.0, 0.035, abs(fbm(vec2(d * 0.7, s * 0.15)) - 0.52))) * 0.34;
     albedo *= 1.0 - tarCrack;
 
-    float paintWear = (0.78 + 0.22 * g1) * (1.0 - puddle * 0.25);
-    albedo = mix(albedo, vec3(0.86, 0.58, 0.04) * paintWear, yellowMask * 0.94);
+    // Micro-chipped thermoplastic paint wear (aggregate peeks slightly through paint!)
+    float paintScrub = smoothstep(0.14, 0.34, g2 * 0.65 + g1 * 0.35);
+    float paintWear = (0.74 + 0.26 * g1) * (1.0 - puddle * 0.25) * (0.85 + 0.15 * paintScrub);
+    albedo = mix(albedo, vec3(0.86, 0.58, 0.04) * paintWear, yellowMask * 0.94 * paintScrub);
     vec3 edgeCol = mix(vec3(0.80, 0.80, 0.78), vec3(0.68, 0.14, 0.12), isShipeiRed);
-    albedo = mix(albedo, edgeCol * paintWear, edgeLine * 0.90);
-    albedo = mix(albedo, vec3(0.80, 0.80, 0.78) * paintWear, sat(hairpinHatch + rumble) * 0.88);
+    albedo = mix(albedo, edgeCol * paintWear, edgeLine * 0.90 * paintScrub);
+    albedo = mix(albedo, vec3(0.80, 0.80, 0.78) * paintWear, sat(hairpinHatch + rumble) * 0.88 * paintScrub);
     // Paired yellow reflective cat's-eye road studs (雙排反光貓眼) on double-yellow lines every 10m
     float studPair = (1.0 - smoothstep(0.045, 0.095, abs(abs(d) - 0.115))) * (1.0 - smoothstep(0.08, 0.16, abs(fract(s / 10.0) - 0.5) * 10.0));
     emissive += vec3(1.8, 1.15, 0.15) * studPair * (0.28 + 1.4 * uCarLights.x);
@@ -2545,15 +2639,16 @@ void main(){
     albedo = shotcrete;
     rough = mix(0.95, 0.52, uAtmo.z);
   } else if (stype < 3.5) {
-    // --- Galvanized Steel W-Beam Guardrail (山谷側鍍鋅鋼板護欄 + 輕微風化) ---
+    // --- Galvanized Steel W-Beam Guardrail (山谷側鍍鋅鋼板護欄 + 紅白反光導標!) ---
     float rib = 0.5 + 0.5 * sin((vWorld.y) * 28.0);
     float grime = fbm(vec2(s * 0.4, vWorld.y * 2.0));
     albedo = vec3(0.38, 0.40, 0.42) * (0.80 + 0.18 * rib) * (0.85 + 0.22 * grime);
     rough = mix(0.42, 0.24, uAtmo.z);
     specK = mix(0.28, 0.38, uAtmo.z);
-    float ref = 1.0 - smoothstep(0.07, 0.16, abs(fract(s * 0.125) - 0.5) * 8.0);
-    vec3 refCol = vec3(2.2, 0.95, 0.10);
-    emissive += refCol * ref * (0.22 + 1.6 * uCarLights.x);
+    // Strada-style crisp red (right/valley) & amber-white (left) retro-reflective guardrail delineators every 8m!
+    float ref = 1.0 - smoothstep(0.06, 0.14, abs(fract(s * 0.125) - 0.5) * 8.0);
+    vec3 refCol = d > 0.0 ? vec3(2.4, 0.22, 0.10) : vec3(2.2, 1.35, 0.28);
+    emissive += refCol * ref * (0.35 + 1.85 * uCarLights.x);
   } else {
     // --- Mountain-Side Weathered Concrete Toe-Wall (北宜風化深灰水泥矮牆 + 雨水黑漬 + 青苔與排水孔) ---
     float n1 = fbm(vec2(s * 0.26, vWorld.y * 0.65));
@@ -2595,7 +2690,7 @@ void main(){
 
   vec3 col = albedo * (amb + uSunCol * ndl * sunVis * mix(1.04, 0.16, uAtmo.y)) * carShadow;
 
-  // Specular from sun + live cubemap Fresnel reflection on wet asphalt puddles & guardrails (Low-Sun style!)
+  // Specular from sun + live cubemap + Strada-style Planar Wet-Road Mirror Reflection in puddles!
   vec3 V = -rd;
   vec3 H = normalize(uSunDir + V);
   float specPow = mix(180.0, 14.0, rough);
@@ -2605,7 +2700,21 @@ void main(){
   float ndv = sat(dot(N, V));
   float fres = 0.03 + 0.97 * pow(1.0 - ndv, 4.2);
   vec3 envRef = doux(envSample(R, mix(0.55, 3.8, rough)), 0.28);
-  float envGain = (stype < 0.5) ? mix(0.34, 0.68, uAtmo.z) : mix(0.22, 0.34, uAtmo.z);
+  if (stype < 0.5 && uHasRoadMir > 0.5 && uAtmo.z > 0.24 && dist < 110.0) {
+    vec4 mp = uRoadMirVP * vec4(vWorld + vec3(N.x, 0.0, N.z) * (0.28 + 0.45 * roadPuddle), 1.0);
+    if (mp.w > 0.1) {
+      vec2 muv = mp.xy / mp.w * 0.5 + 0.5;
+      if (muv.x > 0.02 && muv.x < 0.98 && muv.y > 0.02 && muv.y < 0.98) {
+        float edgeFade = smoothstep(0.02, 0.12, muv.x) * smoothstep(0.98, 0.88, muv.x)
+                       * smoothstep(0.02, 0.12, muv.y) * smoothstep(0.98, 0.88, muv.y)
+                       * (1.0 - smoothstep(65.0, 110.0, dist));
+        vec3 planar = doux(texture(uRoadMirror, muv).rgb, 0.25);
+        float pBlend = edgeFade * sat(roadPuddle * 0.85 + uAtmo.z * 0.32);
+        envRef = mix(envRef, planar, pBlend);
+      }
+    }
+  }
+  float envGain = (stype < 0.5) ? mix(0.34, 0.72, uAtmo.z) : mix(0.22, 0.34, uAtmo.z);
   col += uSunCol * spec + envRef * fres * specK * envGain * carShadow;
 
   // Car headlights & brake lights on asphalt/guardrails + elongated mirror reflection streaks in wet puddles!
@@ -3034,6 +3143,8 @@ uniform vec2 uWheelSpin;// x: spin, y: steer
 uniform vec4 uSteerPiv; // xyz steering wheel hub, w=1 if steering wheel
 uniform float uSteerRot;// steering wheel rotation angle (rad)
 uniform float uMirrorX; // +1.0 = LHD, -1.0 = RHD mirror (for unified GLB cockpit!)
+uniform vec4 uDamageHit0; // xyz car-local impact center, w = plastic crush severity (0..1)
+uniform vec4 uDamageHit1;
 out vec3 vWorld;
 out vec3 vNrm;
 out vec3 vLocal;
@@ -3041,12 +3152,32 @@ out vec3 vRest;
 out vec3 vLocalNrm;
 out vec2 vMatAo;
 out float vIsWheel;
+out float vDent;
+
+void applyDent(inout vec3 p, inout vec3 n, vec4 hit, inout float dentOut) {
+  float sev = hit.w;
+  if (sev < 0.01) return;
+  vec3 d = p - hit.xyz;
+  float r2 = dot(d * vec3(1.15, 1.35, 0.85), d * vec3(1.15, 1.35, 0.85));
+  float fall = exp(-r2 * (2.6 - sev * 0.9));
+  if (fall < 0.01) return;
+  float extMask = smoothstep(0.45, 0.82, max(abs(p.x), abs(p.z) * 0.55));
+  float amt = sev * fall * extMask;
+  float fold = sin(p.z * 19.0 + p.y * 14.0 + hit.x * 7.0) * 0.5 + 0.5;
+  float wrinkle = fold * fold * 0.032 + sin(p.x * 34.0 - p.z * 11.0) * 0.012;
+  vec3 pushDir = normalize(vec3(-sign(hit.x + 0.0001) * 0.85, 0.22, -sign(hit.z + 0.0001) * 0.45));
+  p += pushDir * (amt * (0.14 + wrinkle));
+  n = normalize(n + vec3(cos(p.z * 22.0), sin(p.x * 26.0), cos(p.y * 24.0)) * (amt * 0.65));
+  dentOut = max(dentOut, amt);
+}
+
 void main(){
   vec3 p = aPos;
   vec3 n = aNrm;
   vRest = aPos;
   vLocalNrm = normalize(aNrm);
   vIsWheel = uWheelPiv.w;
+  float dent = 0.0;
   if (uWheelPiv.w > 0.5) {
     float cs = cos(uWheelSpin.x), ss = sin(uWheelSpin.x);
     p.yz = vec2(p.y * cs - p.z * ss, p.y * ss + p.z * cs);
@@ -3065,6 +3196,12 @@ void main(){
     un.xy = vec2(un.x * cr - un.y * sr, un.x * sr + un.y * cr);
     p = vec3(u.x, u.y * ct - u.z * st, u.y * st + u.z * ct) + uSteerPiv.xyz;
     n = vec3(un.x, un.y * ct - un.z * st, un.y * st + un.z * ct);
+  } else {
+    float mxPre = abs(uMirrorX) > 0.5 ? sign(uMirrorX) : 1.0;
+    vec4 h0 = vec4(uDamageHit0.x * mxPre, uDamageHit0.yzw);
+    vec4 h1 = vec4(uDamageHit1.x * mxPre, uDamageHit1.yzw);
+    applyDent(p, n, h0, dent);
+    applyDent(p, n, h1, dent);
   }
   float mx = abs(uMirrorX) > 0.5 ? sign(uMirrorX) : 1.0;
   p.x *= mx;
@@ -3073,6 +3210,7 @@ void main(){
   vWorld = uPos + uRot * p;
   vNrm = normalize(uRot * n);
   vMatAo = aMatAo;
+  vDent = dent;
   gl_Position = uViewProj * vec4(vWorld, 1.0);
 }
 `;
@@ -3085,9 +3223,11 @@ in vec3 vRest;
 in vec3 vLocalNrm;
 in vec2 vMatAo;
 in float vIsWheel;
+in float vDent;
 uniform vec3 uPaint;
 uniform vec3 uPaintAccent;
 uniform float uGlassPass;
+uniform vec4 uDamageState; // x: bodyWear (0..1), y: glassCrack (0..1), z: scrapeSide, w: unused
 out vec4 o;
 
 // Material IDs:
@@ -3211,6 +3351,17 @@ void main(){
       col += bevel * (min(eBroad, vec3(1.0)) * 0.14 + sun * 0.04) * aoR;
     }
 
+    // Strada damage-core + Low Sun scored paint & exposed bare aluminum/steel around crumpled impact zones!
+    if (vDent > 0.02 || uDamageState.x > 0.04) {
+      float scratchLine = smoothstep(0.45, 0.82, vnoise(vec2(vRest.z * 6.5, vRest.y * 58.0 + vRest.x * 12.0)));
+      float dentMask = sat(vDent * 2.2) * (0.45 + 0.55 * scratchLine);
+      float bareMetal = smoothstep(0.32, 0.72, dentMask);
+      vec3 primerCol = vec3(0.14, 0.14, 0.15) * (sun + amb);
+      vec3 steelCol  = vec3(0.58, 0.60, 0.64) * (sun * 0.6 + amb * 0.5) + eMid * 0.85 * aoR;
+      col = mix(col, primerCol, sat(dentMask * 0.88));
+      col = mix(col, steelCol, bareMetal * 0.82);
+    }
+
     // Rainwater beads resting on clearcoat paint!
     col = waterBeads(col, vRest, nLoc, eSharp, sun + amb, coat, gPx);
   } else if (m < 1.5) {
@@ -3221,10 +3372,20 @@ void main(){
     vec3 base = vec3(0.024, 0.026, 0.030) * weave;
     col = base * (sun + amb) + eBroad * 0.34 * F * aoR + uSunCol * pow(max(dot(N, H), 0.0), 38.0) * 0.32 * carSunVis * sunDay;
   } else if (m < 2.5) {
-    // --- Tinted Automotive Cockpit Glass (crisp live cubemap Fresnel + rear defroster + rainwater beads!) ---
+    // --- Tinted Automotive Cockpit Glass (crisp live cubemap Fresnel + rear defroster + rainwater beads + cracks!) ---
     float Fg = 0.085 + 0.915 * pow(1.0 - ndv, 5.0);
     vec3 tint = vec3(0.018, 0.032, 0.042);
     col = tint * (amb + sun * 0.4) + eSharp * (0.34 + 0.82 * Fg) + uSunCol * pow(rs, 280.0) * 3.2 * carSunVis * sunDay;
+    if (uDamageState.y > 0.05 && vRest.z > 0.10) {
+      vec2 cp = vRest.xy - vec2(uDamageState.z * 0.28, 1.06);
+      float r = length(cp);
+      float ang = atan(cp.y, cp.x);
+      float spokes = 1.0 - smoothstep(0.0, 0.075, abs(fract(ang * 2.55 + sin(r * 18.0) * 0.08) - 0.5));
+      float rings = 1.0 - smoothstep(0.0, 0.065, abs(fract(r * 9.5 + sin(ang * 5.0) * 0.12) - 0.5));
+      float web = max(spokes * (1.0 - smoothstep(0.06, 0.48 * uDamageState.y + 0.08, r)),
+                      rings * 0.72 * (1.0 - smoothstep(0.04, 0.38 * uDamageState.y + 0.06, r)));
+      col = mix(col, vec3(0.78, 0.84, 0.90) * (0.55 + sun * 0.35 + eSharp * 0.5), sat(web * uDamageState.y * 1.4));
+    }
     // Fine rear-glass defroster heater lines up close
     if (vRest.z < -0.55 && abs(nLoc.z) > 0.25 && gPx < 0.022) {
       float line = abs(fract(vRest.y * 28.0) - 0.5);
@@ -3453,6 +3614,7 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
+uniform sampler2D uDepthTex;
 uniform float uExposure;
 uniform float uBloomK;
 uniform float uSpeedBlur;
@@ -3461,6 +3623,7 @@ uniform vec4 uSunScreen;  // xy: screen UV of sun, z: facing (0..1), w: veil int
 uniform vec3 uSunVeilCol; // sun veil / streak tint
 uniform float uTime;
 uniform vec4 uRainCfg;    // x: rainLevel (0..1), y: aspect, z: windSlant, w: speedKmh/100
+uniform vec4 uPhotoDof;   // x: bokehStrength (0=off, 0..1), y: focusDist (m), z: near (0.28), w: far (36000)
 out vec4 o;
 
 vec3 aces(vec3 x){
@@ -3471,14 +3634,46 @@ float phash(vec2 p){
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+float linDepth(float z, float nearP, float farP){
+  float ndc = z * 2.0 - 1.0;
+  return (2.0 * nearP * farP) / max(0.0001, (farP + nearP - ndc * (farP - nearP)));
+}
 
 void main(){
   vec2 uv = vUv;
   vec3 col = texture(uScene, uv).rgb;
   float rainLv = uRainCfg.x;
 
-  // Radial touge speed blur near screen edges at high speed
-  if (uSpeedBlur > 0.002) {
+  // Strada Photo Mode: 16-tap golden-angle Bokeh Depth-of-Field (zero overhead when uPhotoDof.x <= 0.001!)
+  if (uPhotoDof.x > 0.001) {
+    float nearP = max(0.05, uPhotoDof.z);
+    float farP  = max(100.0, uPhotoDof.w);
+    float z0 = texture(uDepthTex, uv).r;
+    float d0 = linDepth(z0, nearP, farP);
+    float fDist = max(1.2, uPhotoDof.y);
+    float coc = clamp(abs(d0 - fDist) / max(fDist * 0.85, d0 * 0.55 + 1.8), 0.0, 1.0) * uPhotoDof.x;
+    if (coc > 0.015) {
+      float asp = max(0.5, uRainCfg.y);
+      vec2 rad = vec2(coc * 0.016 / asp, coc * 0.016);
+      vec2 dir = vec2(1.0, 0.0);
+      vec3 acc = col * col;
+      float wSum = 1.0;
+      for (int i = 1; i <= 16; i++) {
+        float rf = sqrt(float(i) / 16.0);
+        vec2 suv = clamp(uv + dir * rad * rf, vec2(0.002), vec2(0.998));
+        float ds = linDepth(texture(uDepthTex, suv).r, nearP, farP);
+        float sCoc = clamp(abs(ds - fDist) / max(fDist * 0.85, ds * 0.55 + 1.8), 0.0, 1.0) * uPhotoDof.x;
+        // Prevent crisp foreground car from bleeding into background blur
+        float w = (ds >= d0 - 0.35 ? 1.0 : smoothstep(0.0, coc, sCoc)) * (1.0 - 0.35 * rf);
+        vec3 sc = texture(uScene, suv).rgb;
+        acc += sc * sc * w;
+        wSum += w;
+        dir = mat2(-0.737369, 0.67549, -0.67549, -0.737369) * dir;
+      }
+      col = sqrt(max(acc / max(wSum, 0.001), vec3(0.0)));
+    }
+  } else if (uSpeedBlur > 0.002) {
+    // Radial touge speed blur near screen edges at high speed
     vec2 dir = uv - vec2(0.5, 0.52);
     float edge = smoothstep(0.18, 0.72, length(dir));
     vec2 stepUV = dir * uSpeedBlur * edge;
@@ -3840,6 +4035,187 @@ void main(){
   o = vec4(col, 1.0);
 }
 `;
+
+// ======================== STRADA-INSPIRED 3D CURVED LAMINATED WINDSHIELD GLAZING + 3D GPU WIPERS + FISSURES ========================
+const WINDSHIELD_VS = HEAD + `
+layout(location=0) in vec3 aPos; // cockpit eye-relative curved windshield meters
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec2 aUv;  // u: 0..1 left-to-right, v: 0..1 bottom-to-top
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uOffset;
+uniform float uMirrorX;
+out vec3 vWorld;
+out vec3 vLocal;
+out vec3 vNrm;
+out vec2 vUv;
+void main(){
+  vec3 lp = aPos;
+  vec3 ln = aNrm;
+  lp.x *= uMirrorX;
+  ln.x *= uMirrorX;
+  lp += uOffset;
+  vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
+  vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
+  vWorld = wp;
+  vLocal = lp;
+  vNrm = wn;
+  vUv = vec2(uMirrorX < 0.0 ? (1.0 - aUv.x) : aUv.x, aUv.y);
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+const WINDSHIELD_FS = HEAD + COMMON_GLSL + `
+uniform vec4 uWiperState; // x: sweep01 (0=rest, 1=full arc), y: cyclePhase (0..1), z: rainRate (0..1), w: wetClock (sec)
+uniform vec4 uGlassMeta;  // x: speedNorm (0..1), y: glassCrack (0..1), z: wiperActive (0/1), w: aspect (glass W/H ~2.2)
+in vec3 vWorld;
+in vec3 vLocal;
+in vec3 vNrm;
+in vec2 vUv;
+out vec4 o;
+
+// Exact Strada cockpit-weather.js wiper sweep & time-since-wipe clear trail math!
+float wipeArc(vec2 p, vec2 piv, float aLo, float aSpan, float rIn, float rOut, float phase, float isAct, out float bladeMask) {
+  vec2 d = p - piv;
+  float r = length(d);
+  float ang = atan(d.y, d.x);
+  // Current physical wiper blade angle (0 = parked right-low, 1 = full counter-clockwise arc)
+  float curA = aLo + uWiperState.x * aSpan;
+  vec2 dirB = vec2(cos(curA), sin(curA));
+  vec2 nrmB = vec2(-dirB.y, dirB.x);
+  float along = dot(d, dirB);
+  float perp = abs(dot(d, nrmB));
+  // Tapered wiper rubber blade + slender wiper arm silhouette
+  float onBlade = smoothstep(rIn, rIn + 0.02, along) * (1.0 - smoothstep(rOut - 0.01, rOut + 0.01, along))
+                * (1.0 - smoothstep(0.0085, 0.0145, perp));
+  float onArm   = smoothstep(0.0, 0.02, along) * (1.0 - smoothstep(rIn + 0.03, rIn + 0.05, along))
+                * (1.0 - smoothstep(0.0055, 0.010, perp));
+  bladeMask = max(onBlade, onArm);
+
+  if (isAct < 0.5) return 0.0;
+  float h = (ang - aLo) / max(0.01, aSpan);
+  float inFan = smoothstep(rIn - 0.012, rIn + 0.012, r) * (1.0 - smoothstep(rOut - 0.015, rOut + 0.015, r))
+              * smoothstep(-0.015, 0.015, h) * (1.0 - smoothstep(0.99, 1.02, h));
+  float crossing = acos(clamp(1.0 - 2.0 * clamp(h, 0.0, 1.0), -1.0, 1.0)) / 6.2831853;
+  float dtPass = min(fract(phase - crossing), fract(phase + crossing));
+  float microStreak = 0.91 + 0.09 * sin(r * 420.0 + sin(r * 110.0));
+  return inFan * microStreak * (0.98 - 0.58 * smoothstep(0.015, 0.82, dtPass));
+}
+
+// Multi-layer optical raindrops with airflow speed-drift & downward/upward trails!
+vec4 glassDrops(vec2 p, float clk, float spd, vec2 grid) {
+  vec2 f = p * grid;
+  vec2 cell = floor(f);
+  vec2 q = fract(f) - 0.5;
+  float h1 = hash21(cell);
+  float h2 = hash21(cell + vec2(17.3, 31.7));
+  float t = fract(clk * (0.36 + h1 * 0.42) + h2);
+  float life = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.78, 1.0, t));
+  // Gravity pulls drops down at low speed; aerodynamic slipstream pushes drops UP glass above ~65 km/h!
+  float drift = t * t * (0.34 - spd * 0.68);
+  vec2 ctr = vec2((h1 - 0.5) * 0.54 + 0.025 * sin(clk * 9.0 + h1 * 19.0), (h2 - 0.5) * 0.34 - drift);
+  vec2 dp = q - ctr;
+  dp.y *= mix(1.12, 0.55, t);
+  float sz = 0.055 + 0.095 * h2;
+  vec2 d = dp / max(0.02, sz);
+  float bead = (1.0 - smoothstep(0.55, 1.0, dot(d, d))) * life * step(0.24, h1);
+  float trail = (1.0 - smoothstep(0.10, 0.34, abs(d.x))) * smoothstep(0.35, 1.35, d.y * sign(drift + 0.0001)) * life * 0.42;
+  return vec4(d.xy, bead, trail);
+}
+
+void main(){
+  vec3 V = normalize(uCam - vWorld);
+  vec3 N = normalize(vNrm);
+  if (dot(N, V) < 0.0) N = -N;
+  float ndv = sat(dot(N, V));
+  float rain = uWiperState.z;
+  float clk  = uWiperState.w;
+  float spd  = uGlassMeta.x;
+  float crack = uGlassMeta.y;
+  float asp  = max(1.4, uGlassMeta.w);
+
+  // Metric-proportioned windshield plane coordinates (x in -asp/2..+asp/2, y in 0..1)
+  vec2 p = vec2((vUv.x - 0.5) * asp, vUv.y);
+  float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+
+  // 1) Ceramic black frit border & top green-grey sunshade tint strip (Strada cockpit-weather.js!)
+  float frit = (1.0 - smoothstep(0.006, 0.022, edge)) * 0.68;
+  float topShade = smoothstep(0.84, 0.99, vUv.y) * 0.24;
+
+  // 2) Subtle sunlit dashboard-top internal reflection across lower curved glass!
+  float sunVis = mix(1.0, 0.12, uAtmo.y) * (1.0 - rain * 0.65);
+  float dashBand = (1.0 - smoothstep(0.04, 0.34, vUv.y)) * (1.0 - smoothstep(0.36, 0.52, abs(vUv.x - 0.5)));
+  float vents = 0.5 + 0.5 * sin(vUv.x * 95.0) * smoothstep(0.05, 0.12, vUv.y) * (1.0 - smoothstep(0.14, 0.22, vUv.y));
+  float dashAlpha = dashBand * (0.045 + 0.022 * vents) * sunVis;
+  vec3 dashCol = (uSkyHorizon * 0.45 + uSunCol * 0.28) * (0.65 + 0.35 * vents);
+
+  // 3) Dual 3D GPU Wiper Blades + Synchronized Clean-Sweep Mask!
+  float b1 = 0.0, b2 = 0.0;
+  float c1 = wipeArc(p, vec2(-0.42, -0.05), 0.10, 1.48, 0.16, 1.04, uWiperState.y, uGlassMeta.z, b1);
+  float c2 = wipeArc(p, vec2( 0.24, -0.05), 0.08, 1.38, 0.14, 0.96, uWiperState.y, uGlassMeta.z, b2);
+  float blade = max(b1, b2);
+  float wiped = max(c1, c2);
+
+  // Base clear automotive glass tint + faint Fresnel sky glint
+  float fres = pow(1.0 - ndv, 4.0);
+  vec3 glassRgb = mix(vec3(0.06, 0.10, 0.13), vec3(0.02, 0.07, 0.09), topShade)
+                + (uSkyHorizon * 0.35 + uSunCol * pow(max(dot(reflect(-V, N), uSunDir), 0.0), 32.0) * 0.30) * fres * (1.0 - uAtmo.y * 0.65);
+  float alpha = 0.015 + topShade + frit + dashAlpha;
+  glassRgb = mix(glassRgb, dashCol, sat(dashAlpha * 5.0));
+
+  // 4) Raindrops & water film strictly synchronized with wiper clean-sweep!
+  if (rain > 0.02) {
+    float wetFilm = rain * (1.0 - wiped * 0.88);
+    vec4 d1 = glassDrops(p, clk, spd, vec2(11.0, 9.5));
+    vec4 d2 = glassDrops(p + vec2(0.37, 0.21), clk * 1.32, spd * 1.15, vec2(21.0, 18.0));
+    float bead = sat(d1.b * 0.95 + d2.b * 0.72) * wetFilm;
+    float trail = sat(d1.a * 0.75 + d2.a * 0.45) * wetFilm;
+    vec2 refr = (d1.xy * d1.b + d2.xy * d2.b * 0.6);
+    float specDrop = smoothstep(-0.3, 0.85, dot(normalize(vec3(refr, 0.65)), normalize(vec3(0.25, 0.75, 0.6))));
+    vec3 dropLit = mix(vec3(0.06, 0.09, 0.13), (uSkyHorizon * 1.15 + uSunCol * 0.45 + vec3(0.25)) * mix(1.0, 0.45, uAtmo.y), specDrop);
+    // Subtle dark refractive lower rim + bright upper caustic glint per droplet!
+    float dAlpha = bead * 0.56 + trail * 0.18 + wetFilm * 0.045;
+    glassRgb = mix(glassRgb, dropLit, sat(bead * 1.35 + trail * 0.5));
+    alpha += dAlpha;
+  }
+
+  // 5) Spiderweb Laminated Glass Impact Fissures (when damaged by hard collision!)
+  if (crack > 0.05) {
+    vec2 cp = p - vec2(0.22, 0.34);
+    float r = length(cp);
+    float ang = atan(cp.y, cp.x);
+    float jitterA = sin(r * 24.0 + ang * 3.0) * 0.07;
+    float spokes = 1.0 - smoothstep(0.0, 0.055, abs(fract(ang * 2.85 + jitterA) - 0.5));
+    float rings  = 1.0 - smoothstep(0.0, 0.050, abs(fract(r * 11.5 + sin(ang * 6.0) * 0.10) - 0.5));
+    float reach  = 0.14 + 0.58 * crack;
+    float web = max(spokes * (1.0 - smoothstep(0.04, reach, r)),
+                    rings * 0.78 * (1.0 - smoothstep(0.02, reach * 0.82, r)));
+    float core = 1.0 - smoothstep(0.0, 0.045 * crack + 0.015, r);
+    float fMask = sat((web + core * 0.85) * crack * 1.35);
+    vec3 crackCol = mix(vec3(0.18, 0.22, 0.26), vec3(0.85, 0.92, 0.98) * mix(1.1, 0.45, uAtmo.y), 0.55 + 0.45 * sin(ang * 9.0));
+    glassRgb = mix(glassRgb, crackCol, fMask);
+    alpha = max(alpha, fMask * 0.78);
+  }
+
+  // 6) Composite Crisp Solid 3D Wiper Blades & Arms on top of glass!
+  if (blade > 0.05 && (uGlassMeta.z > 0.5 || uWiperState.x > 0.02)) {
+    vec3 bladeCol = vec3(0.032, 0.034, 0.038) * (0.65 + 0.55 * mix(1.0, 0.35, uAtmo.y)) + uSkyHorizon * 0.06;
+    glassRgb = mix(glassRgb, bladeCol, blade);
+    alpha = max(alpha, blade * 0.96);
+  }
+
+  // Crisp ceramic frit edge darkening
+  if (frit > 0.02) {
+    glassRgb = mix(glassRgb, vec3(0.015, 0.017, 0.020), frit);
+  }
+
+  o = vec4(glassRgb, sat(alpha));
+}
+`;
+
 
 
 
@@ -7073,11 +7449,33 @@ class BeiyiWorld {
       }
     }
 
+    // ===== STRADA-STYLE ROADSIDE FALLEN MOUNTAIN LEAF DRIFTS ALONG CURB/GUTTERS! =====
+    const fallenM = makeLeafMesh();
+    const fallenSph = [0, 0.5, 0];
+    // Low flat scattered fallen leaf carpet card (3 tiny angled leaf clusters hugging asphalt shoulder)
+    fallenM.leafCard(-0.22, 0.032,  0.14, 0.62, 0.48, 0.4,  1.46, 0.06, 0, fallenSph, 0.12);
+    fallenM.leafCard( 0.24, 0.035, -0.18, 0.56, 0.44, 1.9,  1.48, -0.05, 0, fallenSph, 0.12);
+    fallenM.leafCard( 0.02, 0.030,  0.34, 0.48, 0.40, 3.2,  1.47, 0.04, 0, fallenSph, 0.12);
+    const fallenLeaves = [];
+    for (let s = 32; s < this.lengthM - 24; s += 7.5) {
+      if (rng() > 0.58) continue;
+      this.sampleRoad(s, rf);
+      const side = rng() < 0.5 ? -1 : 1;
+      const lat = 3.72 + rng() * 0.52;
+      const lx = rf.x + rf.rx * side * lat;
+      const lz = rf.z + rf.rz * side * lat;
+      const ly = rf.y + 0.015;
+      const sc = 0.72 + rng() * 0.68;
+      // High variant seed (> 0.78) gives warm golden-brown autumn/subtropical fallen leaf tint in LEAF_FS!
+      fallenLeaves.push(lx, ly, lz, rng() * Math.PI * 2, sc, 0.85, sc, 0.84 + rng() * 0.16);
+    }
+
     return [
       uploadLeafBatch(acaciaM, acacias),
       uploadLeafBatch(canopyM, canopies),
       uploadLeafBatch(fernTreeM, fernTrees),
       uploadLeafBatch(undergrowthM, undergrowths),
+      uploadLeafBatch(fallenM, fallenLeaves),
     ];
   }
 
@@ -7860,8 +8258,84 @@ class JdmPhysics {
     this.driftActive = false;
     this.driftScore = 0;
     this.v = Math.min(this.v, this.spec.maxSpeed);
+    this.repair();
     this.clampToWalls();
     this._syncPose();
+  }
+
+  repair() {
+    this.hitSlots = [[0, 0, 0, 0], [0, 0, 0, 0]];
+    this.bodyWear = 0;
+    this.glassCrack = 0;
+    this.scrapeSide = 0;
+    this.tyrePressure = [1, 1, 1, 1]; // [FL, FR, RL, RR]
+    this.tyreLeak = [0, 0, 0, 0];
+    this.tyreFlat = [false, false, false, false];
+    this.damageCooldown = 0;
+    this.lastImpactMsg = '';
+    this.lastImpactTimer = 0;
+  }
+
+  // Strada damage-core + Low Sun casse inspired plastic impact solver:
+  // Separates crush energy from sliding scrape, accumulates clamped panel creases, cracks windshield,
+  // and simulates per-wheel tyre punctures / slow leaks / sidewall blowouts!
+  registerImpact(localX, localY, localZ, closingSpeed, isScrape = false) {
+    const sp = this.spec;
+    if (this.damageCooldown > 0 && isScrape) return;
+    const load = Math.max(0, Math.min(48, closingSpeed));
+    if (load < 2.2 && !isScrape) return;
+
+    const u = Math.max(0, Math.min(1, (load - 2.0) / 18.0));
+    const sev = u * u * (3 - 2 * u);
+    const px = Math.max(-sp.halfW, Math.min(sp.halfW, localX));
+    const py = Math.max(0.28, Math.min(1.15, localY));
+    const pz = Math.max(-sp.halfL, Math.min(sp.halfL, localZ));
+
+    // Accumulate into closest existing crease slot or the weaker slot using asymptotic yieldToStop
+    let best = 0;
+    let d0 = this.hitSlots[0][3] > 0.01 ? Math.hypot(px - this.hitSlots[0][0], pz - this.hitSlots[0][2]) : 99;
+    let d1 = this.hitSlots[1][3] > 0.01 ? Math.hypot(px - this.hitSlots[1][0], pz - this.hitSlots[1][2]) : 99;
+    if (d0 < 0.85) best = 0;
+    else if (d1 < 0.85) best = 1;
+    else best = this.hitSlots[0][3] <= this.hitSlots[1][3] ? 0 : 1;
+
+    const slot = this.hitSlots[best];
+    const delta = sev * (isScrape ? 0.32 : 0.72);
+    const room = Math.max(0, 1.0 - slot[3]);
+    const nextSev = slot[3] + (delta <= 0.82 * room ? delta : room - (0.18 * room) ** 2 / (0.18 * room + delta - 0.82 * room));
+    slot[0] = slot[3] > 0.05 ? (slot[0] * 0.6 + px * 0.4) : px;
+    slot[1] = slot[3] > 0.05 ? (slot[1] * 0.6 + py * 0.4) : py;
+    slot[2] = slot[3] > 0.05 ? (slot[2] * 0.6 + pz * 0.4) : pz;
+    slot[3] = Math.min(1.0, nextSev);
+
+    this.bodyWear = Math.min(1.0, this.bodyWear + sev * (isScrape ? 0.24 : 0.42));
+    this.scrapeSide = Math.sign(px) || 1;
+    this.damageCooldown = isScrape ? 0.24 : 0.14;
+
+    // Hard frontal or corner hit cracks windshield glass (enclosed vehicles only!)
+    if (!sp.isMoto && load > 7.2 && pz > -0.2) {
+      const crackAdd = Math.min(0.65, (load - 7.0) * 0.052);
+      this.glassCrack = Math.min(1.0, this.glassCrack + crackAdd);
+    }
+
+    // Wheel-arch strike can puncture or immediately rupture that corner's tyre!
+    if (!sp.isMoto && Math.abs(px) > sp.halfW * 0.55) {
+      const isFront = pz >= 0;
+      const isRight = px >= 0;
+      const wIdx = (isFront ? 0 : 2) + (isRight ? 1 : 0);
+      const wLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+      if (load > 12.2 && !this.tyreFlat[wIdx]) {
+        this.tyrePressure[wIdx] = 0;
+        this.tyreLeak[wIdx] = 0;
+        this.tyreFlat[wIdx] = true;
+        this.lastImpactMsg = `⚠ ${wLabels[wIdx]}爆胎！按 R 修復`;
+        this.lastImpactTimer = 4.2;
+      } else if (load > 6.2 && !this.tyreFlat[wIdx] && this.tyreLeak[wIdx] < 0.04) {
+        this.tyreLeak[wIdx] = Math.min(0.14, this.tyreLeak[wIdx] + 0.045 + sev * 0.05);
+        this.lastImpactMsg = `⚠ ${wLabels[wIdx]}胎壓洩漏中！按 R 修復`;
+        this.lastImpactTimer = 3.6;
+      }
+    }
   }
 
   reset(startS = 24, dir = this.dir || 1) {
@@ -7898,6 +8372,7 @@ class JdmPhysics {
     this.finished = false;
     this.topSpeed = 0;
     this.particles.length = 0;
+    this.repair();
     this.clampToWalls();
     this._syncPose();
   }
@@ -7907,7 +8382,10 @@ class JdmPhysics {
     const sp = this.spec;
     const dir = this.dir || 1;
     const rf = w.sampleRoad(this.s, this.rf);
-    const wetGrip = 1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13;
+    this.damageCooldown = Math.max(0, (this.damageCooldown || 0) - dt);
+    this.lastImpactTimer = Math.max(0, (this.lastImpactTimer || 0) - dt);
+    const nFlat = this.tyreFlat ? this.tyreFlat.reduce((a, b) => a + (b ? 1 : 0), 0) : 0;
+    const wetGrip = (1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13) * Math.max(0.62, 1.0 - nFlat * 0.14);
 
     if (this.v > 0.5 && !this.finished && !input.launchHold) this.runTime += dt;
     this.driftBannerTimer = Math.max(0, this.driftBannerTimer - dt);
@@ -8091,7 +8569,8 @@ class JdmPhysics {
     const brakeDecel = (this.brake * sp.brakeDecel + this.handbrake * (sp.isMoto ? 7.5 : 6.5)) * wetGrip;
     const engineBrake = (1.0 - this.throttle) * (0.52 + 0.55 * (gearRatio / 2.08)) * Math.min(1, absV / 3.5);
     const aeroDragK = sp.halfL > 3.0 ? 0.00165 : (sp.id === 'suv' || sp.id === 'truck' ? 0.00105 : (sp.isMoto ? 0.00056 : 0.00072));
-    const aeroRollingDrag = aeroDragK * this.v * this.v + (sp.halfL > 3.0 ? 0.34 : 0.24);
+    const flatDrag = nFlat * 1.45 * Math.min(1, absV / 3.0);
+    const aeroRollingDrag = aeroDragK * this.v * this.v + (sp.halfL > 3.0 ? 0.34 : 0.24) + flatDrag;
     // Heavy loaded gravel/box trucks feel real downhill momentum (+1) & uphill climb load (-1) on Beiyi's 9% slopes!
     const gravScale = sp.halfL > 3.0 ? 1.18 : 1.0;
     const gravAccel = -9.81 * (dir * rf.grade) * Math.cos(this.yawRel) * gravScale;
@@ -8099,6 +8578,25 @@ class JdmPhysics {
     const steerTurnRate = (this.v / sp.wheelbase) * Math.tan(this.steer);
     const lateralG = Math.abs(this.v * steerTurnRate) / 9.81;
     const turnScrub = Math.min(1.8, lateralG * lateralG * 0.28);
+
+    // Independent 4-tire slow leak progression -> sidewall rupture under high cornering load!
+    if (!sp.isMoto && this.tyreLeak) {
+      const wLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+      for (let wi = 0; wi < 4; wi++) {
+        if (this.tyreLeak[wi] > 0 && !this.tyreFlat[wi]) {
+          const loadMul = 1.0 + lateralG * 1.6 + Math.min(1.5, absV * 0.04);
+          this.tyrePressure[wi] = Math.max(0, this.tyrePressure[wi] - this.tyreLeak[wi] * loadMul * dt);
+          if (this.tyrePressure[wi] <= 0.05 || (this.tyrePressure[wi] < 0.32 && lateralG > 0.72)) {
+            this.tyrePressure[wi] = 0;
+            this.tyreLeak[wi] = 0;
+            this.tyreFlat[wi] = true;
+            this.camShake = Math.min(0.45, this.camShake + 0.16);
+            this.lastImpactMsg = `⚠ ${wLabels[wi]}胎壁撕裂爆胎！按 R 修復`;
+            this.lastImpactTimer = 4.2;
+          }
+        }
+      }
+    }
 
     let accel = driveAccel + gravAccel - Math.sign(this.v) * (aeroRollingDrag + engineBrake + turnScrub);
     if (this.v > 0.2) {
@@ -8135,12 +8633,20 @@ class JdmPhysics {
     const forwardV = this.v * Math.cos(this.yawRel);
     const roadTurnRate = forwardV * (dir * rf.k);
     const bankTurn = -(dir * rf.bank) * 0.10 * Math.min(1, absV / 14);
+    // Blown tire pulls vehicle subtly toward the damaged side & vibrates chassis!
+    let flatPull = 0;
+    if (nFlat > 0 && !sp.isMoto) {
+      const pullL = (this.tyreFlat[0] ? 1.0 : 0) + (this.tyreFlat[2] ? 0.5 : 0);
+      const pullR = (this.tyreFlat[1] ? 1.0 : 0) + (this.tyreFlat[3] ? 0.5 : 0);
+      flatPull = (pullR - pullL) * 0.14 * Math.min(1, absV / 10);
+      if (absV > 4.0) this.camShake = Math.max(this.camShake, Math.min(0.11, 0.035 * nFlat * Math.min(1, absV / 16)));
+    }
     const alignAssist = isReleasing
       ? -this.yawRel * Math.min(4.8, 2.4 + absV * 0.09)
       : (this.steer * this.yawRel < 0
           ? -this.yawRel * 1.45
           : (Math.abs(this.yawRel) > 0.22 && !this.driftActive ? -this.yawRel * 0.72 : 0));
-    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + alignAssist - roadTurnRate;
+    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + flatPull + alignAssist - roadTurnRate;
     this.yawRel += yawRate * dt;
     this.yawRel = Math.max(-0.92, Math.min(0.92, this.yawRel));
 
@@ -8160,6 +8666,7 @@ class JdmPhysics {
       const impactYaw = this.yawRel * driverSide;
       const steeringAway = this.steer * driverSide < -0.02;
       if (impactYaw > 0.01) {
+        const closingV = absV * Math.sin(Math.min(1.2, impactYaw));
         // Nose hitting wall: deflect smoothly away from wall so car unsticks cleanly
         this.yawRel = -driverSide * Math.min(0.08, Math.max(0.03, impactYaw * 0.25));
         this.v *= Math.max(0.60, 1.0 - Math.sin(impactYaw) * 0.28 - 0.08 * dt * 10);
@@ -8170,6 +8677,7 @@ class JdmPhysics {
           this.scrape = 1.0;
           this.camShake = Math.min(0.4, this.camShake + 0.14);
           this._emitSparks(driverSide);
+          this.registerImpact(driverSide * sp.halfW * 0.92, 0.56, sp.halfL * 0.68, closingV + absV * 0.16, closingV < 4.5);
         }
       } else {
         // Car is already pointing parallel or AWAY from the wall:
@@ -8179,6 +8687,10 @@ class JdmPhysics {
         }
         this.slip *= 0.65;
         this.d = side * maxD;
+        if (absV > 8.5) {
+          this.scrape = Math.max(this.scrape, 0.65);
+          this.registerImpact(driverSide * sp.halfW * 0.95, 0.54, -sp.halfL * 0.35, absV * 0.18, true);
+        }
       }
     }
 
@@ -8462,7 +8974,35 @@ class JdmAudio {
       comp.ratio.value = 3.5;
       comp.attack.value = 0.008;
       comp.release.value = 0.14;
-      master.connect(comp);
+
+      // Strada engine.js Cabin Acoustic Enclosure Filter:
+      // Smoothly rolls off exterior highs through automotive glazing + adds compact stereo early reflections (3.7ms / 8.4ms)
+      // when seated inside an enclosed 1st-person car/SUV/truck cabin!
+      this.cabinLP = ctx.createBiquadFilter();
+      this.cabinLP.type = 'lowpass';
+      this.cabinLP.frequency.value = 14000;
+      this.cabinLP.Q.value = 0.65;
+
+      this.cabinDry = ctx.createGain();
+      this.cabinDry.gain.value = 1.0;
+      this.cabinRefGain = ctx.createGain();
+      this.cabinRefGain.gain.value = 0.0;
+
+      const dL = ctx.createDelay(0.02); dL.delayTime.value = 0.00371;
+      const dR = ctx.createDelay(0.02); dR.delayTime.value = 0.00843;
+      const refLP = ctx.createBiquadFilter(); refLP.type = 'lowpass'; refLP.frequency.value = 1150;
+      const merge = ctx.createChannelMerger(2);
+      this.cabinLP.connect(this.cabinDry);
+      this.cabinDry.connect(comp);
+      this.cabinLP.connect(refLP);
+      refLP.connect(dL);
+      refLP.connect(dR);
+      dL.connect(merge, 0, 0);
+      dR.connect(merge, 0, 1);
+      merge.connect(this.cabinRefGain);
+      this.cabinRefGain.connect(comp);
+
+      master.connect(this.cabinLP);
       comp.connect(ctx.destination);
 
       // Custom warm combustion waveforms (smooth harmonic decay — zero buzzy raw sawtooth!)
@@ -8618,6 +9158,18 @@ class JdmAudio {
       this.sprayFilter.connect(this.sprayGain);
       this.sprayGain.connect(master);
       spraySrc.start();
+
+      // Blown-tire rhythmic rubber-flap & rim rumble synthesizer (wheel-rotation frequency AM!)
+      const flapSrc = ctx.createBufferSource();
+      flapSrc.buffer = noiseBuf; flapSrc.loop = true;
+      this.flapFilter = ctx.createBiquadFilter();
+      this.flapFilter.type = 'lowpass';
+      this.flapFilter.frequency.value = 280;
+      this.flapGain = ctx.createGain(); this.flapGain.gain.value = 0;
+      flapSrc.connect(this.flapFilter);
+      this.flapFilter.connect(this.flapGain);
+      this.flapGain.connect(master);
+      flapSrc.start();
 
       this.ready = true;
     } catch {
@@ -8794,7 +9346,7 @@ class JdmAudio {
     return this.muted;
   }
 
-  update(phys, rainLevel = 0) {
+  update(phys, rainLevel = 0, insideCabin = false) {
     if (!this.ready || !this.ctx || this.ctx.state !== 'running') return;
     if (!Number.isFinite(phys.rpm) || !Number.isFinite(phys.v)) return;
     const t = this.ctx.currentTime;
@@ -8927,6 +9479,27 @@ class JdmAudio {
       const sprayLv = rainK * wetSpd * (0.28 + 0.72 * wetSpd) * (sp.isMoto ? 0.18 : 0.24);
       this.sprayFilter.frequency.setTargetAtTime(640 + wetSpd * 1450, t, 0.06);
       this.sprayGain.gain.setTargetAtTime(sprayLv, t, 0.06);
+    }
+
+    // Strada engine.js Cabin Acoustic Space Filter: warm glazed rolloff + compact stereo cabin reflections!
+    if (this.cabinLP && this.cabinRefGain) {
+      const enclosed = insideCabin && !sp.isMoto;
+      const cabCut = enclosed ? (at === 'diesel' ? 1450 : 2150) : 14000;
+      this.cabinLP.frequency.setTargetAtTime(cabCut, t, 0.07);
+      this.cabinRefGain.gain.setTargetAtTime(enclosed ? 0.20 : 0.0, t, 0.07);
+    }
+
+    // Blown-tire rhythmic rubber-flap & rim rumble synced to wheel rotation!
+    if (this.flapGain && this.flapFilter) {
+      const nFlat = phys.tyreFlat ? phys.tyreFlat.reduce((a, b) => a + (b ? 1 : 0), 0) : 0;
+      if (nFlat > 0 && Math.abs(phys.v) > 2.5) {
+        const pulse = 0.5 + 0.5 * Math.sin((phys.wheelSpin || 0) * 1.0);
+        const flapAmp = Math.min(0.28, nFlat * 0.14 * Math.min(1, Math.abs(phys.v) / 14)) * (0.32 + 0.68 * pulse * pulse);
+        this.flapFilter.frequency.setTargetAtTime(190 + Math.min(260, Math.abs(phys.v) * 8), t, 0.03);
+        this.flapGain.gain.setTargetAtTime(flapAmp, t, 0.015);
+      } else {
+        this.flapGain.gain.setTargetAtTime(0, t, 0.05);
+      }
     }
   }
 }
@@ -10220,6 +10793,85 @@ function buildR35GlbOverlay(gl) {
   };
 }
 
+// Build a crowned 16x10 3D curved laminated windshield mesh from exact eye-relative corners (Strada glazing!)
+function buildCurvedWindshieldMesh(gl, ws) {
+  if (!ws) return null;
+  const nu = 16, nv = 10;
+  const nVerts = (nu + 1) * (nv + 1);
+  const pos = new Float32Array(nVerts * 3);
+  const nrm = new Float32Array(nVerts * 3);
+  const uv  = new Float32Array(nVerts * 2);
+  const idx = [];
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const crownAmt = 0.026; // subtle 2.6cm realistic automotive windshield curvature!
+
+  // Compute average inward glass normal
+  const e1 = [ws.tr[0] - ws.tl[0], ws.tr[1] - ws.tl[1], ws.tr[2] - ws.tl[2]];
+  const e2 = [ws.bl[0] - ws.tl[0], ws.bl[1] - ws.tl[1], ws.bl[2] - ws.tl[2]];
+  let nx = e1[1] * e2[2] - e1[2] * e2[1];
+  let ny = e1[2] * e2[0] - e1[0] * e2[2];
+  let nz = e1[0] * e2[1] - e1[1] * e2[0];
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  if (nz > 0) { nx = -nx; ny = -ny; nz = -nz; } // face toward driver (-Z)
+
+  let vi = 0;
+  for (let j = 0; j <= nv; j++) {
+    const v = j / nv; // 0 = bottom (bl..br), 1 = top (tl..tr)
+    const pL = lerp3(ws.bl, ws.tl, v);
+    const pR = lerp3(ws.br, ws.tr, v);
+    for (let i = 0; i <= nu; i++) {
+      const u = i / nu;
+      const p = lerp3(pL, pR, u);
+      const bulge = Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * crownAmt;
+      // Push outward along +Z (away from driver) by bulge, and pull glass 6mm inward from outer frame
+      pos[vi * 3]     = p[0];
+      pos[vi * 3 + 1] = p[1];
+      pos[vi * 3 + 2] = p[2] + bulge - 0.006;
+      const dxC = Math.cos(u * Math.PI) * 0.14;
+      const dyC = Math.cos(v * Math.PI) * 0.08;
+      let gx = nx + dxC, gy = ny + dyC, gz = nz;
+      const gl2 = Math.hypot(gx, gy, gz) || 1;
+      nrm[vi * 3]     = gx / gl2;
+      nrm[vi * 3 + 1] = gy / gl2;
+      nrm[vi * 3 + 2] = gz / gl2;
+      uv[vi * 2]      = u;
+      uv[vi * 2 + 1]  = v;
+      vi++;
+    }
+  }
+  for (let j = 0; j < nv; j++) {
+    for (let i = 0; i < nu; i++) {
+      const a = j * (nu + 1) + i;
+      const b = a + 1;
+      const c = a + (nu + 1);
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const bind = (loc, arr, size) => {
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  bind(0, pos, 3);
+  bind(1, nrm, 3);
+  bind(2, uv, 2);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const wBot = Math.hypot(ws.br[0] - ws.bl[0], ws.br[1] - ws.bl[1], ws.br[2] - ws.bl[2]);
+  const hSide = Math.hypot(ws.tl[0] - ws.bl[0], ws.tl[1] - ws.bl[1], ws.tl[2] - ws.bl[2]);
+  return { vao, count: idx.length, aspect: Math.max(1.4, wBot / Math.max(0.25, hSide)) };
+}
+
 // =========================================================================================
 // FLEET FACTORY & VEHICLE-SPECIFIC LIVE INSTRUMENT CLUSTER + R35 MFD RENDERERS
 // =========================================================================================
@@ -10234,6 +10886,11 @@ function createCockpitFleet3D(gl) {
     dump:      buildHeavyTruckCabin3D(gl, 'dump'),
     bigtruck:  buildHeavyTruckCabin3D(gl, 'bigtruck'),
   };
+  for (const ck of Object.values(map)) {
+    if (!ck.isMoto && ck.windshield) {
+      ck.glassMesh = buildCurvedWindshieldMesh(gl, ck.windshield);
+    }
+  }
 
   // Live 512x128 Canvas2D Cluster + R35 Polyphony Digital MFD Telemetry Texture!
   const cv = document.createElement('canvas');
@@ -10696,8 +11353,9 @@ function bootBeiyiGame() {
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
     sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
     decal:    new Program(gl, DECAL_VS, DECAL_FS, 'decal'),
-    cockpit:  new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
-    car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
+    cockpit:    new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
+    windshield: new Program(gl, WINDSHIELD_VS, WINDSHIELD_FS, 'windshield'),
+    car:        new Program(gl, CAR_VS, CAR_FS, 'car'),
     shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
     shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
     shCar:    new Program(gl, SHADOW_CAR_VS, SHADOW_FS, 'sh-car'),
@@ -10707,6 +11365,7 @@ function bootBeiyiGame() {
   };
   const tShadow = makeShadowTarget(gl, 1024);
   const tMirror = makeTarget(gl, 512, 160, useHDR, true);
+  const tRoadMirror = makeTarget(gl, 384, 216, useHDR, true);
   const tEnvCube = makeEnvCube(gl, 64, useHDR);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
@@ -10959,7 +11618,9 @@ function bootBeiyiGame() {
   function drawRain(dt, rainLevel, isFirstPerson, isMoto) {
     if (!rainCanvas || !rainCtx) return;
     const showHelmetFrame = isFirstPerson && isMoto && gamePhase === 'playing';
-    if (rainLevel <= 0.02 && !showHelmetFrame && wiperPhase <= 0.001) {
+    // Enclosed car/SUV/truck 1st-person now renders true 3D curved GPU windshield + 3D GPU wipers (Strada cockpit-weather.js)!
+    // Keep 2D rain-canvas strictly for motorcycle/scooter helmet visor + gloved wipe and exterior 3D rain streaks!
+    if ((isFirstPerson && !isMoto) || photoMode || (rainLevel <= 0.02 && !showHelmetFrame)) {
       if (rainCanvas.style.display !== 'none') rainCanvas.style.display = 'none';
       return;
     }
@@ -10968,8 +11629,8 @@ function bootBeiyiGame() {
     rainCtx.clearRect(0, 0, w, h);
     const speedKmh = Math.abs(phys.v) * 3.6;
 
-    // ===== MODE A: ENCLOSED CAR / SUV / TRUCK FIRST-PERSON (STRICTLY CLIPPED TO WINDSHIELD GLASS!) =====
-    if (isFirstPerson && !isMoto && lastWindshieldPoly) {
+    // ===== MODE A: LEGACY 2D FALLBACK (DISABLED WHEN 3D GPU WINDSHIELD ACTIVE) =====
+    if (false && isFirstPerson && !isMoto && lastWindshieldPoly) {
       const [tl, tr, br, bl] = lastWindshieldPoly;
       rainCtx.save();
       rainCtx.beginPath();
@@ -11241,12 +11902,30 @@ function bootBeiyiGame() {
 
   let tScene = null, tBloom1 = null, tBloom2 = null;
   let curW = 0, curH = 0;
+  let renderScale = 1.0;
+  let emaFrameMs = 16.6;
+  let scaleAdaptCd = 0;
+  let photoMode = false;
+  const photoCfg = { yaw: 0.68, pitch: 0.16, dist: 5.4, fov: 42, aperture: 0.48, focusDist: 5.5, dragging: false, lastX: 0, lastY: 0 };
+  let roadMirReady = false;
+  let roadMirFrame = 0;
+  let wiperCycle = 0;
+  const roadMirProjM = new Float32Array(16);
+  const roadMirViewM = new Float32Array(16);
+  const roadMirVpM   = new Float32Array(16);
+  const roadMirInvM  = new Float32Array(16);
   function ensureTargets() {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const cssW = Math.max(320, Math.floor(canvas.clientWidth));
     const cssH = Math.max(200, Math.floor(canvas.clientHeight));
-    const w = Math.max(320, Math.floor(cssW * dpr));
-    const h = Math.max(200, Math.floor(cssH * dpr));
+    // Strada fidelity.js adaptive pixel budget: cap high-DPI mobile screens (~1.28MP) and scale smoothly while driving,
+    // snapping cleanly back to 100% native sharpness when parked, in Garage, or in Photo Mode!
+    const isCoarse = matchMedia('(pointer: coarse)').matches;
+    const pixelCap = isCoarse ? 1280000 : 2560000;
+    const maxScale = Math.sqrt(pixelCap / Math.max(1, cssW * cssH));
+    const effScale = Math.min(dpr, maxScale) * renderScale;
+    const w = Math.max(320, Math.floor(cssW * effScale));
+    const h = Math.max(200, Math.floor(cssH * effScale));
     if (rainCanvas && (rainCanvas.width !== cssW || rainCanvas.height !== cssH)) {
       rainCanvas.width = cssW;
       rainCanvas.height = cssH;
@@ -11255,7 +11934,7 @@ function bootBeiyiGame() {
     curW = w; curH = h;
     canvas.width = w; canvas.height = h;
     freeTarget(gl, tScene); freeTarget(gl, tBloom1); freeTarget(gl, tBloom2);
-    tScene  = makeTarget(gl, w, h, useHDR, true);
+    tScene  = makeTarget(gl, w, h, useHDR, true, true);
     tBloom1 = makeTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), useHDR, false);
     tBloom2 = makeTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), useHDR, false);
   }
@@ -11891,9 +12570,13 @@ function bootBeiyiGame() {
             const vTowardNpc = phys.v * pDir * (-sSign);
             if (vTowardNpc > 0) {
               const npcAlongPlayer = tc.speed * dir * pDir;
-              if (vTowardNpc - Math.max(0, npcAlongPlayer) > 5.0) {
-                phys.camShake = Math.min(0.32, phys.camShake + 0.14);
+              const relImpactV = vTowardNpc - Math.max(0, npcAlongPlayer);
+              if (relImpactV > 4.2) {
+                phys.camShake = Math.min(0.35, phys.camShake + Math.min(0.24, relImpactV * 0.022));
                 phys._emitSparks(0);
+                const locZ = npcAheadOfPlayer ? (phys.spec.halfL * 0.92) : (-phys.spec.halfL * 0.92);
+                const locX = Math.max(-phys.spec.halfW, Math.min(phys.spec.halfW, (tc.d - phys.d) * pDir * 0.65));
+                phys.registerImpact(locX, 0.58, locZ, relImpactV, false);
               }
               phys.v = npcAheadOfPlayer
                 ? Math.min(phys.v, Math.max(0, npcAlongPlayer))
@@ -11903,9 +12586,13 @@ function bootBeiyiGame() {
           } else {
             // Pure gentle side-brush: tight mirror-clearance slide without launching sideways
             const dSign = dxD >= 0 ? 1 : -1;
+            const pDir = phys.dir || 1;
             phys.d = tc.d + dSign * (sumW + 0.02);
             phys.clampToWalls();
             phys._syncPose();
+            if (Math.abs(phys.v) > 6.5) {
+              phys.registerImpact(-dSign * pDir * phys.spec.halfW * 0.92, 0.56, phys.spec.halfL * 0.25, Math.abs(phys.v) * 0.24, true);
+            }
             phys.v *= 0.96;
           }
         }
@@ -13212,17 +13899,22 @@ function bootBeiyiGame() {
     }
     if (!e.repeat) {
       if (k === 'Escape') {
-        if (lightboxOpen) closeLightbox();
+        if (photoMode) setPhotoMode(false);
+        else if (lightboxOpen) closeLightbox();
         else if (photoModalOpen) closePhotoModal();
         else if (menuOpen) { menuOpen = false; resetConfirmArmed = false; syncUI(); }
         else if (gamePhase === 'playing') { menuOpen = true; clearAllTouchState(); syncUI(); }
         else if (gamePhase === 'menu' && menuSub !== 'home') { menuSub = 'home'; garagePreview = 'ext'; sceneDirty = true; syncUI(); }
       }
       if (gamePhase === 'playing' && !menuOpen) {
-        if (k === 'KeyC') { setCam(camMode + 1); }
-        if (k === 'KeyI') { toggleWiper(); }
-        if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
-        if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+        if (k === 'KeyP') { setPhotoMode(!photoMode); }
+        if (!photoMode) {
+          if (k === 'KeyC') { setCam(camMode + 1); }
+          if (k === 'KeyI') { toggleWiper(); }
+          if (k === 'KeyR') { repairVehicle(); }
+          if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
+          if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+        }
       } else if (gamePhase === 'menu') {
         if (k === 'Enter') { startDriveFromMenu(); }
         if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
@@ -13245,6 +13937,116 @@ function bootBeiyiGame() {
     audio.setHorn(false, phys.spec.audioType);
     clearAllTouchState();
   });
+
+  // ===== v31.0: REPAIR & CINEMATIC PHOTO MODE (360° ORBIT + APERTURE BOKEH + PNG EXPORT) =====
+  const elDmgPill = document.getElementById('damage-pill');
+  const elDmgText = document.getElementById('damage-pill-text');
+  const elPhotoBar = document.getElementById('photo-bar');
+  const elBtnPhotoMode = document.getElementById('btn-photo-mode');
+  const elPbFov = document.getElementById('pb-fov'), elPbFovV = document.getElementById('pb-fov-v');
+  const elPbAp  = document.getElementById('pb-ap'),  elPbApV  = document.getElementById('pb-ap-v');
+  const elPbFoc = document.getElementById('pb-foc'), elPbFocV = document.getElementById('pb-foc-v');
+
+  function repairVehicle() {
+    phys.repair();
+    sceneDirty = true;
+    syncDamagePill();
+  }
+  function syncDamagePill() {
+    if (!elDmgPill || !elDmgText) return;
+    const flatLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+    const flats = (phys.tyreFlat || []).map((f, i) => f ? flatLabels[i] : null).filter(Boolean);
+    const leaks = (phys.tyreLeak || []).map((l, i) => (!phys.tyreFlat?.[i] && l > 0.01) ? flatLabels[i] : null).filter(Boolean);
+    const damaged = (phys.bodyWear || 0) > 0.14 || (phys.glassCrack || 0) > 0.08 || flats.length > 0 || leaks.length > 0;
+    const show = gamePhase === 'playing' && !menuOpen && !photoMode && damaged;
+    elDmgPill.classList.toggle('show', show);
+    if (!show) return;
+    if (flats.length > 0) elDmgText.textContent = `⚠ ${flats.join('、')}爆胎！操駕受阻`;
+    else if (leaks.length > 0) elDmgText.textContent = `⚠ ${leaks.join('、')}胎壓洩漏中`;
+    else if ((phys.glassCrack || 0) > 0.08) elDmgText.textContent = '⚠ 前擋玻璃龜裂 / 車體受損';
+    else elDmgText.textContent = `⚠ 車身鈑金刮傷 (${Math.round((phys.bodyWear || 0) * 100)}%)`;
+  }
+  elDmgPill?.addEventListener('click', (e) => { e.stopPropagation(); repairVehicle(); });
+
+  function syncPhotoUI() {
+    document.body.classList.toggle('in-photo', photoMode);
+    elPhotoBar?.classList.toggle('show', photoMode);
+    if (elPbFovV) elPbFovV.textContent = `${Math.round(photoCfg.fov)}°`;
+    if (elPbApV) {
+      const fNum = photoCfg.aperture < 0.04 ? 'f/16' : `f/${(1.4 + (1.0 - photoCfg.aperture) * 7.6).toFixed(1)}`;
+      elPbApV.textContent = fNum;
+    }
+    if (elPbFocV) elPbFocV.textContent = `${photoCfg.focusDist.toFixed(1)}m`;
+    syncDamagePill();
+  }
+  function setPhotoMode(on) {
+    const next = !!on && gamePhase === 'playing';
+    if (next === photoMode) return;
+    photoMode = next;
+    if (photoMode) {
+      clearAllTouchState();
+      // Snap back to 100% native resolution immediately for razor-sharp photographs!
+      renderScale = 1.0;
+      ensureTargets();
+    }
+    sceneDirty = true;
+    syncPhotoUI();
+  }
+  elBtnPhotoMode?.addEventListener('click', (e) => { e.stopPropagation(); setPhotoMode(!photoMode); });
+  document.getElementById('pb-exit')?.addEventListener('click', () => setPhotoMode(false));
+  document.getElementById('pb-reset')?.addEventListener('click', () => {
+    Object.assign(photoCfg, { yaw: 0.68, pitch: 0.16, dist: 5.4, fov: 42, aperture: 0.48, focusDist: 5.5 });
+    if (elPbFov) elPbFov.value = '42';
+    if (elPbAp)  elPbAp.value = '48';
+    if (elPbFoc) elPbFoc.value = '55';
+    sceneDirty = true;
+    syncPhotoUI();
+  });
+  document.getElementById('pb-weather')?.addEventListener('click', () => {
+    timeIdx = (timeIdx + 1) % TIME_MODES.length;
+    sceneDirty = true;
+    syncUI();
+  });
+  document.getElementById('pb-save')?.addEventListener('click', () => {
+    try {
+      audio.playShutter();
+      const a = document.createElement('a');
+      a.download = `beiyi_gtr_photo_${Date.now()}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    } catch {}
+  });
+  elPbFov?.addEventListener('input', () => { photoCfg.fov = +elPbFov.value; sceneDirty = true; syncPhotoUI(); });
+  elPbAp?.addEventListener('input',  () => { photoCfg.aperture = (+elPbAp.value) / 100; sceneDirty = true; syncPhotoUI(); });
+  elPbFoc?.addEventListener('input', () => { photoCfg.focusDist = (+elPbFoc.value) / 10; sceneDirty = true; syncPhotoUI(); });
+
+  // 360° Drag Orbit & Wheel Zoom on canvas while in Photo Mode
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!photoMode) return;
+    photoCfg.dragging = true;
+    photoCfg.lastX = e.clientX;
+    photoCfg.lastY = e.clientY;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!photoMode || !photoCfg.dragging) return;
+    const dx = e.clientX - photoCfg.lastX;
+    const dy = e.clientY - photoCfg.lastY;
+    photoCfg.lastX = e.clientX;
+    photoCfg.lastY = e.clientY;
+    photoCfg.yaw -= dx * 0.0085;
+    photoCfg.pitch = Math.max(-0.04, Math.min(0.85, photoCfg.pitch + dy * 0.0065));
+    sceneDirty = true;
+  });
+  window.addEventListener('pointerup', () => { photoCfg.dragging = false; });
+  canvas.addEventListener('wheel', (e) => {
+    if (!photoMode) return;
+    e.preventDefault();
+    photoCfg.dist = Math.max(2.6, Math.min(14.0, photoCfg.dist + e.deltaY * 0.004));
+    photoCfg.focusDist = Math.max(2.0, Math.min(16.0, photoCfg.dist));
+    if (elPbFoc) elPbFoc.value = String(Math.round(photoCfg.focusDist * 10));
+    sceneDirty = true;
+    syncPhotoUI();
+  }, { passive: false });
 
   // ===== STATELESS HARDWARE MULTI-TOUCH ENGINE (Raw e.touches Scanner + Strict Non-Touch PointerId Fallback) =====
   // On touchscreens, EVERY touchstart/touchmove/touchend/touchcancel rebuilds control state directly from
@@ -14001,7 +14803,7 @@ function bootBeiyiGame() {
       gl.bindVertexArray(gpu.wideTerrain.vao);
       gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
 
-      P.road.use().set('uViewProj', envVpM);
+      P.road.use().set('uViewProj', envVpM).set('uHasRoadMir', 0.0);
       setCommonUniforms(P.road, tm, tSecNow, ePos, false);
       gl.bindVertexArray(gpu.road.vao);
       gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -14049,7 +14851,7 @@ function bootBeiyiGame() {
     getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
-    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity }; },
+    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity, photoMode }; },
     openMainMenu(sub = 'home') { openMainMenu(sub); },
     setGaragePreview(mode) { garagePreview = mode === 'cockpit' ? 'cockpit' : 'ext'; sceneDirty = true; syncUI(); },
     setSeat(patch) { Object.assign(seatCfg, patch); saveSeatCfg(); sceneDirty = true; syncUI(); },
@@ -14058,6 +14860,36 @@ function bootBeiyiGame() {
     startDrive() { startDriveFromMenu(); },
     glbReady() { return !!(fleet[0].glb && fleet[0].glb.ready); },
     glbTris() { return fleet[0].glb ? fleet[0].glb.tris : 0; },
+    setPhotoMode(on, cfg) {
+      if (cfg && typeof cfg === 'object') {
+        Object.assign(photoCfg, cfg);
+        if (elPbFov) elPbFov.value = String(Math.round(photoCfg.fov));
+        if (elPbAp)  elPbAp.value  = String(Math.round(photoCfg.aperture * 100));
+        if (elPbFoc) elPbFoc.value = String(Math.round(photoCfg.focusDist * 10));
+      }
+      setPhotoMode(on);
+      syncPhotoUI();
+      sceneDirty = true;
+    },
+    repair() { repairVehicle(); },
+    triggerImpact(lx, ly, lz, closingV = 14, scrape = false) {
+      phys.damageCooldown = 0;
+      phys.registerImpact(lx, ly, lz, closingV, scrape);
+      sceneDirty = true;
+      syncDamagePill();
+      return this.getDamageState();
+    },
+    getDamageState() {
+      return {
+        bodyWear: +(phys.bodyWear || 0).toFixed(3),
+        glassCrack: +(phys.glassCrack || 0).toFixed(3),
+        scrapeSide: phys.scrapeSide || 0,
+        tyrePressure: (phys.tyrePressure || [1, 1, 1, 1]).map(v => +v.toFixed(3)),
+        tyreFlat: [...(phys.tyreFlat || [false, false, false, false])],
+        hitSlots: (phys.hitSlots || [[0,0,0,0],[0,0,0,0]]).map(s => s.map(v => +v.toFixed(3))),
+      };
+    },
+    getRenderScale() { return +renderScale.toFixed(3); },
   };
 
   // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
@@ -14140,7 +14972,7 @@ function bootBeiyiGame() {
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 
-    P.road.use().set('uViewProj', mirVpM);
+    P.road.use().set('uViewProj', mirVpM).set('uHasRoadMir', 0.0);
     setCommonUniforms(P.road, tm, tSecNow, mEye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -14151,7 +14983,10 @@ function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', 0, 0, 0, 0)
+        .set('uDamageHit1', 0, 0, 0, 0)
+        .set('uDamageState', 0, 0, 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, mEye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 220) continue;
@@ -14176,6 +15011,97 @@ function bootBeiyiGame() {
         gl.drawElements(gl.TRIANGLES, tMesh.body.count, gl.UNSIGNED_INT, 0);
       }
     }
+  }
+
+  // Strada-style Planar Wet-Road Mirror Reflection Pass (renders sky + streetlights + buildings + trees + player vehicle!)
+  function renderRoadMirrorPass(eye, tgt, vFov, tm, tSecNow, drawPlayerCar, paint, vMesh) {
+    if (!tRoadMirror || !tRoadMirror.ok) { roadMirReady = false; return; }
+    const planeY = phys.pos[1] + 0.02;
+    const rEye = [eye[0], 2 * planeY - eye[1], eye[2]];
+    const rTgt = [tgt[0], 2 * planeY - tgt[1], tgt[2]];
+    const aspect = curW / curH;
+    perspective(roadMirProjM, vFov, aspect, 0.4, 2400);
+    lookAt(roadMirViewM, rEye, rTgt, [0, 1, 0]);
+    mul4(roadMirVpM, roadMirProjM, roadMirViewM);
+    invert4(roadMirInvM, roadMirVpM);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tRoadMirror.fb);
+    gl.viewport(0, 0, tRoadMirror.w, tRoadMirror.h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.depthMask(false);
+    P.sky.use().set('uInvViewProj', roadMirInvM);
+    setCommonUniforms(P.sky, tm, tSecNow, rEye, false);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+
+    P.prop.use().set('uViewProj', roadMirVpM);
+    setCommonUniforms(P.prop, tm, tSecNow, rEye, false);
+    for (const batch of gpu.props) {
+      if (!batch.instCount || batch.isBuilding) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+
+    P.building.use().set('uViewProj', roadMirVpM);
+    setCommonUniforms(P.building, tm, tSecNow, rEye, false);
+    for (const batch of gpu.props) {
+      if (!batch.instCount || !batch.isBuilding) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+
+    if (gpu.leafTex && gpu.foliage) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.leafTex);
+      P.leaf.use().set('uViewProj', roadMirVpM).set('uLeafTex', 0);
+      setCommonUniforms(P.leaf, tm, tSecNow, rEye, false);
+      for (const batch of gpu.foliage) {
+        if (!batch.instCount) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+      }
+    }
+
+    if (drawPlayerCar && vMesh) {
+      P.car.use()
+        .set('uViewProj', roadMirVpM)
+        .set('uPos', phys.pos[0], phys.pos[1], phys.pos[2])
+        .set('uRot', phys.rotMat3)
+        .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
+        .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
+        .set('uWheelPiv', 0, 0, 0, 0)
+        .set('uWheelSpin', 0, 0)
+        .set('uMirrorX', 1.0)
+        .set('uSteerPiv', 0, 0, 0, 0)
+        .set('uSteerRot', 0.0)
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', phys.hitSlots[0][0], phys.hitSlots[0][1], phys.hitSlots[0][2], phys.hitSlots[0][3])
+        .set('uDamageHit1', phys.hitSlots[1][0], phys.hitSlots[1][1], phys.hitSlots[1][2], phys.hitSlots[1][3])
+        .set('uDamageState', phys.bodyWear || 0, phys.glassCrack || 0, phys.scrapeSide || 0, 0);
+      setCommonUniforms(P.car, tm, tSecNow, rEye, false);
+      if (vMesh.glb && vMesh.glb.ready) {
+        vMesh.glb.render(P.car, {
+          wheelSpin: phys.wheelSpin,
+          steer: phys.steer,
+          mirrorX: seatCfg.driveSide || 1,
+          skipWindshield: false,
+          interiorOnly: false,
+        });
+      } else {
+        gl.bindVertexArray(vMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    roadMirReady = true;
   }
 
   function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0, drawCockpit = false) {
@@ -14242,7 +15168,16 @@ function bootBeiyiGame() {
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 
-    P.road.use().set('uViewProj', vpM);
+    const useRoadMir = !!(roadMirReady && tRoadMirror && tRoadMirror.ok && tm.wet > 0.24);
+    if (useRoadMir) {
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, tRoadMirror.tex);
+    }
+    P.road.use()
+      .set('uViewProj', vpM)
+      .set('uRoadMirror', 9)
+      .set('uRoadMirVP', roadMirVpM)
+      .set('uHasRoadMir', useRoadMir ? 1.0 : 0.0);
     setCommonUniforms(P.road, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -14312,7 +15247,10 @@ function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', phys.hitSlots[0][0], phys.hitSlots[0][1], phys.hitSlots[0][2], phys.hitSlots[0][3])
+        .set('uDamageHit1', phys.hitSlots[1][0], phys.hitSlots[1][1], phys.hitSlots[1][2], phys.hitSlots[1][3])
+        .set('uDamageState', phys.bodyWear || 0, phys.glassCrack || 0, phys.scrapeSide || 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       if (vMesh.glb && vMesh.glb.ready) {
         vMesh.glb.render(P.car, {
@@ -14344,7 +15282,10 @@ function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', 0, 0, 0, 0)
+        .set('uDamageHit1', 0, 0, 0, 0)
+        .set('uDamageState', 0, 0, 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 420) continue;
@@ -14492,7 +15433,10 @@ function bootBeiyiGame() {
             .set('uPos', ckCarX, ckCarY, ckCarZ)
             .set('uRot', trafficRotM)
             .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
-            .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2]);
+            .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
+            .set('uDamageHit0', 0, 0, 0, 0)
+            .set('uDamageHit1', 0, 0, 0, 0)
+            .set('uDamageState', 0, 0, 0, 0);
           setCommonUniforms(P.car, tm, tSecNow, eye);
           vMesh.glb.render(P.car, {
             wheelSpin: phys.wheelSpin,
@@ -14547,6 +15491,31 @@ function bootBeiyiGame() {
           gl.bindVertexArray(ck.shifter.vao);
           gl.drawElements(gl.TRIANGLES, ck.shifter.count, gl.UNSIGNED_INT, 0);
         }
+
+        // 4) Strada-inspired 3D Curved Laminated Windshield Glazing + Synchronized GPU Wipers + Rain + Fissures!
+        if (!ck.isMoto && ck.glassMesh && ck.glassMesh.count > 0) {
+          const wAct = (wiperMode > 0 || wiperPhase > 0.01) ? 1.0 : 0.0;
+          const wHalf = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * wiperPhase))) / (Math.PI * 2);
+          wiperCycle = wiperDir > 0 ? wHalf : (1.0 - wHalf);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          P.windshield.use()
+            .set('uViewProj', ckVpM)
+            .set('uCamPos', eye[0], eye[1], eye[2])
+            .set('uFwd', fx, fy, fz)
+            .set('uRight', rx, ry, rz)
+            .set('uUp', ux, uy, uz)
+            .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
+            .set('uMirrorX', mirrorX)
+            .set('uWiperState', wiperPhase, wiperCycle, dynRain, tSecNow)
+            .set('uGlassMeta', Math.min(1.0, Math.abs(phys.v) / 36.0), phys.glassCrack || 0.0, wAct, ck.glassMesh.aspect || 2.2);
+          setCommonUniforms(P.windshield, tm, tSecNow, eye, false);
+          gl.bindVertexArray(ck.glassMesh.vao);
+          gl.drawElements(gl.TRIANGLES, ck.glassMesh.count, gl.UNSIGNED_INT, 0);
+          gl.depthMask(true);
+          gl.disable(gl.BLEND);
+        }
       }
     }
 
@@ -14586,11 +15555,16 @@ function bootBeiyiGame() {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tScene.tex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tBloom1.tex);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tBloom2.tex);
+    if (tScene.depthTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, tScene.depthTex);
+    }
 
     const speedBlur = Math.max(0, (Math.abs(phys.v) - 24) / 48) * 0.022 * blurMul;
     const rainWindSlant = -0.14 - phys.steer * 0.22;
+    const dofBokeh = (photoMode && tScene.depthTex) ? photoCfg.aperture : 0.0;
     P.post.use()
-      .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2)
+      .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2).set('uDepthTex', 3)
       .set('uExposure', tm.exposure * expMul)
       .set('uBloomK', tm.bloomK)
       .set('uSpeedBlur', speedBlur)
@@ -14598,7 +15572,8 @@ function bootBeiyiGame() {
       .set('uSunScreen', sunU, sunV, sunFacing, tm.veil ?? 0.5)
       .set('uSunVeilCol', tm.veilCol[0], tm.veilCol[1], tm.veilCol[2])
       .set('uTime', tSecNow)
-      .set('uRainCfg', dynRain, aspect, rainWindSlant, Math.min(2.0, Math.abs(phys.v) * 0.036));
+      .set('uRainCfg', dynRain, aspect, rainWindSlant, Math.min(2.0, Math.abs(phys.v) * 0.036))
+      .set('uPhotoDof', dofBokeh, photoCfg.focusDist, 0.28, 36000.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -14611,8 +15586,23 @@ function bootBeiyiGame() {
     stepDynamicWeather(rawDt, tm);
     const effRain = dynRain;
     const inMenuShowroom = (gamePhase === 'menu' || gamePhase === 'loading');
-    const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen);
+    const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen || photoMode);
     stepWipers(isPaused ? 0 : rawDt, effRain, phys.spec.isMoto);
+
+    // Strada-style Adaptive Dynamic Resolution Controller (keeps smooth FPS while driving, 100% native when parked/Menu/Photo Mode!)
+    emaFrameMs = emaFrameMs * 0.92 + (rawDt * 1000) * 0.08;
+    scaleAdaptCd = Math.max(0, scaleAdaptCd - rawDt);
+    if (inMenuShowroom || photoMode || isPaused || Math.abs(phys.v) < 1.2) {
+      if (renderScale < 0.999) { renderScale = 1.0; sceneDirty = true; }
+    } else if (scaleAdaptCd <= 0) {
+      if (emaFrameMs > 28 && renderScale > 0.75) {
+        renderScale = Math.max(0.74, +(renderScale - 0.05).toFixed(2));
+        scaleAdaptCd = 0.55;
+      } else if (emaFrameMs < 19 && renderScale < 1.0) {
+        renderScale = Math.min(1.0, +(renderScale + 0.04).toFixed(2));
+        scaleAdaptCd = 0.70;
+      }
+    }
 
     if (inMenuShowroom) {
       tSec += rawDt;
@@ -14620,6 +15610,7 @@ function bootBeiyiGame() {
       ensureTargets();
     } else if (isPaused) {
       updateHUD(rawDt);
+      syncDamagePill();
       ensureTargets();
       if (!sceneDirty) return;
       sceneDirty = false;
@@ -14641,8 +15632,10 @@ function bootBeiyiGame() {
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
-      audio.update(phys, effRain);
+      const insideCabinAudio = !phys.spec.isMoto && !phys.finished && camMode === 1;
+      audio.update(phys, effRain, insideCabinAudio);
       updateHUD(rawDt);
+      syncDamagePill();
       ensureTargets();
     }
 
@@ -14656,14 +15649,29 @@ function bootBeiyiGame() {
     const accelBack  = Math.max(-0.32, Math.min(1.15, accelG * surgeScale));
     const accelFov   = Math.max(-1.8,  Math.min(7.5,  accelG * surgeScale * 5.8));
 
-    const shakeX = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
-    const shakeY = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeX = (inMenuShowroom || photoMode) ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeY = (inMenuShowroom || photoMode) ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
     const isGarageCockpit = (gamePhase === 'menu' && menuSub === 'garage' && garagePreview === 'cockpit');
-    const useCockpitCam = isGarageCockpit || (!inMenuShowroom && !phys.finished && camMode === 1);
+    const useCockpitCam = !photoMode && (isGarageCockpit || (!inMenuShowroom && !phys.finished && camMode === 1));
 
     let fovDeg;
     let camUp = [0, 1, 0];
-    if (inMenuShowroom && !isGarageCockpit) {
+    if (photoMode) {
+      // Strada-inspired Free-Orbit Cinematic Photo Mode Camera (360° orbit + pitch + zoom + Bokeh DOF!)
+      const cosP = Math.cos(photoCfg.pitch), sinP = Math.sin(photoCfg.pitch);
+      const ox = (Math.cos(photoCfg.yaw) * phys.fwd[0] + Math.sin(photoCfg.yaw) * phys.right[0]) * cosP;
+      const oz = (Math.cos(photoCfg.yaw) * phys.fwd[2] + Math.sin(photoCfg.yaw) * phys.right[2]) * cosP;
+      const tgtH = sp.halfL > 3.0 ? 1.55 : (sp.isMoto ? 0.82 : 0.88);
+      camTgt[0] = phys.pos[0];
+      camTgt[1] = phys.pos[1] + tgtH;
+      camTgt[2] = phys.pos[2];
+      camEye[0] = camTgt[0] + ox * photoCfg.dist;
+      camEye[1] = camTgt[1] + sinP * photoCfg.dist + 0.12;
+      camEye[2] = camTgt[2] + oz * photoCfg.dist;
+      const groundH = world.sampleLocalHeight(camEye[0], camEye[2]);
+      if (groundH > 0 && camEye[1] < groundH + 0.52) camEye[1] = groundH + 0.52;
+      fovDeg = photoCfg.fov;
+    } else if (inMenuShowroom && !isGarageCockpit) {
       // Live 3D Racing Showroom Orbit Camera around the player's chosen car on Beiyi Highway!
       const orbitR = sp.halfL > 3.0 ? 10.6 : (sp.isMoto ? 4.6 : 6.1);
       const orbitH = sp.halfL > 3.0 ? 3.2 : (sp.isMoto ? 1.55 : 1.78);
@@ -14871,9 +15879,17 @@ function bootBeiyiGame() {
       cockpit3D.updateCluster(phys, now);
       renderMirrorPass(camEye, tm, tSec);
     }
-    const drawPlayer = (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = photoMode || (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    if (tm.wet > 0.24) {
+      roadMirFrame++;
+      if (!roadMirReady || photoMode || Math.abs(phys.v) < 6.0 || (roadMirFrame % 2 === 0)) {
+        renderRoadMirrorPass(camEye, camTgt, vFovRad, tm, tSec, drawPlayer, paint, vMesh);
+      }
+    } else {
+      roadMirReady = false;
+    }
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
-    // Draw windshield-clipped rain + wipers / helmet-visor rain AFTER cockpit projection is updated!
+    // Draw helmet-visor rain & exterior droplets (enclosed cars use 3D GPU P.windshield in Pass 1.5!)
     drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
     // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up

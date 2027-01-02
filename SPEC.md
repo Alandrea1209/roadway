@@ -1,7 +1,7 @@
 # 《台9線 北宜公路 3D 山道駕駛模擬器（Roadway）》產品與技術規格書
 
-> **基準版本**：`v30.0`（主角跑車正式升級為 1:1 實車比例 **Nissan GT-R R35 NISMO `.glb`** 模型＋純原生零依賴 WebGL 2 GLB 載入器＋**車外與第一人稱內裝 100% 統一實車座艙**，含可即時轉動 R35 NISMO 麂皮三幅方向盤、紅底轉速儀表＋Polyphony Digital GT-R MFD 動態遙測螢幕、左/中/右即時後照鏡、左右駕無縫鏡像與擋風玻璃雨刷精準裁切）  
-> **最後更新**：2026-12-31  
+> **基準版本**：`v31.0`（完整融合 **Strada** ＋ **Low Sun** 五大缺口架構：3D 曲面膠合前擋玻璃＋GPU 雙雨刷刮水／龜裂網、即時碰撞鈑金凹折＋露鋁刮傷＋四輪獨立胎壓／爆胎物理＋`R` 鍵瞬修、濕地平面積水鏡射 `tRoadMirror`＋細緻柏油／剝落標線／落葉漂移帶、座艙封閉空間聲學濾波＋爆胎橡膠拍打擬音、以及動態像素預算自適應解析度＋`P` 鍵 360° 電影級 16-tap Bokeh 景深拍照模式）  
+> **最後更新**：2027-01-02  
 > **專案路徑**：`/home/antigravity/beiyi-touge/`  
 > **線上遊玩網址**：https://alandrea1209.github.io/roadway/  
 > **GitHub 儲存庫**：https://github.com/Alandrea1209/roadway
@@ -495,7 +495,7 @@ git push origin main
 - ~~1. **`bigtruck` 3D 座艙鍵名對齊**~~ → ✅ **`v25` 已修復**（`src/cockpit3d.js` 已改為 `'bigtruck'` 並加入高聳貨車外後視鏡與平頭中控）。
 - ~~4. **石牌段與雙路線遠景開放資料核對**~~ → ✅ **`v25` 已完成**（雙路線皆已接入 NLSC 近景 `landPngB64` ＋ 30km 遠景 `wideLandPngB64` ＋ 蘭陽夜景燈海 ＋ 翡翠水庫遠景 ＋ 警政署 7320 即時測速核對 ＋ 設定頁授權標註）。
 1. **清理舊版 2D SVG 座艙模組**：`src/cockpits.js`（21 KB）已由 `cockpit3d.js` 取代，後續確認不需要退回 2D 座艙後可從 `index.html` / `main.js` / `bundle_html.py` 移除以節省打包體積。
-2. **擋風玻璃雨刷 3D 化**：切至真 3D 座艙後舊版 SVG 雨刷已隱藏，未來雨天模式可在 `cockpit3d.js` 加入 2 支真 3D 擺動雨刷。
+- ~~2. **擋風玻璃雨刷 3D 化**~~ → ✅ **`v31.0` 已完成**（所有封閉車室載具皆改以 3D 曲面膠合玻璃網格 `ck.glassMesh` ＋ `WINDSHIELD_VS`/`WINDSHIELD_FS` GPU 同步雙雨刷與刮水扇區即時繪製）。
 
 ### 12.2 建議後續擴充方向（Roadmap）
 - **實景 3D 建模進階升級（`v26` 建議優先，見第 4.5 節）**：
@@ -560,6 +560,24 @@ git push origin main
      - 右半圖集（`matId = 10`）：**經典 Polyphony Digital GT-R 中控 MFD**（即時渦輪增壓錶、油門開度、ATTESA E-TS AWD 前後扭力分配、油水溫與動態 G 值儀）。
      - 左／中／右即時後照鏡完全齊平於 R35 GLB 原生後視鏡框內，並支援左駕（`uMirrorX = +1`）／右駕（`uMirrorX = -1`）鏡像且螢幕文字自動維持由左至右正向可讀、雨刷與雨滴嚴格裁切於 R35 前擋內框。
    - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.45 MB < 2.0 MB**）注入 `window.__BEIYI_STANDALONE__ = true` 自動回退純程式網格，維持 `0` 主控台錯誤。
+
+### 11.3 v31.0 Strada ＋ Low Sun 融合五大核心架構升級規格
+
+1. **3D 曲面膠合前擋玻璃 ＋ GPU 同步雙雨刷 ＋ 儀表反光 ＋ 蜘蛛網裂紋（`src/cockpit3d.js` + `src/shaders.js` `WINDSHIELD_VS`/`WINDSHIELD_FS`）**：
+   - `buildCurvedWindshieldMesh(gl, ws)` 依各封閉載具（`jdm`、`jdm_r35`、`suv`、`truck`、`dump`、`bigtruck`）真實前擋四角建立 `16×10` 帶 `2.6cm` 弧度之 3D 膠合前擋網格（`ck.glassMesh`，`Uint32Array` 索引），於 Pass 1.5 結尾啟用 Alpha 混合精準繪製於車室內框（零滲漏至儀表台或 A 柱；機車安全帽面罩與車外雨絲仍保留 `drawRain` 2D 層）。
+   - `WINDSHIELD_FS` 採 Strada 物理著色：四周黑色陶瓷網點邊框（frit）、頂部藍綠遮陽漸層條、晴天中控台冷氣出風口內側反光、雙支 GPU 同步實體雨刷臂＋與 `wiperCycle` 1:1 數學對齊的 `wipeArc()` 刮淨清晰扇區、隨車速由重力下流轉為氣流上滑的雙層光學水珠（`glassDrops`），以及重擊碰撞即時生成的蜘蛛網狀前擋龜裂紋。
+2. **即時鈑金塑性凹折 ＋ 露鋁底漆刮傷 ＋ 四輪獨立胎壓／爆胎物理 ＋ `R` 鍵瞬修（`src/physics.js` + `CAR_VS`/`CAR_FS` + `index.html`）**：
+   - `VehiclePhysics` 新增 `registerImpact()` 與 `repair()`，紀錄雙碰撞槽位 `hitSlots[0..1]`、`bodyWear`、`glassCrack`、`scrapeSide` 與四輪獨立 `tyrePressure[4]` / `tyreLeak[4]` / `tyreFlat[4]`。撞擊護欄或對向車流時觸發緩慢漏氣，高側向 G 過彎可演變為側壁爆胎，產生單側方向盤拉偏、滾阻上升與底盤震動；畫面頂部顯示可點擊紅底警示膠囊 `#damage-pill`（按 `R` 或點擊立即修復）。
+   - `CAR_VS` 以 `applyDent()` 對受撞區域頂點做實時塑性凹陷與法線重算（自動排除車輪與方向盤），`CAR_FS` 於受創處疊加底漆刮痕、金屬裸鋁反光與車外前擋蜘蛛網龜裂；NPC 車流與後照鏡通道自動歸零傷害 Uniform 以避免狀態污染。
+3. **濕地平面積水鏡射（`tRoadMirror`）＋ Strada 細節柏油／護欄反光導標／路肩落葉帶（`src/main.js` + `ROAD_FS` + `src/road_world.js`）**：
+   - 新增 `384×216` 濕地平面反射通道 `renderRoadMirrorPass()`（`TEXTURE9` / `uRoadMirror`），於雨天／濕地（`tm.wet > 0.24`）以路面高度鏡像相機渲染天空、路燈、建築、樹冠與玩家車輛，於 `ROAD_FS` 依積水厚度與菲涅耳係數與環境立方體貼圖平滑融合（高速行駛每 2 幀更新一次兼顧 FPS）。
+   - 升級 `ROAD_FS` 多尺度骨材顆粒、雙輪轍拋光暗帶、路肩沙礫、抗鋸齒（`fwidth`）微剝落熱塑標線、以及每 `8m` 紅／琥珀雙色護欄反光導標；`src/road_world.js` 沿雙側路緣（`±3.72..4.24m`）批次實例化金褐色山道落葉堆（`fallenLeaves`）。
+4. **座艙封閉空間聲學濾波 ＋ 爆胎橡膠拍打擬音（`src/audio.js`）**：
+   - `AudioEngine` 新增封閉車室聲學濾波鏈（`cabinLP` 玻璃高頻衰減＋`3.71ms / 8.43ms` 左右聲道車室早期反射延遲 `cabinRefGain`），進入封閉載具第一人稱時自動切換真實車室音場（機車與車外維持開闊直達聲）；爆胎後依 `phys.wheelSpin` 轉速頻率即時合成「啪啪啪」橡膠拍地擬音（`flapFilter` / `flapGain`）。
+5. **動態像素預算自適應解析度 ＋ `P` 鍵電影級 360° Bokeh 景深拍照模式（`src/glx.js` + `POST_FS` + `src/main.js` + `index.html`）**：
+   - `ensureTargets()` 引入 Strada 式像素上限預算（行動裝置 `1.28 MP`／桌機 `2.56 MP`）並以 EMA 幀耗時（`emaFrameMs`）於高速行駛時平滑調整 `renderScale`（`0.74..1.0`），停車／主選單／拍照模式瞬間還原 `1.0` 原生滿解析度；`tScene` 附加可讀 `DEPTH_COMPONENT24` 深度貼圖（`tScene.depthTex`）。
+   - 新增 `P` 鍵與頂欄 `📷` 拍照模式：暫停物理並隱藏全部駕駛 HUD／虛擬按鍵／小地圖／起跑燈，支援滑鼠拖曳 360° 環繞＋滾輪縮放、即時焦距 FOV／散景光圈（`f/1.4–f/16`）／對焦距離滑桿、切換天候、16-tap 黃金角深度感知 Bokeh 景深著色（`POST_FS` `uPhotoDof`，非拍照模式零耗損），並可一鍵下載無損 PNG 照片。
+   - 單檔離線版（`dist/beiyi_touge_standalone.html`，**1.50 MB / 1536.1 KB < 2.0 MB**）於主站與單檔模式皆通過無頭 Chrome 驗證（`MAIN_ERRORS: 0`、`STANDALONE_ERRORS: 0`）。
 
 ---
 

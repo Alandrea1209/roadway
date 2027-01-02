@@ -33,8 +33,84 @@ export class JdmPhysics {
     this.driftActive = false;
     this.driftScore = 0;
     this.v = Math.min(this.v, this.spec.maxSpeed);
+    this.repair();
     this.clampToWalls();
     this._syncPose();
+  }
+
+  repair() {
+    this.hitSlots = [[0, 0, 0, 0], [0, 0, 0, 0]];
+    this.bodyWear = 0;
+    this.glassCrack = 0;
+    this.scrapeSide = 0;
+    this.tyrePressure = [1, 1, 1, 1]; // [FL, FR, RL, RR]
+    this.tyreLeak = [0, 0, 0, 0];
+    this.tyreFlat = [false, false, false, false];
+    this.damageCooldown = 0;
+    this.lastImpactMsg = '';
+    this.lastImpactTimer = 0;
+  }
+
+  // Strada damage-core + Low Sun casse inspired plastic impact solver:
+  // Separates crush energy from sliding scrape, accumulates clamped panel creases, cracks windshield,
+  // and simulates per-wheel tyre punctures / slow leaks / sidewall blowouts!
+  registerImpact(localX, localY, localZ, closingSpeed, isScrape = false) {
+    const sp = this.spec;
+    if (this.damageCooldown > 0 && isScrape) return;
+    const load = Math.max(0, Math.min(48, closingSpeed));
+    if (load < 2.2 && !isScrape) return;
+
+    const u = Math.max(0, Math.min(1, (load - 2.0) / 18.0));
+    const sev = u * u * (3 - 2 * u);
+    const px = Math.max(-sp.halfW, Math.min(sp.halfW, localX));
+    const py = Math.max(0.28, Math.min(1.15, localY));
+    const pz = Math.max(-sp.halfL, Math.min(sp.halfL, localZ));
+
+    // Accumulate into closest existing crease slot or the weaker slot using asymptotic yieldToStop
+    let best = 0;
+    let d0 = this.hitSlots[0][3] > 0.01 ? Math.hypot(px - this.hitSlots[0][0], pz - this.hitSlots[0][2]) : 99;
+    let d1 = this.hitSlots[1][3] > 0.01 ? Math.hypot(px - this.hitSlots[1][0], pz - this.hitSlots[1][2]) : 99;
+    if (d0 < 0.85) best = 0;
+    else if (d1 < 0.85) best = 1;
+    else best = this.hitSlots[0][3] <= this.hitSlots[1][3] ? 0 : 1;
+
+    const slot = this.hitSlots[best];
+    const delta = sev * (isScrape ? 0.32 : 0.72);
+    const room = Math.max(0, 1.0 - slot[3]);
+    const nextSev = slot[3] + (delta <= 0.82 * room ? delta : room - (0.18 * room) ** 2 / (0.18 * room + delta - 0.82 * room));
+    slot[0] = slot[3] > 0.05 ? (slot[0] * 0.6 + px * 0.4) : px;
+    slot[1] = slot[3] > 0.05 ? (slot[1] * 0.6 + py * 0.4) : py;
+    slot[2] = slot[3] > 0.05 ? (slot[2] * 0.6 + pz * 0.4) : pz;
+    slot[3] = Math.min(1.0, nextSev);
+
+    this.bodyWear = Math.min(1.0, this.bodyWear + sev * (isScrape ? 0.24 : 0.42));
+    this.scrapeSide = Math.sign(px) || 1;
+    this.damageCooldown = isScrape ? 0.24 : 0.14;
+
+    // Hard frontal or corner hit cracks windshield glass (enclosed vehicles only!)
+    if (!sp.isMoto && load > 7.2 && pz > -0.2) {
+      const crackAdd = Math.min(0.65, (load - 7.0) * 0.052);
+      this.glassCrack = Math.min(1.0, this.glassCrack + crackAdd);
+    }
+
+    // Wheel-arch strike can puncture or immediately rupture that corner's tyre!
+    if (!sp.isMoto && Math.abs(px) > sp.halfW * 0.55) {
+      const isFront = pz >= 0;
+      const isRight = px >= 0;
+      const wIdx = (isFront ? 0 : 2) + (isRight ? 1 : 0);
+      const wLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+      if (load > 12.2 && !this.tyreFlat[wIdx]) {
+        this.tyrePressure[wIdx] = 0;
+        this.tyreLeak[wIdx] = 0;
+        this.tyreFlat[wIdx] = true;
+        this.lastImpactMsg = `⚠ ${wLabels[wIdx]}爆胎！按 R 修復`;
+        this.lastImpactTimer = 4.2;
+      } else if (load > 6.2 && !this.tyreFlat[wIdx] && this.tyreLeak[wIdx] < 0.04) {
+        this.tyreLeak[wIdx] = Math.min(0.14, this.tyreLeak[wIdx] + 0.045 + sev * 0.05);
+        this.lastImpactMsg = `⚠ ${wLabels[wIdx]}胎壓洩漏中！按 R 修復`;
+        this.lastImpactTimer = 3.6;
+      }
+    }
   }
 
   reset(startS = 24, dir = this.dir || 1) {
@@ -71,6 +147,7 @@ export class JdmPhysics {
     this.finished = false;
     this.topSpeed = 0;
     this.particles.length = 0;
+    this.repair();
     this.clampToWalls();
     this._syncPose();
   }
@@ -80,7 +157,10 @@ export class JdmPhysics {
     const sp = this.spec;
     const dir = this.dir || 1;
     const rf = w.sampleRoad(this.s, this.rf);
-    const wetGrip = 1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13;
+    this.damageCooldown = Math.max(0, (this.damageCooldown || 0) - dt);
+    this.lastImpactTimer = Math.max(0, (this.lastImpactTimer || 0) - dt);
+    const nFlat = this.tyreFlat ? this.tyreFlat.reduce((a, b) => a + (b ? 1 : 0), 0) : 0;
+    const wetGrip = (1.0 - Math.max(0, Math.min(1, rainLevel)) * 0.13) * Math.max(0.62, 1.0 - nFlat * 0.14);
 
     if (this.v > 0.5 && !this.finished && !input.launchHold) this.runTime += dt;
     this.driftBannerTimer = Math.max(0, this.driftBannerTimer - dt);
@@ -264,7 +344,8 @@ export class JdmPhysics {
     const brakeDecel = (this.brake * sp.brakeDecel + this.handbrake * (sp.isMoto ? 7.5 : 6.5)) * wetGrip;
     const engineBrake = (1.0 - this.throttle) * (0.52 + 0.55 * (gearRatio / 2.08)) * Math.min(1, absV / 3.5);
     const aeroDragK = sp.halfL > 3.0 ? 0.00165 : (sp.id === 'suv' || sp.id === 'truck' ? 0.00105 : (sp.isMoto ? 0.00056 : 0.00072));
-    const aeroRollingDrag = aeroDragK * this.v * this.v + (sp.halfL > 3.0 ? 0.34 : 0.24);
+    const flatDrag = nFlat * 1.45 * Math.min(1, absV / 3.0);
+    const aeroRollingDrag = aeroDragK * this.v * this.v + (sp.halfL > 3.0 ? 0.34 : 0.24) + flatDrag;
     // Heavy loaded gravel/box trucks feel real downhill momentum (+1) & uphill climb load (-1) on Beiyi's 9% slopes!
     const gravScale = sp.halfL > 3.0 ? 1.18 : 1.0;
     const gravAccel = -9.81 * (dir * rf.grade) * Math.cos(this.yawRel) * gravScale;
@@ -272,6 +353,25 @@ export class JdmPhysics {
     const steerTurnRate = (this.v / sp.wheelbase) * Math.tan(this.steer);
     const lateralG = Math.abs(this.v * steerTurnRate) / 9.81;
     const turnScrub = Math.min(1.8, lateralG * lateralG * 0.28);
+
+    // Independent 4-tire slow leak progression -> sidewall rupture under high cornering load!
+    if (!sp.isMoto && this.tyreLeak) {
+      const wLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+      for (let wi = 0; wi < 4; wi++) {
+        if (this.tyreLeak[wi] > 0 && !this.tyreFlat[wi]) {
+          const loadMul = 1.0 + lateralG * 1.6 + Math.min(1.5, absV * 0.04);
+          this.tyrePressure[wi] = Math.max(0, this.tyrePressure[wi] - this.tyreLeak[wi] * loadMul * dt);
+          if (this.tyrePressure[wi] <= 0.05 || (this.tyrePressure[wi] < 0.32 && lateralG > 0.72)) {
+            this.tyrePressure[wi] = 0;
+            this.tyreLeak[wi] = 0;
+            this.tyreFlat[wi] = true;
+            this.camShake = Math.min(0.45, this.camShake + 0.16);
+            this.lastImpactMsg = `⚠ ${wLabels[wi]}胎壁撕裂爆胎！按 R 修復`;
+            this.lastImpactTimer = 4.2;
+          }
+        }
+      }
+    }
 
     let accel = driveAccel + gravAccel - Math.sign(this.v) * (aeroRollingDrag + engineBrake + turnScrub);
     if (this.v > 0.2) {
@@ -308,12 +408,20 @@ export class JdmPhysics {
     const forwardV = this.v * Math.cos(this.yawRel);
     const roadTurnRate = forwardV * (dir * rf.k);
     const bankTurn = -(dir * rf.bank) * 0.10 * Math.min(1, absV / 14);
+    // Blown tire pulls vehicle subtly toward the damaged side & vibrates chassis!
+    let flatPull = 0;
+    if (nFlat > 0 && !sp.isMoto) {
+      const pullL = (this.tyreFlat[0] ? 1.0 : 0) + (this.tyreFlat[2] ? 0.5 : 0);
+      const pullR = (this.tyreFlat[1] ? 1.0 : 0) + (this.tyreFlat[3] ? 0.5 : 0);
+      flatPull = (pullR - pullL) * 0.14 * Math.min(1, absV / 10);
+      if (absV > 4.0) this.camShake = Math.max(this.camShake, Math.min(0.11, 0.035 * nFlat * Math.min(1, absV / 16)));
+    }
     const alignAssist = isReleasing
       ? -this.yawRel * Math.min(4.8, 2.4 + absV * 0.09)
       : (this.steer * this.yawRel < 0
           ? -this.yawRel * 1.45
           : (Math.abs(this.yawRel) > 0.22 && !this.driftActive ? -this.yawRel * 0.72 : 0));
-    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + alignAssist - roadTurnRate;
+    const yawRate = steerTurnRate + this.slip * 0.72 + bankTurn + flatPull + alignAssist - roadTurnRate;
     this.yawRel += yawRate * dt;
     this.yawRel = Math.max(-0.92, Math.min(0.92, this.yawRel));
 
@@ -333,6 +441,7 @@ export class JdmPhysics {
       const impactYaw = this.yawRel * driverSide;
       const steeringAway = this.steer * driverSide < -0.02;
       if (impactYaw > 0.01) {
+        const closingV = absV * Math.sin(Math.min(1.2, impactYaw));
         // Nose hitting wall: deflect smoothly away from wall so car unsticks cleanly
         this.yawRel = -driverSide * Math.min(0.08, Math.max(0.03, impactYaw * 0.25));
         this.v *= Math.max(0.60, 1.0 - Math.sin(impactYaw) * 0.28 - 0.08 * dt * 10);
@@ -343,6 +452,7 @@ export class JdmPhysics {
           this.scrape = 1.0;
           this.camShake = Math.min(0.4, this.camShake + 0.14);
           this._emitSparks(driverSide);
+          this.registerImpact(driverSide * sp.halfW * 0.92, 0.56, sp.halfL * 0.68, closingV + absV * 0.16, closingV < 4.5);
         }
       } else {
         // Car is already pointing parallel or AWAY from the wall:
@@ -352,6 +462,10 @@ export class JdmPhysics {
         }
         this.slip *= 0.65;
         this.d = side * maxD;
+        if (absV > 8.5) {
+          this.scrape = Math.max(this.scrape, 0.65);
+          this.registerImpact(driverSide * sp.halfW * 0.95, 0.54, -sp.halfL * 0.35, absV * 0.18, true);
+        }
       }
     }
 

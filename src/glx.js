@@ -62,11 +62,10 @@ function compile(gl, type, src, label) {
   return sh;
 }
 
-export function makeTarget(gl, w, h, hdr = true, withDepth = false) {
+export function makeTarget(gl, w, h, hdr = true, withDepth = false, depthTex = false) {
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
   const internal = hdr ? gl.RGBA16F : gl.RGBA8;
-  const type = hdr ? gl.HALF_FLOAT : gl.UNSIGNED_BYTE;
   gl.texStorage2D(gl.TEXTURE_2D, 1, internal, w, h);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -78,7 +77,17 @@ export function makeTarget(gl, w, h, hdr = true, withDepth = false) {
   gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
 
   let rb = null;
-  if (withDepth) {
+  let dTex = null;
+  if (withDepth && depthTex) {
+    dTex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, dTex);
+    gl.texStorage2D(gl.TEXTURE_2D, 1, gl.DEPTH_COMPONENT24, w, h);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.DEPTH_ATTACHMENT, gl.TEXTURE_2D, dTex, 0);
+  } else if (withDepth) {
     rb = gl.createRenderbuffer();
     gl.bindRenderbuffer(gl.RENDERBUFFER, rb);
     gl.renderbufferStorage(gl.RENDERBUFFER, gl.DEPTH_COMPONENT24, w, h);
@@ -86,7 +95,7 @@ export function makeTarget(gl, w, h, hdr = true, withDepth = false) {
   }
   const ok = gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE;
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-  return { fb, tex, rb, w, h, ok };
+  return { fb, tex, rb, depthTex: dTex, w, h, ok };
 }
 
 export function freeTarget(gl, t) {
@@ -94,6 +103,7 @@ export function freeTarget(gl, t) {
   gl.deleteTexture(t.tex);
   gl.deleteFramebuffer(t.fb);
   if (t.rb) gl.deleteRenderbuffer(t.rb);
+  if (t.depthTex) gl.deleteTexture(t.depthTex);
 }
 
 export function makeShadowTarget(gl, size = 1024) {

@@ -1,22 +1,22 @@
 // Main pure WebGL 2 engine loop, HDR post-processing, responsive portrait/landscape camera,
 // pro two-thumb analog touch steering + auto-gas, and minimalist JDM Touge HUD.
 
-import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20261231v32';
+import { Program, makeTarget, freeTarget, makeShadowTarget, makeEnvCube, ENV_CUBE_FACES, perspective, ortho, lookAt, mul4 } from './glx.js?v=20270102v33';
 import {
   SKY_VS, SKY_FS, OCEAN_VS, OCEAN_FS, TERRAIN_VS, TERRAIN_FS,
   ROAD_VS, ROAD_FS, PROP_VS, PROP_FS, BUILDING_VS, BUILDING_FS, LEAF_VS, LEAF_FS, CAR_VS, CAR_FS,
-  SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS,
+  SIGN_VS, DECAL_VS, SIGN_FS, DECAL_FS, COCKPIT_VS, COCKPIT_FS, WINDSHIELD_VS, WINDSHIELD_FS,
   SHADOW_STATIC_VS, SHADOW_INST_VS, SHADOW_CAR_VS, SHADOW_FS,
   FX_VS, FX_FS, FS_VS, BLOOM_DOWN_FS, POST_FS
-} from './shaders.js?v=20261231v32';
+} from './shaders.js?v=20270102v33';
 import { BEIYI_DATA } from './beiyi_data.js?v=20261230v27';
-import { BeiyiWorld } from './road_world.js?v=20261231v32';
-import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20261231v32';
-import { GlbCarModel } from './glb_car.js?v=20261231v32';
-import { JdmPhysics } from './physics.js?v=20261231v32';
-import { JdmAudio } from './audio.js?v=20261231v32';
+import { BeiyiWorld } from './road_world.js?v=20270102v33';
+import { createVehicleFleet, VEHICLE_SPECS } from './jdm_car.js?v=20270102v33';
+import { GlbCarModel } from './glb_car.js?v=20270102v33';
+import { JdmPhysics } from './physics.js?v=20270102v33';
+import { JdmAudio } from './audio.js?v=20270102v33';
 import { buildCockpitMarkup } from './cockpits.js';
-import { createCockpitFleet3D } from './cockpit3d.js?v=20261231v32';
+import { createCockpitFleet3D } from './cockpit3d.js?v=20270102v33';
 
 function invert4(out, m) {
   const m00=m[0],m01=m[1],m02=m[2],m03=m[3], m10=m[4],m11=m[5],m12=m[6],m13=m[7];
@@ -168,8 +168,9 @@ export function bootBeiyiGame() {
     leaf:     new Program(gl, LEAF_VS, LEAF_FS, 'leaf'),
     sign:     new Program(gl, SIGN_VS, SIGN_FS, 'sign'),
     decal:    new Program(gl, DECAL_VS, DECAL_FS, 'decal'),
-    cockpit:  new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
-    car:      new Program(gl, CAR_VS, CAR_FS, 'car'),
+    cockpit:    new Program(gl, COCKPIT_VS, COCKPIT_FS, 'cockpit'),
+    windshield: new Program(gl, WINDSHIELD_VS, WINDSHIELD_FS, 'windshield'),
+    car:        new Program(gl, CAR_VS, CAR_FS, 'car'),
     shStatic: new Program(gl, SHADOW_STATIC_VS, SHADOW_FS, 'sh-static'),
     shInst:   new Program(gl, SHADOW_INST_VS, SHADOW_FS, 'sh-inst'),
     shCar:    new Program(gl, SHADOW_CAR_VS, SHADOW_FS, 'sh-car'),
@@ -179,6 +180,7 @@ export function bootBeiyiGame() {
   };
   const tShadow = makeShadowTarget(gl, 1024);
   const tMirror = makeTarget(gl, 512, 160, useHDR, true);
+  const tRoadMirror = makeTarget(gl, 384, 216, useHDR, true);
   const tEnvCube = makeEnvCube(gl, 64, useHDR);
 
   setLoadProgress(54, '載入台9線 1:1 地形與 NLSC 國土圖資...');
@@ -431,7 +433,9 @@ export function bootBeiyiGame() {
   function drawRain(dt, rainLevel, isFirstPerson, isMoto) {
     if (!rainCanvas || !rainCtx) return;
     const showHelmetFrame = isFirstPerson && isMoto && gamePhase === 'playing';
-    if (rainLevel <= 0.02 && !showHelmetFrame && wiperPhase <= 0.001) {
+    // Enclosed car/SUV/truck 1st-person now renders true 3D curved GPU windshield + 3D GPU wipers (Strada cockpit-weather.js)!
+    // Keep 2D rain-canvas strictly for motorcycle/scooter helmet visor + gloved wipe and exterior 3D rain streaks!
+    if ((isFirstPerson && !isMoto) || photoMode || (rainLevel <= 0.02 && !showHelmetFrame)) {
       if (rainCanvas.style.display !== 'none') rainCanvas.style.display = 'none';
       return;
     }
@@ -440,8 +444,8 @@ export function bootBeiyiGame() {
     rainCtx.clearRect(0, 0, w, h);
     const speedKmh = Math.abs(phys.v) * 3.6;
 
-    // ===== MODE A: ENCLOSED CAR / SUV / TRUCK FIRST-PERSON (STRICTLY CLIPPED TO WINDSHIELD GLASS!) =====
-    if (isFirstPerson && !isMoto && lastWindshieldPoly) {
+    // ===== MODE A: LEGACY 2D FALLBACK (DISABLED WHEN 3D GPU WINDSHIELD ACTIVE) =====
+    if (false && isFirstPerson && !isMoto && lastWindshieldPoly) {
       const [tl, tr, br, bl] = lastWindshieldPoly;
       rainCtx.save();
       rainCtx.beginPath();
@@ -713,12 +717,30 @@ export function bootBeiyiGame() {
 
   let tScene = null, tBloom1 = null, tBloom2 = null;
   let curW = 0, curH = 0;
+  let renderScale = 1.0;
+  let emaFrameMs = 16.6;
+  let scaleAdaptCd = 0;
+  let photoMode = false;
+  const photoCfg = { yaw: 0.68, pitch: 0.16, dist: 5.4, fov: 42, aperture: 0.48, focusDist: 5.5, dragging: false, lastX: 0, lastY: 0 };
+  let roadMirReady = false;
+  let roadMirFrame = 0;
+  let wiperCycle = 0;
+  const roadMirProjM = new Float32Array(16);
+  const roadMirViewM = new Float32Array(16);
+  const roadMirVpM   = new Float32Array(16);
+  const roadMirInvM  = new Float32Array(16);
   function ensureTargets() {
     const dpr = Math.min(window.devicePixelRatio || 1, 1.5);
     const cssW = Math.max(320, Math.floor(canvas.clientWidth));
     const cssH = Math.max(200, Math.floor(canvas.clientHeight));
-    const w = Math.max(320, Math.floor(cssW * dpr));
-    const h = Math.max(200, Math.floor(cssH * dpr));
+    // Strada fidelity.js adaptive pixel budget: cap high-DPI mobile screens (~1.28MP) and scale smoothly while driving,
+    // snapping cleanly back to 100% native sharpness when parked, in Garage, or in Photo Mode!
+    const isCoarse = matchMedia('(pointer: coarse)').matches;
+    const pixelCap = isCoarse ? 1280000 : 2560000;
+    const maxScale = Math.sqrt(pixelCap / Math.max(1, cssW * cssH));
+    const effScale = Math.min(dpr, maxScale) * renderScale;
+    const w = Math.max(320, Math.floor(cssW * effScale));
+    const h = Math.max(200, Math.floor(cssH * effScale));
     if (rainCanvas && (rainCanvas.width !== cssW || rainCanvas.height !== cssH)) {
       rainCanvas.width = cssW;
       rainCanvas.height = cssH;
@@ -727,7 +749,7 @@ export function bootBeiyiGame() {
     curW = w; curH = h;
     canvas.width = w; canvas.height = h;
     freeTarget(gl, tScene); freeTarget(gl, tBloom1); freeTarget(gl, tBloom2);
-    tScene  = makeTarget(gl, w, h, useHDR, true);
+    tScene  = makeTarget(gl, w, h, useHDR, true, true);
     tBloom1 = makeTarget(gl, Math.max(2, w >> 1), Math.max(2, h >> 1), useHDR, false);
     tBloom2 = makeTarget(gl, Math.max(2, w >> 2), Math.max(2, h >> 2), useHDR, false);
   }
@@ -1363,9 +1385,13 @@ export function bootBeiyiGame() {
             const vTowardNpc = phys.v * pDir * (-sSign);
             if (vTowardNpc > 0) {
               const npcAlongPlayer = tc.speed * dir * pDir;
-              if (vTowardNpc - Math.max(0, npcAlongPlayer) > 5.0) {
-                phys.camShake = Math.min(0.32, phys.camShake + 0.14);
+              const relImpactV = vTowardNpc - Math.max(0, npcAlongPlayer);
+              if (relImpactV > 4.2) {
+                phys.camShake = Math.min(0.35, phys.camShake + Math.min(0.24, relImpactV * 0.022));
                 phys._emitSparks(0);
+                const locZ = npcAheadOfPlayer ? (phys.spec.halfL * 0.92) : (-phys.spec.halfL * 0.92);
+                const locX = Math.max(-phys.spec.halfW, Math.min(phys.spec.halfW, (tc.d - phys.d) * pDir * 0.65));
+                phys.registerImpact(locX, 0.58, locZ, relImpactV, false);
               }
               phys.v = npcAheadOfPlayer
                 ? Math.min(phys.v, Math.max(0, npcAlongPlayer))
@@ -1375,9 +1401,13 @@ export function bootBeiyiGame() {
           } else {
             // Pure gentle side-brush: tight mirror-clearance slide without launching sideways
             const dSign = dxD >= 0 ? 1 : -1;
+            const pDir = phys.dir || 1;
             phys.d = tc.d + dSign * (sumW + 0.02);
             phys.clampToWalls();
             phys._syncPose();
+            if (Math.abs(phys.v) > 6.5) {
+              phys.registerImpact(-dSign * pDir * phys.spec.halfW * 0.92, 0.56, phys.spec.halfL * 0.25, Math.abs(phys.v) * 0.24, true);
+            }
             phys.v *= 0.96;
           }
         }
@@ -2684,17 +2714,22 @@ export function bootBeiyiGame() {
     }
     if (!e.repeat) {
       if (k === 'Escape') {
-        if (lightboxOpen) closeLightbox();
+        if (photoMode) setPhotoMode(false);
+        else if (lightboxOpen) closeLightbox();
         else if (photoModalOpen) closePhotoModal();
         else if (menuOpen) { menuOpen = false; resetConfirmArmed = false; syncUI(); }
         else if (gamePhase === 'playing') { menuOpen = true; clearAllTouchState(); syncUI(); }
         else if (gamePhase === 'menu' && menuSub !== 'home') { menuSub = 'home'; garagePreview = 'ext'; sceneDirty = true; syncUI(); }
       }
       if (gamePhase === 'playing' && !menuOpen) {
-        if (k === 'KeyC') { setCam(camMode + 1); }
-        if (k === 'KeyI') { toggleWiper(); }
-        if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
-        if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+        if (k === 'KeyP') { setPhotoMode(!photoMode); }
+        if (!photoMode) {
+          if (k === 'KeyC') { setCam(camMode + 1); }
+          if (k === 'KeyI') { toggleWiper(); }
+          if (k === 'KeyR') { repairVehicle(); }
+          if (k === 'KeyM') { audio.start(); audio.toggleMute(); syncUI(); }
+          if (k === 'KeyV') { autoDrive = !autoDrive; syncUI(); }
+        }
       } else if (gamePhase === 'menu') {
         if (k === 'Enter') { startDriveFromMenu(); }
         if (k === 'KeyG') { selectVehicle(vehicleIdx + 1); }
@@ -2717,6 +2752,116 @@ export function bootBeiyiGame() {
     audio.setHorn(false, phys.spec.audioType);
     clearAllTouchState();
   });
+
+  // ===== v31.0: REPAIR & CINEMATIC PHOTO MODE (360° ORBIT + APERTURE BOKEH + PNG EXPORT) =====
+  const elDmgPill = document.getElementById('damage-pill');
+  const elDmgText = document.getElementById('damage-pill-text');
+  const elPhotoBar = document.getElementById('photo-bar');
+  const elBtnPhotoMode = document.getElementById('btn-photo-mode');
+  const elPbFov = document.getElementById('pb-fov'), elPbFovV = document.getElementById('pb-fov-v');
+  const elPbAp  = document.getElementById('pb-ap'),  elPbApV  = document.getElementById('pb-ap-v');
+  const elPbFoc = document.getElementById('pb-foc'), elPbFocV = document.getElementById('pb-foc-v');
+
+  function repairVehicle() {
+    phys.repair();
+    sceneDirty = true;
+    syncDamagePill();
+  }
+  function syncDamagePill() {
+    if (!elDmgPill || !elDmgText) return;
+    const flatLabels = ['左前輪', '右前輪', '左後輪', '右後輪'];
+    const flats = (phys.tyreFlat || []).map((f, i) => f ? flatLabels[i] : null).filter(Boolean);
+    const leaks = (phys.tyreLeak || []).map((l, i) => (!phys.tyreFlat?.[i] && l > 0.01) ? flatLabels[i] : null).filter(Boolean);
+    const damaged = (phys.bodyWear || 0) > 0.14 || (phys.glassCrack || 0) > 0.08 || flats.length > 0 || leaks.length > 0;
+    const show = gamePhase === 'playing' && !menuOpen && !photoMode && damaged;
+    elDmgPill.classList.toggle('show', show);
+    if (!show) return;
+    if (flats.length > 0) elDmgText.textContent = `⚠ ${flats.join('、')}爆胎！操駕受阻`;
+    else if (leaks.length > 0) elDmgText.textContent = `⚠ ${leaks.join('、')}胎壓洩漏中`;
+    else if ((phys.glassCrack || 0) > 0.08) elDmgText.textContent = '⚠ 前擋玻璃龜裂 / 車體受損';
+    else elDmgText.textContent = `⚠ 車身鈑金刮傷 (${Math.round((phys.bodyWear || 0) * 100)}%)`;
+  }
+  elDmgPill?.addEventListener('click', (e) => { e.stopPropagation(); repairVehicle(); });
+
+  function syncPhotoUI() {
+    document.body.classList.toggle('in-photo', photoMode);
+    elPhotoBar?.classList.toggle('show', photoMode);
+    if (elPbFovV) elPbFovV.textContent = `${Math.round(photoCfg.fov)}°`;
+    if (elPbApV) {
+      const fNum = photoCfg.aperture < 0.04 ? 'f/16' : `f/${(1.4 + (1.0 - photoCfg.aperture) * 7.6).toFixed(1)}`;
+      elPbApV.textContent = fNum;
+    }
+    if (elPbFocV) elPbFocV.textContent = `${photoCfg.focusDist.toFixed(1)}m`;
+    syncDamagePill();
+  }
+  function setPhotoMode(on) {
+    const next = !!on && gamePhase === 'playing';
+    if (next === photoMode) return;
+    photoMode = next;
+    if (photoMode) {
+      clearAllTouchState();
+      // Snap back to 100% native resolution immediately for razor-sharp photographs!
+      renderScale = 1.0;
+      ensureTargets();
+    }
+    sceneDirty = true;
+    syncPhotoUI();
+  }
+  elBtnPhotoMode?.addEventListener('click', (e) => { e.stopPropagation(); setPhotoMode(!photoMode); });
+  document.getElementById('pb-exit')?.addEventListener('click', () => setPhotoMode(false));
+  document.getElementById('pb-reset')?.addEventListener('click', () => {
+    Object.assign(photoCfg, { yaw: 0.68, pitch: 0.16, dist: 5.4, fov: 42, aperture: 0.48, focusDist: 5.5 });
+    if (elPbFov) elPbFov.value = '42';
+    if (elPbAp)  elPbAp.value = '48';
+    if (elPbFoc) elPbFoc.value = '55';
+    sceneDirty = true;
+    syncPhotoUI();
+  });
+  document.getElementById('pb-weather')?.addEventListener('click', () => {
+    timeIdx = (timeIdx + 1) % TIME_MODES.length;
+    sceneDirty = true;
+    syncUI();
+  });
+  document.getElementById('pb-save')?.addEventListener('click', () => {
+    try {
+      audio.playShutter();
+      const a = document.createElement('a');
+      a.download = `beiyi_gtr_photo_${Date.now()}.png`;
+      a.href = canvas.toDataURL('image/png');
+      a.click();
+    } catch {}
+  });
+  elPbFov?.addEventListener('input', () => { photoCfg.fov = +elPbFov.value; sceneDirty = true; syncPhotoUI(); });
+  elPbAp?.addEventListener('input',  () => { photoCfg.aperture = (+elPbAp.value) / 100; sceneDirty = true; syncPhotoUI(); });
+  elPbFoc?.addEventListener('input', () => { photoCfg.focusDist = (+elPbFoc.value) / 10; sceneDirty = true; syncPhotoUI(); });
+
+  // 360° Drag Orbit & Wheel Zoom on canvas while in Photo Mode
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!photoMode) return;
+    photoCfg.dragging = true;
+    photoCfg.lastX = e.clientX;
+    photoCfg.lastY = e.clientY;
+  });
+  window.addEventListener('pointermove', (e) => {
+    if (!photoMode || !photoCfg.dragging) return;
+    const dx = e.clientX - photoCfg.lastX;
+    const dy = e.clientY - photoCfg.lastY;
+    photoCfg.lastX = e.clientX;
+    photoCfg.lastY = e.clientY;
+    photoCfg.yaw -= dx * 0.0085;
+    photoCfg.pitch = Math.max(-0.04, Math.min(0.85, photoCfg.pitch + dy * 0.0065));
+    sceneDirty = true;
+  });
+  window.addEventListener('pointerup', () => { photoCfg.dragging = false; });
+  canvas.addEventListener('wheel', (e) => {
+    if (!photoMode) return;
+    e.preventDefault();
+    photoCfg.dist = Math.max(2.6, Math.min(14.0, photoCfg.dist + e.deltaY * 0.004));
+    photoCfg.focusDist = Math.max(2.0, Math.min(16.0, photoCfg.dist));
+    if (elPbFoc) elPbFoc.value = String(Math.round(photoCfg.focusDist * 10));
+    sceneDirty = true;
+    syncPhotoUI();
+  }, { passive: false });
 
   // ===== STATELESS HARDWARE MULTI-TOUCH ENGINE (Raw e.touches Scanner + Strict Non-Touch PointerId Fallback) =====
   // On touchscreens, EVERY touchstart/touchmove/touchend/touchcancel rebuilds control state directly from
@@ -3473,7 +3618,7 @@ export function bootBeiyiGame() {
       gl.bindVertexArray(gpu.wideTerrain.vao);
       gl.drawElements(gl.TRIANGLES, gpu.wideTerrain.count, gl.UNSIGNED_INT, 0);
 
-      P.road.use().set('uViewProj', envVpM);
+      P.road.use().set('uViewProj', envVpM).set('uHasRoadMir', 0.0);
       setCommonUniforms(P.road, tm, tSecNow, ePos, false);
       gl.bindVertexArray(gpu.road.vao);
       gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -3521,7 +3666,7 @@ export function bootBeiyiGame() {
     getFinishState() { return { finished: phys.finished, triggered: finishTriggered, timer: +finishTimer.toFixed(2), modalOpen: finishModalOpen }; },
     triggerFlash() { triggerCameraFlash(); },
     getTickets() { return { count: ticketCount, fines: totalFines }; },
-    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity }; },
+    getGamePhase() { return { gamePhase, menuSub, garagePreview, seatCfg: { ...seatCfg }, wiperMode, dynRain, dynFogDensity, photoMode }; },
     openMainMenu(sub = 'home') { openMainMenu(sub); },
     setGaragePreview(mode) { garagePreview = mode === 'cockpit' ? 'cockpit' : 'ext'; sceneDirty = true; syncUI(); },
     setSeat(patch) { Object.assign(seatCfg, patch); saveSeatCfg(); sceneDirty = true; syncUI(); },
@@ -3530,6 +3675,36 @@ export function bootBeiyiGame() {
     startDrive() { startDriveFromMenu(); },
     glbReady() { return !!(fleet[0].glb && fleet[0].glb.ready); },
     glbTris() { return fleet[0].glb ? fleet[0].glb.tris : 0; },
+    setPhotoMode(on, cfg) {
+      if (cfg && typeof cfg === 'object') {
+        Object.assign(photoCfg, cfg);
+        if (elPbFov) elPbFov.value = String(Math.round(photoCfg.fov));
+        if (elPbAp)  elPbAp.value  = String(Math.round(photoCfg.aperture * 100));
+        if (elPbFoc) elPbFoc.value = String(Math.round(photoCfg.focusDist * 10));
+      }
+      setPhotoMode(on);
+      syncPhotoUI();
+      sceneDirty = true;
+    },
+    repair() { repairVehicle(); },
+    triggerImpact(lx, ly, lz, closingV = 14, scrape = false) {
+      phys.damageCooldown = 0;
+      phys.registerImpact(lx, ly, lz, closingV, scrape);
+      sceneDirty = true;
+      syncDamagePill();
+      return this.getDamageState();
+    },
+    getDamageState() {
+      return {
+        bodyWear: +(phys.bodyWear || 0).toFixed(3),
+        glassCrack: +(phys.glassCrack || 0).toFixed(3),
+        scrapeSide: phys.scrapeSide || 0,
+        tyrePressure: (phys.tyrePressure || [1, 1, 1, 1]).map(v => +v.toFixed(3)),
+        tyreFlat: [...(phys.tyreFlat || [false, false, false, false])],
+        hitSlots: (phys.hitSlots || [[0,0,0,0],[0,0,0,0]]).map(s => s.map(v => +v.toFixed(3))),
+      };
+    },
+    getRenderScale() { return +renderScale.toFixed(3); },
   };
 
   // Mark 3D scene dirty whenever UI state changes (vehicle, paint, weather, camera, menu toggle)
@@ -3612,7 +3787,7 @@ export function bootBeiyiGame() {
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 
-    P.road.use().set('uViewProj', mirVpM);
+    P.road.use().set('uViewProj', mirVpM).set('uHasRoadMir', 0.0);
     setCommonUniforms(P.road, tm, tSecNow, mEye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -3623,7 +3798,10 @@ export function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', 0, 0, 0, 0)
+        .set('uDamageHit1', 0, 0, 0, 0)
+        .set('uDamageState', 0, 0, 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, mEye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 220) continue;
@@ -3648,6 +3826,97 @@ export function bootBeiyiGame() {
         gl.drawElements(gl.TRIANGLES, tMesh.body.count, gl.UNSIGNED_INT, 0);
       }
     }
+  }
+
+  // Strada-style Planar Wet-Road Mirror Reflection Pass (renders sky + streetlights + buildings + trees + player vehicle!)
+  function renderRoadMirrorPass(eye, tgt, vFov, tm, tSecNow, drawPlayerCar, paint, vMesh) {
+    if (!tRoadMirror || !tRoadMirror.ok) { roadMirReady = false; return; }
+    const planeY = phys.pos[1] + 0.02;
+    const rEye = [eye[0], 2 * planeY - eye[1], eye[2]];
+    const rTgt = [tgt[0], 2 * planeY - tgt[1], tgt[2]];
+    const aspect = curW / curH;
+    perspective(roadMirProjM, vFov, aspect, 0.4, 2400);
+    lookAt(roadMirViewM, rEye, rTgt, [0, 1, 0]);
+    mul4(roadMirVpM, roadMirProjM, roadMirViewM);
+    invert4(roadMirInvM, roadMirVpM);
+
+    gl.bindFramebuffer(gl.FRAMEBUFFER, tRoadMirror.fb);
+    gl.viewport(0, 0, tRoadMirror.w, tRoadMirror.h);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.depthMask(true);
+    gl.disable(gl.BLEND);
+    gl.disable(gl.CULL_FACE);
+    gl.clearColor(0, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+
+    gl.depthMask(false);
+    P.sky.use().set('uInvViewProj', roadMirInvM);
+    setCommonUniforms(P.sky, tm, tSecNow, rEye, false);
+    gl.bindVertexArray(emptyVao);
+    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    gl.depthMask(true);
+
+    P.prop.use().set('uViewProj', roadMirVpM);
+    setCommonUniforms(P.prop, tm, tSecNow, rEye, false);
+    for (const batch of gpu.props) {
+      if (!batch.instCount || batch.isBuilding) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+
+    P.building.use().set('uViewProj', roadMirVpM);
+    setCommonUniforms(P.building, tm, tSecNow, rEye, false);
+    for (const batch of gpu.props) {
+      if (!batch.instCount || !batch.isBuilding) continue;
+      gl.bindVertexArray(batch.vao);
+      gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+    }
+
+    if (gpu.leafTex && gpu.foliage) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, gpu.leafTex);
+      P.leaf.use().set('uViewProj', roadMirVpM).set('uLeafTex', 0);
+      setCommonUniforms(P.leaf, tm, tSecNow, rEye, false);
+      for (const batch of gpu.foliage) {
+        if (!batch.instCount) continue;
+        gl.bindVertexArray(batch.vao);
+        gl.drawElementsInstanced(gl.TRIANGLES, batch.idxCount, gl.UNSIGNED_INT, 0, batch.instCount);
+      }
+    }
+
+    if (drawPlayerCar && vMesh) {
+      P.car.use()
+        .set('uViewProj', roadMirVpM)
+        .set('uPos', phys.pos[0], phys.pos[1], phys.pos[2])
+        .set('uRot', phys.rotMat3)
+        .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
+        .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
+        .set('uWheelPiv', 0, 0, 0, 0)
+        .set('uWheelSpin', 0, 0)
+        .set('uMirrorX', 1.0)
+        .set('uSteerPiv', 0, 0, 0, 0)
+        .set('uSteerRot', 0.0)
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', phys.hitSlots[0][0], phys.hitSlots[0][1], phys.hitSlots[0][2], phys.hitSlots[0][3])
+        .set('uDamageHit1', phys.hitSlots[1][0], phys.hitSlots[1][1], phys.hitSlots[1][2], phys.hitSlots[1][3])
+        .set('uDamageState', phys.bodyWear || 0, phys.glassCrack || 0, phys.scrapeSide || 0, 0);
+      setCommonUniforms(P.car, tm, tSecNow, rEye, false);
+      if (vMesh.glb && vMesh.glb.ready) {
+        vMesh.glb.render(P.car, {
+          wheelSpin: phys.wheelSpin,
+          steer: phys.steer,
+          mirrorX: seatCfg.driveSide || 1,
+          skipWindshield: false,
+          interiorOnly: false,
+        });
+      } else {
+        gl.bindVertexArray(vMesh.body.vao);
+        gl.drawElements(gl.TRIANGLES, vMesh.body.count, gl.UNSIGNED_INT, 0);
+      }
+    }
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+    roadMirReady = true;
   }
 
   function renderScenePass(eye, tgt, up, vFov, drawPlayer, tm, tSecNow, paint, vMesh, sp, expMul = 1.0, blurMul = 1.0, drawCockpit = false) {
@@ -3714,7 +3983,16 @@ export function bootBeiyiGame() {
     gl.bindVertexArray(gpu.localTerrain.vao);
     gl.drawElements(gl.TRIANGLES, gpu.localTerrain.count, gl.UNSIGNED_INT, 0);
 
-    P.road.use().set('uViewProj', vpM);
+    const useRoadMir = !!(roadMirReady && tRoadMirror && tRoadMirror.ok && tm.wet > 0.24);
+    if (useRoadMir) {
+      gl.activeTexture(gl.TEXTURE9);
+      gl.bindTexture(gl.TEXTURE_2D, tRoadMirror.tex);
+    }
+    P.road.use()
+      .set('uViewProj', vpM)
+      .set('uRoadMirror', 9)
+      .set('uRoadMirVP', roadMirVpM)
+      .set('uHasRoadMir', useRoadMir ? 1.0 : 0.0);
     setCommonUniforms(P.road, tm, tSecNow, eye);
     gl.bindVertexArray(gpu.road.vao);
     gl.drawElements(gl.TRIANGLES, gpu.road.count, gl.UNSIGNED_INT, 0);
@@ -3784,7 +4062,10 @@ export function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', phys.hitSlots[0][0], phys.hitSlots[0][1], phys.hitSlots[0][2], phys.hitSlots[0][3])
+        .set('uDamageHit1', phys.hitSlots[1][0], phys.hitSlots[1][1], phys.hitSlots[1][2], phys.hitSlots[1][3])
+        .set('uDamageState', phys.bodyWear || 0, phys.glassCrack || 0, phys.scrapeSide || 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       if (vMesh.glb && vMesh.glb.ready) {
         vMesh.glb.render(P.car, {
@@ -3816,7 +4097,10 @@ export function bootBeiyiGame() {
         .set('uMirrorX', 1.0)
         .set('uSteerPiv', 0, 0, 0, 0)
         .set('uSteerRot', 0.0)
-        .set('uGlassPass', 0.0);
+        .set('uGlassPass', 0.0)
+        .set('uDamageHit0', 0, 0, 0, 0)
+        .set('uDamageHit1', 0, 0, 0, 0)
+        .set('uDamageState', 0, 0, 0, 0);
       setCommonUniforms(P.car, tm, tSecNow, eye);
       for (const tc of traffic) {
         if (Math.abs(tc.s - phys.s) > 420) continue;
@@ -3964,7 +4248,10 @@ export function bootBeiyiGame() {
             .set('uPos', ckCarX, ckCarY, ckCarZ)
             .set('uRot', trafficRotM)
             .set('uPaint', paint.main[0], paint.main[1], paint.main[2])
-            .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2]);
+            .set('uPaintAccent', paint.accent[0], paint.accent[1], paint.accent[2])
+            .set('uDamageHit0', 0, 0, 0, 0)
+            .set('uDamageHit1', 0, 0, 0, 0)
+            .set('uDamageState', 0, 0, 0, 0);
           setCommonUniforms(P.car, tm, tSecNow, eye);
           vMesh.glb.render(P.car, {
             wheelSpin: phys.wheelSpin,
@@ -4019,6 +4306,31 @@ export function bootBeiyiGame() {
           gl.bindVertexArray(ck.shifter.vao);
           gl.drawElements(gl.TRIANGLES, ck.shifter.count, gl.UNSIGNED_INT, 0);
         }
+
+        // 4) Strada-inspired 3D Curved Laminated Windshield Glazing + Synchronized GPU Wipers + Rain + Fissures!
+        if (!ck.isMoto && ck.glassMesh && ck.glassMesh.count > 0) {
+          const wAct = (wiperMode > 0 || wiperPhase > 0.01) ? 1.0 : 0.0;
+          const wHalf = Math.acos(Math.max(-1, Math.min(1, 1 - 2 * wiperPhase))) / (Math.PI * 2);
+          wiperCycle = wiperDir > 0 ? wHalf : (1.0 - wHalf);
+          gl.enable(gl.BLEND);
+          gl.blendFunc(gl.SRC_ALPHA, gl.ONE_MINUS_SRC_ALPHA);
+          gl.depthMask(false);
+          P.windshield.use()
+            .set('uViewProj', ckVpM)
+            .set('uCamPos', eye[0], eye[1], eye[2])
+            .set('uFwd', fx, fy, fz)
+            .set('uRight', rx, ry, rz)
+            .set('uUp', ux, uy, uz)
+            .set('uOffset', gLat, vibY + seatOffY, -gLong + seatOffZ)
+            .set('uMirrorX', mirrorX)
+            .set('uWiperState', wiperPhase, wiperCycle, dynRain, tSecNow)
+            .set('uGlassMeta', Math.min(1.0, Math.abs(phys.v) / 36.0), phys.glassCrack || 0.0, wAct, ck.glassMesh.aspect || 2.2);
+          setCommonUniforms(P.windshield, tm, tSecNow, eye, false);
+          gl.bindVertexArray(ck.glassMesh.vao);
+          gl.drawElements(gl.TRIANGLES, ck.glassMesh.count, gl.UNSIGNED_INT, 0);
+          gl.depthMask(true);
+          gl.disable(gl.BLEND);
+        }
       }
     }
 
@@ -4058,11 +4370,16 @@ export function bootBeiyiGame() {
     gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tScene.tex);
     gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, tBloom1.tex);
     gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_2D, tBloom2.tex);
+    if (tScene.depthTex) {
+      gl.activeTexture(gl.TEXTURE3);
+      gl.bindTexture(gl.TEXTURE_2D, tScene.depthTex);
+    }
 
     const speedBlur = Math.max(0, (Math.abs(phys.v) - 24) / 48) * 0.022 * blurMul;
     const rainWindSlant = -0.14 - phys.steer * 0.22;
+    const dofBokeh = (photoMode && tScene.depthTex) ? photoCfg.aperture : 0.0;
     P.post.use()
-      .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2)
+      .set('uScene', 0).set('uBloom1', 1).set('uBloom2', 2).set('uDepthTex', 3)
       .set('uExposure', tm.exposure * expMul)
       .set('uBloomK', tm.bloomK)
       .set('uSpeedBlur', speedBlur)
@@ -4070,7 +4387,8 @@ export function bootBeiyiGame() {
       .set('uSunScreen', sunU, sunV, sunFacing, tm.veil ?? 0.5)
       .set('uSunVeilCol', tm.veilCol[0], tm.veilCol[1], tm.veilCol[2])
       .set('uTime', tSecNow)
-      .set('uRainCfg', dynRain, aspect, rainWindSlant, Math.min(2.0, Math.abs(phys.v) * 0.036));
+      .set('uRainCfg', dynRain, aspect, rainWindSlant, Math.min(2.0, Math.abs(phys.v) * 0.036))
+      .set('uPhotoDof', dofBokeh, photoCfg.focusDist, 0.28, 36000.0);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
   }
 
@@ -4083,8 +4401,23 @@ export function bootBeiyiGame() {
     stepDynamicWeather(rawDt, tm);
     const effRain = dynRain;
     const inMenuShowroom = (gamePhase === 'menu' || gamePhase === 'loading');
-    const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen);
+    const isPaused = !inMenuShowroom && (menuOpen || photoModalOpen || lightboxOpen || photoMode);
     stepWipers(isPaused ? 0 : rawDt, effRain, phys.spec.isMoto);
+
+    // Strada-style Adaptive Dynamic Resolution Controller (keeps smooth FPS while driving, 100% native when parked/Menu/Photo Mode!)
+    emaFrameMs = emaFrameMs * 0.92 + (rawDt * 1000) * 0.08;
+    scaleAdaptCd = Math.max(0, scaleAdaptCd - rawDt);
+    if (inMenuShowroom || photoMode || isPaused || Math.abs(phys.v) < 1.2) {
+      if (renderScale < 0.999) { renderScale = 1.0; sceneDirty = true; }
+    } else if (scaleAdaptCd <= 0) {
+      if (emaFrameMs > 28 && renderScale > 0.75) {
+        renderScale = Math.max(0.74, +(renderScale - 0.05).toFixed(2));
+        scaleAdaptCd = 0.55;
+      } else if (emaFrameMs < 19 && renderScale < 1.0) {
+        renderScale = Math.min(1.0, +(renderScale + 0.04).toFixed(2));
+        scaleAdaptCd = 0.70;
+      }
+    }
 
     if (inMenuShowroom) {
       tSec += rawDt;
@@ -4092,6 +4425,7 @@ export function bootBeiyiGame() {
       ensureTargets();
     } else if (isPaused) {
       updateHUD(rawDt);
+      syncDamagePill();
       ensureTargets();
       if (!sceneDirty) return;
       sceneDirty = false;
@@ -4113,8 +4447,10 @@ export function bootBeiyiGame() {
       stepFinishSequence(rawDt);
       if (trafficOn) stepTraffic(rawDt);
       updateSpeedCameras(rawDt);
-      audio.update(phys, effRain);
+      const insideCabinAudio = !phys.spec.isMoto && !phys.finished && camMode === 1;
+      audio.update(phys, effRain, insideCabinAudio);
       updateHUD(rawDt);
+      syncDamagePill();
       ensureTargets();
     }
 
@@ -4128,14 +4464,29 @@ export function bootBeiyiGame() {
     const accelBack  = Math.max(-0.32, Math.min(1.15, accelG * surgeScale));
     const accelFov   = Math.max(-1.8,  Math.min(7.5,  accelG * surgeScale * 5.8));
 
-    const shakeX = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
-    const shakeY = inMenuShowroom ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeX = (inMenuShowroom || photoMode) ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
+    const shakeY = (inMenuShowroom || photoMode) ? 0 : (Math.random() - 0.5) * phys.camShake * 0.22;
     const isGarageCockpit = (gamePhase === 'menu' && menuSub === 'garage' && garagePreview === 'cockpit');
-    const useCockpitCam = isGarageCockpit || (!inMenuShowroom && !phys.finished && camMode === 1);
+    const useCockpitCam = !photoMode && (isGarageCockpit || (!inMenuShowroom && !phys.finished && camMode === 1));
 
     let fovDeg;
     let camUp = [0, 1, 0];
-    if (inMenuShowroom && !isGarageCockpit) {
+    if (photoMode) {
+      // Strada-inspired Free-Orbit Cinematic Photo Mode Camera (360° orbit + pitch + zoom + Bokeh DOF!)
+      const cosP = Math.cos(photoCfg.pitch), sinP = Math.sin(photoCfg.pitch);
+      const ox = (Math.cos(photoCfg.yaw) * phys.fwd[0] + Math.sin(photoCfg.yaw) * phys.right[0]) * cosP;
+      const oz = (Math.cos(photoCfg.yaw) * phys.fwd[2] + Math.sin(photoCfg.yaw) * phys.right[2]) * cosP;
+      const tgtH = sp.halfL > 3.0 ? 1.55 : (sp.isMoto ? 0.82 : 0.88);
+      camTgt[0] = phys.pos[0];
+      camTgt[1] = phys.pos[1] + tgtH;
+      camTgt[2] = phys.pos[2];
+      camEye[0] = camTgt[0] + ox * photoCfg.dist;
+      camEye[1] = camTgt[1] + sinP * photoCfg.dist + 0.12;
+      camEye[2] = camTgt[2] + oz * photoCfg.dist;
+      const groundH = world.sampleLocalHeight(camEye[0], camEye[2]);
+      if (groundH > 0 && camEye[1] < groundH + 0.52) camEye[1] = groundH + 0.52;
+      fovDeg = photoCfg.fov;
+    } else if (inMenuShowroom && !isGarageCockpit) {
       // Live 3D Racing Showroom Orbit Camera around the player's chosen car on Beiyi Highway!
       const orbitR = sp.halfL > 3.0 ? 10.6 : (sp.isMoto ? 4.6 : 6.1);
       const orbitH = sp.halfL > 3.0 ? 3.2 : (sp.isMoto ? 1.55 : 1.78);
@@ -4343,9 +4694,17 @@ export function bootBeiyiGame() {
       cockpit3D.updateCluster(phys, now);
       renderMirrorPass(camEye, tm, tSec);
     }
-    const drawPlayer = (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    const drawPlayer = photoMode || (inMenuShowroom && !isGarageCockpit) || phys.finished || (camMode === 0) || (camMode === 2 && sp.hoodShowMesh);
+    if (tm.wet > 0.24) {
+      roadMirFrame++;
+      if (!roadMirReady || photoMode || Math.abs(phys.v) < 6.0 || (roadMirFrame % 2 === 0)) {
+        renderRoadMirrorPass(camEye, camTgt, vFovRad, tm, tSec, drawPlayer, paint, vMesh);
+      }
+    } else {
+      roadMirReady = false;
+    }
     renderScenePass(camEye, camTgt, camUp, vFovRad, drawPlayer, tm, tSec, paint, vMesh, sp, 1.0, 1.0, drawCockpit);
-    // Draw windshield-clipped rain + wipers / helmet-visor rain AFTER cockpit projection is updated!
+    // Draw helmet-visor rain & exterior droplets (enclosed cars use 3D GPU P.windshield in Pass 1.5!)
     drawRain(isPaused ? 0.001 : rawDt, effRain, drawCockpit, sp.isMoto);
 
     // Smooth Boot Loading Screen -> Racing Main Menu transition after initial GPU frames warm up

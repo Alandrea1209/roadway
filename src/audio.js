@@ -48,7 +48,35 @@ export class JdmAudio {
       comp.ratio.value = 3.5;
       comp.attack.value = 0.008;
       comp.release.value = 0.14;
-      master.connect(comp);
+
+      // Strada engine.js Cabin Acoustic Enclosure Filter:
+      // Smoothly rolls off exterior highs through automotive glazing + adds compact stereo early reflections (3.7ms / 8.4ms)
+      // when seated inside an enclosed 1st-person car/SUV/truck cabin!
+      this.cabinLP = ctx.createBiquadFilter();
+      this.cabinLP.type = 'lowpass';
+      this.cabinLP.frequency.value = 14000;
+      this.cabinLP.Q.value = 0.65;
+
+      this.cabinDry = ctx.createGain();
+      this.cabinDry.gain.value = 1.0;
+      this.cabinRefGain = ctx.createGain();
+      this.cabinRefGain.gain.value = 0.0;
+
+      const dL = ctx.createDelay(0.02); dL.delayTime.value = 0.00371;
+      const dR = ctx.createDelay(0.02); dR.delayTime.value = 0.00843;
+      const refLP = ctx.createBiquadFilter(); refLP.type = 'lowpass'; refLP.frequency.value = 1150;
+      const merge = ctx.createChannelMerger(2);
+      this.cabinLP.connect(this.cabinDry);
+      this.cabinDry.connect(comp);
+      this.cabinLP.connect(refLP);
+      refLP.connect(dL);
+      refLP.connect(dR);
+      dL.connect(merge, 0, 0);
+      dR.connect(merge, 0, 1);
+      merge.connect(this.cabinRefGain);
+      this.cabinRefGain.connect(comp);
+
+      master.connect(this.cabinLP);
       comp.connect(ctx.destination);
 
       // Custom warm combustion waveforms (smooth harmonic decay — zero buzzy raw sawtooth!)
@@ -204,6 +232,18 @@ export class JdmAudio {
       this.sprayFilter.connect(this.sprayGain);
       this.sprayGain.connect(master);
       spraySrc.start();
+
+      // Blown-tire rhythmic rubber-flap & rim rumble synthesizer (wheel-rotation frequency AM!)
+      const flapSrc = ctx.createBufferSource();
+      flapSrc.buffer = noiseBuf; flapSrc.loop = true;
+      this.flapFilter = ctx.createBiquadFilter();
+      this.flapFilter.type = 'lowpass';
+      this.flapFilter.frequency.value = 280;
+      this.flapGain = ctx.createGain(); this.flapGain.gain.value = 0;
+      flapSrc.connect(this.flapFilter);
+      this.flapFilter.connect(this.flapGain);
+      this.flapGain.connect(master);
+      flapSrc.start();
 
       this.ready = true;
     } catch {
@@ -380,7 +420,7 @@ export class JdmAudio {
     return this.muted;
   }
 
-  update(phys, rainLevel = 0) {
+  update(phys, rainLevel = 0, insideCabin = false) {
     if (!this.ready || !this.ctx || this.ctx.state !== 'running') return;
     if (!Number.isFinite(phys.rpm) || !Number.isFinite(phys.v)) return;
     const t = this.ctx.currentTime;
@@ -513,6 +553,27 @@ export class JdmAudio {
       const sprayLv = rainK * wetSpd * (0.28 + 0.72 * wetSpd) * (sp.isMoto ? 0.18 : 0.24);
       this.sprayFilter.frequency.setTargetAtTime(640 + wetSpd * 1450, t, 0.06);
       this.sprayGain.gain.setTargetAtTime(sprayLv, t, 0.06);
+    }
+
+    // Strada engine.js Cabin Acoustic Space Filter: warm glazed rolloff + compact stereo cabin reflections!
+    if (this.cabinLP && this.cabinRefGain) {
+      const enclosed = insideCabin && !sp.isMoto;
+      const cabCut = enclosed ? (at === 'diesel' ? 1450 : 2150) : 14000;
+      this.cabinLP.frequency.setTargetAtTime(cabCut, t, 0.07);
+      this.cabinRefGain.gain.setTargetAtTime(enclosed ? 0.20 : 0.0, t, 0.07);
+    }
+
+    // Blown-tire rhythmic rubber-flap & rim rumble synced to wheel rotation!
+    if (this.flapGain && this.flapFilter) {
+      const nFlat = phys.tyreFlat ? phys.tyreFlat.reduce((a, b) => a + (b ? 1 : 0), 0) : 0;
+      if (nFlat > 0 && Math.abs(phys.v) > 2.5) {
+        const pulse = 0.5 + 0.5 * Math.sin((phys.wheelSpin || 0) * 1.0);
+        const flapAmp = Math.min(0.28, nFlat * 0.14 * Math.min(1, Math.abs(phys.v) / 14)) * (0.32 + 0.68 * pulse * pulse);
+        this.flapFilter.frequency.setTargetAtTime(190 + Math.min(260, Math.abs(phys.v) * 8), t, 0.03);
+        this.flapGain.gain.setTargetAtTime(flapAmp, t, 0.015);
+      } else {
+        this.flapGain.gain.setTargetAtTime(0, t, 0.05);
+      }
     }
   }
 }

@@ -580,6 +580,9 @@ void main(){
 `;
 
 export const ROAD_FS = HEAD + COMMON_GLSL + `
+uniform sampler2D uRoadMirror;
+uniform mat4 uRoadMirVP;
+uniform float uHasRoadMir;
 in vec3 vWorld;
 in vec3 vNrm;
 in vec4 vUv;
@@ -597,31 +600,36 @@ void main(){
   vec3 albedo = vec3(0.08);
   float rough = 0.72;
   float specK = 0.05;
+  float roadPuddle = 0.0;
   vec3 emissive = vec3(0.0);
 
   if (stype < 0.5) {
-    // --- Taiwan mountain asphalt ---
+    // --- Taiwan mountain asphalt (Strada surface.js multi-scale aggregate, wheel-track polish & sandy shoulder!) ---
     float g1 = vnoise(vec2(d * 5.2, s * 1.8));
     float g2 = vnoise(vec2(d * 24.0, s * 14.0));
+    float g3 = vnoise(vec2(d * 68.0, s * 42.0));
     float patchN = smoothstep(0.62, 0.74, fbm(vec2(d * 0.22, s * 0.055)));
     // Dual lane tire-wear polish tracks (centers at d = -2.0m and +2.0m)
     float trackL = exp(-pow((abs(d + 2.0) - 0.78) * 2.4, 2.0));
     float trackR = exp(-pow((abs(d - 2.0) - 0.78) * 2.4, 2.0));
     float wear = sat(trackL + trackR);
 
-    albedo = vec3(0.056, 0.059, 0.064) * (0.82 + 0.34 * g2) * (0.88 + 0.18 * g1);
+    albedo = vec3(0.056, 0.059, 0.064) * (0.80 + 0.30 * g2 + 0.12 * g3) * (0.88 + 0.18 * g1);
     albedo = mix(albedo, vec3(0.038, 0.041, 0.046), patchN * 0.48);
     albedo *= 1.0 - wear * 0.16;
-    // Roadside rainwater gutter grime & leaf-litter contact darkening along both edges!
+    // Roadside sandy gutter grit & leaf-litter contact darkening along both shoulders!
+    float shoulderSand = smoothstep(3.55, 4.35, abs(d) + (g1 - 0.5) * 0.28);
+    albedo = mix(albedo, vec3(0.072, 0.066, 0.054), shoulderSand * 0.38);
     float edgeGrime = smoothstep(3.45, 4.35, abs(d)) * (0.55 + 0.45 * g1);
-    albedo = mix(albedo, vec3(0.034, 0.036, 0.032), edgeGrime * 0.58);
-    rough = mix(0.76, 0.46, wear);
+    albedo = mix(albedo, vec3(0.034, 0.036, 0.032), edgeGrime * 0.52);
+    rough = mix(0.76, 0.44, wear);
     // Asphalt aggregate pebble micro-bump normal so highlights sparkle realistically!
     float wet = uAtmo.z;
     // Standing puddles pool naturally inside wheel ruts & roadside gutters ONLY on genuinely wet/rainy roads (wet > 0.48)!
     float rutPool = sat(wear * 0.40 + smoothstep(3.15, 4.15, abs(d)) * 0.34);
     float puddleNoise = fbm(vec2(d * 0.36, s * 0.085)) * 0.72 + vnoise(vec2(d * 0.9, s * 0.22)) * 0.28 + rutPool * 0.22;
     float puddle = smoothstep(0.66 - wet * 0.14, 0.80 - wet * 0.10, puddleNoise) * smoothstep(0.48, 0.88, wet);
+    roadPuddle = puddle;
     float dampRing = smoothstep(0.50 - wet * 0.12, 0.66 - wet * 0.12, puddleNoise) * (1.0 - puddle) * smoothstep(0.35, 0.80, wet);
 
     if (dist < 75.0) {
@@ -655,17 +663,18 @@ void main(){
     albedo *= (1.0 - wet * 0.30) * (1.0 - dampRing * 0.22) * (1.0 - puddle * 0.36);
     specK = mix(0.04 + wet * 0.16, 0.62, puddle);
 
-    // Authentic Taiwan Beiyi Highway Road Markings (matched 1:1 against real footage!)
-    float px = max(0.015, dist * 0.0022);
+    // Authentic Taiwan Beiyi Highway Road Markings (Strada fwidth anti-aliased chipped thermoplastic paint!)
+    float px = max(0.008, max(fwidth(d) * 0.65, dist * 0.0018));
     float curvSigned = vUv.z;
+    float chipGrain = (g2 - 0.5) * 0.014;
     // 1) Vivid warm amber double solid yellow centerline (雙黃線)
     float isDoubleYellow = smoothstep(0.0025, 0.007, curv);
-    float yLeft  = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d + 0.115));
-    float yRight = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d - 0.115));
-    float yDash  = (1.0 - smoothstep(0.065 - px, 0.065 + px, abs(d))) * step(0.45, fract(s * 0.10));
+    float yLeft  = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d + 0.115 + chipGrain));
+    float yRight = 1.0 - smoothstep(0.058 - px, 0.058 + px, abs(d - 0.115 + chipGrain));
+    float yDash  = (1.0 - smoothstep(0.065 - px, 0.065 + px, abs(d + chipGrain))) * step(0.45, fract(s * 0.10));
     float yellowMask = mix(yDash, sat(yLeft + yRight), max(isDoubleYellow, 0.90));
     // 2) Road edge line at ±3.95m: RED no-parking line near Shipei County Line (s < 720m), clean SOLID WHITE on Nine Bends!
-    float edgeLine = 1.0 - smoothstep(0.075 - px, 0.075 + px, abs(abs(d) - 3.95));
+    float edgeLine = 1.0 - smoothstep(0.075 - px, 0.075 + px, abs(abs(d) - 3.95 + chipGrain));
     float isShipeiRed = 1.0 - smoothstep(690.0, 740.0, s);
     // 3) Iconic Nine Bends Hairpin Inner White Diagonal Hatching (髮夾彎內側白色槽化線!)
     float innerSide = d * sign(curvSigned); // positive on inside of curve
@@ -683,11 +692,13 @@ void main(){
     float tarCrack = (1.0 - smoothstep(0.0, 0.035, abs(fbm(vec2(d * 0.7, s * 0.15)) - 0.52))) * 0.34;
     albedo *= 1.0 - tarCrack;
 
-    float paintWear = (0.78 + 0.22 * g1) * (1.0 - puddle * 0.25);
-    albedo = mix(albedo, vec3(0.86, 0.58, 0.04) * paintWear, yellowMask * 0.94);
+    // Micro-chipped thermoplastic paint wear (aggregate peeks slightly through paint!)
+    float paintScrub = smoothstep(0.14, 0.34, g2 * 0.65 + g1 * 0.35);
+    float paintWear = (0.74 + 0.26 * g1) * (1.0 - puddle * 0.25) * (0.85 + 0.15 * paintScrub);
+    albedo = mix(albedo, vec3(0.86, 0.58, 0.04) * paintWear, yellowMask * 0.94 * paintScrub);
     vec3 edgeCol = mix(vec3(0.80, 0.80, 0.78), vec3(0.68, 0.14, 0.12), isShipeiRed);
-    albedo = mix(albedo, edgeCol * paintWear, edgeLine * 0.90);
-    albedo = mix(albedo, vec3(0.80, 0.80, 0.78) * paintWear, sat(hairpinHatch + rumble) * 0.88);
+    albedo = mix(albedo, edgeCol * paintWear, edgeLine * 0.90 * paintScrub);
+    albedo = mix(albedo, vec3(0.80, 0.80, 0.78) * paintWear, sat(hairpinHatch + rumble) * 0.88 * paintScrub);
     // Paired yellow reflective cat's-eye road studs (雙排反光貓眼) on double-yellow lines every 10m
     float studPair = (1.0 - smoothstep(0.045, 0.095, abs(abs(d) - 0.115))) * (1.0 - smoothstep(0.08, 0.16, abs(fract(s / 10.0) - 0.5) * 10.0));
     emissive += vec3(1.8, 1.15, 0.15) * studPair * (0.28 + 1.4 * uCarLights.x);
@@ -719,15 +730,16 @@ void main(){
     albedo = shotcrete;
     rough = mix(0.95, 0.52, uAtmo.z);
   } else if (stype < 3.5) {
-    // --- Galvanized Steel W-Beam Guardrail (山谷側鍍鋅鋼板護欄 + 輕微風化) ---
+    // --- Galvanized Steel W-Beam Guardrail (山谷側鍍鋅鋼板護欄 + 紅白反光導標!) ---
     float rib = 0.5 + 0.5 * sin((vWorld.y) * 28.0);
     float grime = fbm(vec2(s * 0.4, vWorld.y * 2.0));
     albedo = vec3(0.38, 0.40, 0.42) * (0.80 + 0.18 * rib) * (0.85 + 0.22 * grime);
     rough = mix(0.42, 0.24, uAtmo.z);
     specK = mix(0.28, 0.38, uAtmo.z);
-    float ref = 1.0 - smoothstep(0.07, 0.16, abs(fract(s * 0.125) - 0.5) * 8.0);
-    vec3 refCol = vec3(2.2, 0.95, 0.10);
-    emissive += refCol * ref * (0.22 + 1.6 * uCarLights.x);
+    // Strada-style crisp red (right/valley) & amber-white (left) retro-reflective guardrail delineators every 8m!
+    float ref = 1.0 - smoothstep(0.06, 0.14, abs(fract(s * 0.125) - 0.5) * 8.0);
+    vec3 refCol = d > 0.0 ? vec3(2.4, 0.22, 0.10) : vec3(2.2, 1.35, 0.28);
+    emissive += refCol * ref * (0.35 + 1.85 * uCarLights.x);
   } else {
     // --- Mountain-Side Weathered Concrete Toe-Wall (北宜風化深灰水泥矮牆 + 雨水黑漬 + 青苔與排水孔) ---
     float n1 = fbm(vec2(s * 0.26, vWorld.y * 0.65));
@@ -769,7 +781,7 @@ void main(){
 
   vec3 col = albedo * (amb + uSunCol * ndl * sunVis * mix(1.04, 0.16, uAtmo.y)) * carShadow;
 
-  // Specular from sun + live cubemap Fresnel reflection on wet asphalt puddles & guardrails (Low-Sun style!)
+  // Specular from sun + live cubemap + Strada-style Planar Wet-Road Mirror Reflection in puddles!
   vec3 V = -rd;
   vec3 H = normalize(uSunDir + V);
   float specPow = mix(180.0, 14.0, rough);
@@ -779,7 +791,21 @@ void main(){
   float ndv = sat(dot(N, V));
   float fres = 0.03 + 0.97 * pow(1.0 - ndv, 4.2);
   vec3 envRef = doux(envSample(R, mix(0.55, 3.8, rough)), 0.28);
-  float envGain = (stype < 0.5) ? mix(0.34, 0.68, uAtmo.z) : mix(0.22, 0.34, uAtmo.z);
+  if (stype < 0.5 && uHasRoadMir > 0.5 && uAtmo.z > 0.24 && dist < 110.0) {
+    vec4 mp = uRoadMirVP * vec4(vWorld + vec3(N.x, 0.0, N.z) * (0.28 + 0.45 * roadPuddle), 1.0);
+    if (mp.w > 0.1) {
+      vec2 muv = mp.xy / mp.w * 0.5 + 0.5;
+      if (muv.x > 0.02 && muv.x < 0.98 && muv.y > 0.02 && muv.y < 0.98) {
+        float edgeFade = smoothstep(0.02, 0.12, muv.x) * smoothstep(0.98, 0.88, muv.x)
+                       * smoothstep(0.02, 0.12, muv.y) * smoothstep(0.98, 0.88, muv.y)
+                       * (1.0 - smoothstep(65.0, 110.0, dist));
+        vec3 planar = doux(texture(uRoadMirror, muv).rgb, 0.25);
+        float pBlend = edgeFade * sat(roadPuddle * 0.85 + uAtmo.z * 0.32);
+        envRef = mix(envRef, planar, pBlend);
+      }
+    }
+  }
+  float envGain = (stype < 0.5) ? mix(0.34, 0.72, uAtmo.z) : mix(0.22, 0.34, uAtmo.z);
   col += uSunCol * spec + envRef * fres * specK * envGain * carShadow;
 
   // Car headlights & brake lights on asphalt/guardrails + elongated mirror reflection streaks in wet puddles!
@@ -1208,6 +1234,8 @@ uniform vec2 uWheelSpin;// x: spin, y: steer
 uniform vec4 uSteerPiv; // xyz steering wheel hub, w=1 if steering wheel
 uniform float uSteerRot;// steering wheel rotation angle (rad)
 uniform float uMirrorX; // +1.0 = LHD, -1.0 = RHD mirror (for unified GLB cockpit!)
+uniform vec4 uDamageHit0; // xyz car-local impact center, w = plastic crush severity (0..1)
+uniform vec4 uDamageHit1;
 out vec3 vWorld;
 out vec3 vNrm;
 out vec3 vLocal;
@@ -1215,12 +1243,32 @@ out vec3 vRest;
 out vec3 vLocalNrm;
 out vec2 vMatAo;
 out float vIsWheel;
+out float vDent;
+
+void applyDent(inout vec3 p, inout vec3 n, vec4 hit, inout float dentOut) {
+  float sev = hit.w;
+  if (sev < 0.01) return;
+  vec3 d = p - hit.xyz;
+  float r2 = dot(d * vec3(1.15, 1.35, 0.85), d * vec3(1.15, 1.35, 0.85));
+  float fall = exp(-r2 * (2.6 - sev * 0.9));
+  if (fall < 0.01) return;
+  float extMask = smoothstep(0.45, 0.82, max(abs(p.x), abs(p.z) * 0.55));
+  float amt = sev * fall * extMask;
+  float fold = sin(p.z * 19.0 + p.y * 14.0 + hit.x * 7.0) * 0.5 + 0.5;
+  float wrinkle = fold * fold * 0.032 + sin(p.x * 34.0 - p.z * 11.0) * 0.012;
+  vec3 pushDir = normalize(vec3(-sign(hit.x + 0.0001) * 0.85, 0.22, -sign(hit.z + 0.0001) * 0.45));
+  p += pushDir * (amt * (0.14 + wrinkle));
+  n = normalize(n + vec3(cos(p.z * 22.0), sin(p.x * 26.0), cos(p.y * 24.0)) * (amt * 0.65));
+  dentOut = max(dentOut, amt);
+}
+
 void main(){
   vec3 p = aPos;
   vec3 n = aNrm;
   vRest = aPos;
   vLocalNrm = normalize(aNrm);
   vIsWheel = uWheelPiv.w;
+  float dent = 0.0;
   if (uWheelPiv.w > 0.5) {
     float cs = cos(uWheelSpin.x), ss = sin(uWheelSpin.x);
     p.yz = vec2(p.y * cs - p.z * ss, p.y * ss + p.z * cs);
@@ -1239,6 +1287,12 @@ void main(){
     un.xy = vec2(un.x * cr - un.y * sr, un.x * sr + un.y * cr);
     p = vec3(u.x, u.y * ct - u.z * st, u.y * st + u.z * ct) + uSteerPiv.xyz;
     n = vec3(un.x, un.y * ct - un.z * st, un.y * st + un.z * ct);
+  } else {
+    float mxPre = abs(uMirrorX) > 0.5 ? sign(uMirrorX) : 1.0;
+    vec4 h0 = vec4(uDamageHit0.x * mxPre, uDamageHit0.yzw);
+    vec4 h1 = vec4(uDamageHit1.x * mxPre, uDamageHit1.yzw);
+    applyDent(p, n, h0, dent);
+    applyDent(p, n, h1, dent);
   }
   float mx = abs(uMirrorX) > 0.5 ? sign(uMirrorX) : 1.0;
   p.x *= mx;
@@ -1247,6 +1301,7 @@ void main(){
   vWorld = uPos + uRot * p;
   vNrm = normalize(uRot * n);
   vMatAo = aMatAo;
+  vDent = dent;
   gl_Position = uViewProj * vec4(vWorld, 1.0);
 }
 `;
@@ -1259,9 +1314,11 @@ in vec3 vRest;
 in vec3 vLocalNrm;
 in vec2 vMatAo;
 in float vIsWheel;
+in float vDent;
 uniform vec3 uPaint;
 uniform vec3 uPaintAccent;
 uniform float uGlassPass;
+uniform vec4 uDamageState; // x: bodyWear (0..1), y: glassCrack (0..1), z: scrapeSide, w: unused
 out vec4 o;
 
 // Material IDs:
@@ -1385,6 +1442,17 @@ void main(){
       col += bevel * (min(eBroad, vec3(1.0)) * 0.14 + sun * 0.04) * aoR;
     }
 
+    // Strada damage-core + Low Sun scored paint & exposed bare aluminum/steel around crumpled impact zones!
+    if (vDent > 0.02 || uDamageState.x > 0.04) {
+      float scratchLine = smoothstep(0.45, 0.82, vnoise(vec2(vRest.z * 6.5, vRest.y * 58.0 + vRest.x * 12.0)));
+      float dentMask = sat(vDent * 2.2) * (0.45 + 0.55 * scratchLine);
+      float bareMetal = smoothstep(0.32, 0.72, dentMask);
+      vec3 primerCol = vec3(0.14, 0.14, 0.15) * (sun + amb);
+      vec3 steelCol  = vec3(0.58, 0.60, 0.64) * (sun * 0.6 + amb * 0.5) + eMid * 0.85 * aoR;
+      col = mix(col, primerCol, sat(dentMask * 0.88));
+      col = mix(col, steelCol, bareMetal * 0.82);
+    }
+
     // Rainwater beads resting on clearcoat paint!
     col = waterBeads(col, vRest, nLoc, eSharp, sun + amb, coat, gPx);
   } else if (m < 1.5) {
@@ -1395,10 +1463,20 @@ void main(){
     vec3 base = vec3(0.024, 0.026, 0.030) * weave;
     col = base * (sun + amb) + eBroad * 0.34 * F * aoR + uSunCol * pow(max(dot(N, H), 0.0), 38.0) * 0.32 * carSunVis * sunDay;
   } else if (m < 2.5) {
-    // --- Tinted Automotive Cockpit Glass (crisp live cubemap Fresnel + rear defroster + rainwater beads!) ---
+    // --- Tinted Automotive Cockpit Glass (crisp live cubemap Fresnel + rear defroster + rainwater beads + cracks!) ---
     float Fg = 0.085 + 0.915 * pow(1.0 - ndv, 5.0);
     vec3 tint = vec3(0.018, 0.032, 0.042);
     col = tint * (amb + sun * 0.4) + eSharp * (0.34 + 0.82 * Fg) + uSunCol * pow(rs, 280.0) * 3.2 * carSunVis * sunDay;
+    if (uDamageState.y > 0.05 && vRest.z > 0.10) {
+      vec2 cp = vRest.xy - vec2(uDamageState.z * 0.28, 1.06);
+      float r = length(cp);
+      float ang = atan(cp.y, cp.x);
+      float spokes = 1.0 - smoothstep(0.0, 0.075, abs(fract(ang * 2.55 + sin(r * 18.0) * 0.08) - 0.5));
+      float rings = 1.0 - smoothstep(0.0, 0.065, abs(fract(r * 9.5 + sin(ang * 5.0) * 0.12) - 0.5));
+      float web = max(spokes * (1.0 - smoothstep(0.06, 0.48 * uDamageState.y + 0.08, r)),
+                      rings * 0.72 * (1.0 - smoothstep(0.04, 0.38 * uDamageState.y + 0.06, r)));
+      col = mix(col, vec3(0.78, 0.84, 0.90) * (0.55 + sun * 0.35 + eSharp * 0.5), sat(web * uDamageState.y * 1.4));
+    }
     // Fine rear-glass defroster heater lines up close
     if (vRest.z < -0.55 && abs(nLoc.z) > 0.25 && gPx < 0.022) {
       float line = abs(fract(vRest.y * 28.0) - 0.5);
@@ -1627,6 +1705,7 @@ in vec2 vUv;
 uniform sampler2D uScene;
 uniform sampler2D uBloom1;
 uniform sampler2D uBloom2;
+uniform sampler2D uDepthTex;
 uniform float uExposure;
 uniform float uBloomK;
 uniform float uSpeedBlur;
@@ -1635,6 +1714,7 @@ uniform vec4 uSunScreen;  // xy: screen UV of sun, z: facing (0..1), w: veil int
 uniform vec3 uSunVeilCol; // sun veil / streak tint
 uniform float uTime;
 uniform vec4 uRainCfg;    // x: rainLevel (0..1), y: aspect, z: windSlant, w: speedKmh/100
+uniform vec4 uPhotoDof;   // x: bokehStrength (0=off, 0..1), y: focusDist (m), z: near (0.28), w: far (36000)
 out vec4 o;
 
 vec3 aces(vec3 x){
@@ -1645,14 +1725,46 @@ float phash(vec2 p){
   p3 += dot(p3, p3.yzx + 33.33);
   return fract((p3.x + p3.y) * p3.z);
 }
+float linDepth(float z, float nearP, float farP){
+  float ndc = z * 2.0 - 1.0;
+  return (2.0 * nearP * farP) / max(0.0001, (farP + nearP - ndc * (farP - nearP)));
+}
 
 void main(){
   vec2 uv = vUv;
   vec3 col = texture(uScene, uv).rgb;
   float rainLv = uRainCfg.x;
 
-  // Radial touge speed blur near screen edges at high speed
-  if (uSpeedBlur > 0.002) {
+  // Strada Photo Mode: 16-tap golden-angle Bokeh Depth-of-Field (zero overhead when uPhotoDof.x <= 0.001!)
+  if (uPhotoDof.x > 0.001) {
+    float nearP = max(0.05, uPhotoDof.z);
+    float farP  = max(100.0, uPhotoDof.w);
+    float z0 = texture(uDepthTex, uv).r;
+    float d0 = linDepth(z0, nearP, farP);
+    float fDist = max(1.2, uPhotoDof.y);
+    float coc = clamp(abs(d0 - fDist) / max(fDist * 0.85, d0 * 0.55 + 1.8), 0.0, 1.0) * uPhotoDof.x;
+    if (coc > 0.015) {
+      float asp = max(0.5, uRainCfg.y);
+      vec2 rad = vec2(coc * 0.016 / asp, coc * 0.016);
+      vec2 dir = vec2(1.0, 0.0);
+      vec3 acc = col * col;
+      float wSum = 1.0;
+      for (int i = 1; i <= 16; i++) {
+        float rf = sqrt(float(i) / 16.0);
+        vec2 suv = clamp(uv + dir * rad * rf, vec2(0.002), vec2(0.998));
+        float ds = linDepth(texture(uDepthTex, suv).r, nearP, farP);
+        float sCoc = clamp(abs(ds - fDist) / max(fDist * 0.85, ds * 0.55 + 1.8), 0.0, 1.0) * uPhotoDof.x;
+        // Prevent crisp foreground car from bleeding into background blur
+        float w = (ds >= d0 - 0.35 ? 1.0 : smoothstep(0.0, coc, sCoc)) * (1.0 - 0.35 * rf);
+        vec3 sc = texture(uScene, suv).rgb;
+        acc += sc * sc * w;
+        wSum += w;
+        dir = mat2(-0.737369, 0.67549, -0.67549, -0.737369) * dir;
+      }
+      col = sqrt(max(acc / max(wSum, 0.001), vec3(0.0)));
+    }
+  } else if (uSpeedBlur > 0.002) {
+    // Radial touge speed blur near screen edges at high speed
     vec2 dir = uv - vec2(0.5, 0.52);
     float edge = smoothstep(0.18, 0.72, length(dir));
     vec2 stepUV = dir * uSpeedBlur * edge;
@@ -2014,5 +2126,186 @@ void main(){
   o = vec4(col, 1.0);
 }
 `;
+
+// ======================== STRADA-INSPIRED 3D CURVED LAMINATED WINDSHIELD GLAZING + 3D GPU WIPERS + FISSURES ========================
+export const WINDSHIELD_VS = HEAD + `
+layout(location=0) in vec3 aPos; // cockpit eye-relative curved windshield meters
+layout(location=1) in vec3 aNrm;
+layout(location=2) in vec2 aUv;  // u: 0..1 left-to-right, v: 0..1 bottom-to-top
+uniform mat4 uViewProj;
+uniform vec3 uCamPos;
+uniform vec3 uFwd;
+uniform vec3 uRight;
+uniform vec3 uUp;
+uniform vec3 uOffset;
+uniform float uMirrorX;
+out vec3 vWorld;
+out vec3 vLocal;
+out vec3 vNrm;
+out vec2 vUv;
+void main(){
+  vec3 lp = aPos;
+  vec3 ln = aNrm;
+  lp.x *= uMirrorX;
+  ln.x *= uMirrorX;
+  lp += uOffset;
+  vec3 wp = uCamPos + uRight * lp.x + uUp * lp.y + uFwd * lp.z;
+  vec3 wn = normalize(uRight * ln.x + uUp * ln.y + uFwd * ln.z);
+  vWorld = wp;
+  vLocal = lp;
+  vNrm = wn;
+  vUv = vec2(uMirrorX < 0.0 ? (1.0 - aUv.x) : aUv.x, aUv.y);
+  gl_Position = uViewProj * vec4(wp, 1.0);
+}
+`;
+
+export const WINDSHIELD_FS = HEAD + COMMON_GLSL + `
+uniform vec4 uWiperState; // x: sweep01 (0=rest, 1=full arc), y: cyclePhase (0..1), z: rainRate (0..1), w: wetClock (sec)
+uniform vec4 uGlassMeta;  // x: speedNorm (0..1), y: glassCrack (0..1), z: wiperActive (0/1), w: aspect (glass W/H ~2.2)
+in vec3 vWorld;
+in vec3 vLocal;
+in vec3 vNrm;
+in vec2 vUv;
+out vec4 o;
+
+// Exact Strada cockpit-weather.js wiper sweep & time-since-wipe clear trail math!
+float wipeArc(vec2 p, vec2 piv, float aLo, float aSpan, float rIn, float rOut, float phase, float isAct, out float bladeMask) {
+  vec2 d = p - piv;
+  float r = length(d);
+  float ang = atan(d.y, d.x);
+  // Current physical wiper blade angle (0 = parked right-low, 1 = full counter-clockwise arc)
+  float curA = aLo + uWiperState.x * aSpan;
+  vec2 dirB = vec2(cos(curA), sin(curA));
+  vec2 nrmB = vec2(-dirB.y, dirB.x);
+  float along = dot(d, dirB);
+  float perp = abs(dot(d, nrmB));
+  // Tapered wiper rubber blade + slender wiper arm silhouette
+  float onBlade = smoothstep(rIn, rIn + 0.02, along) * (1.0 - smoothstep(rOut - 0.01, rOut + 0.01, along))
+                * (1.0 - smoothstep(0.0085, 0.0145, perp));
+  float onArm   = smoothstep(0.0, 0.02, along) * (1.0 - smoothstep(rIn + 0.03, rIn + 0.05, along))
+                * (1.0 - smoothstep(0.0055, 0.010, perp));
+  bladeMask = max(onBlade, onArm);
+
+  if (isAct < 0.5) return 0.0;
+  float h = (ang - aLo) / max(0.01, aSpan);
+  float inFan = smoothstep(rIn - 0.012, rIn + 0.012, r) * (1.0 - smoothstep(rOut - 0.015, rOut + 0.015, r))
+              * smoothstep(-0.015, 0.015, h) * (1.0 - smoothstep(0.99, 1.02, h));
+  float crossing = acos(clamp(1.0 - 2.0 * clamp(h, 0.0, 1.0), -1.0, 1.0)) / 6.2831853;
+  float dtPass = min(fract(phase - crossing), fract(phase + crossing));
+  float microStreak = 0.91 + 0.09 * sin(r * 420.0 + sin(r * 110.0));
+  return inFan * microStreak * (0.98 - 0.58 * smoothstep(0.015, 0.82, dtPass));
+}
+
+// Multi-layer optical raindrops with airflow speed-drift & downward/upward trails!
+vec4 glassDrops(vec2 p, float clk, float spd, vec2 grid) {
+  vec2 f = p * grid;
+  vec2 cell = floor(f);
+  vec2 q = fract(f) - 0.5;
+  float h1 = hash21(cell);
+  float h2 = hash21(cell + vec2(17.3, 31.7));
+  float t = fract(clk * (0.36 + h1 * 0.42) + h2);
+  float life = smoothstep(0.0, 0.05, t) * (1.0 - smoothstep(0.78, 1.0, t));
+  // Gravity pulls drops down at low speed; aerodynamic slipstream pushes drops UP glass above ~65 km/h!
+  float drift = t * t * (0.34 - spd * 0.68);
+  vec2 ctr = vec2((h1 - 0.5) * 0.54 + 0.025 * sin(clk * 9.0 + h1 * 19.0), (h2 - 0.5) * 0.34 - drift);
+  vec2 dp = q - ctr;
+  dp.y *= mix(1.12, 0.55, t);
+  float sz = 0.055 + 0.095 * h2;
+  vec2 d = dp / max(0.02, sz);
+  float bead = (1.0 - smoothstep(0.55, 1.0, dot(d, d))) * life * step(0.24, h1);
+  float trail = (1.0 - smoothstep(0.10, 0.34, abs(d.x))) * smoothstep(0.35, 1.35, d.y * sign(drift + 0.0001)) * life * 0.42;
+  return vec4(d.xy, bead, trail);
+}
+
+void main(){
+  vec3 V = normalize(uCam - vWorld);
+  vec3 N = normalize(vNrm);
+  if (dot(N, V) < 0.0) N = -N;
+  float ndv = sat(dot(N, V));
+  float rain = uWiperState.z;
+  float clk  = uWiperState.w;
+  float spd  = uGlassMeta.x;
+  float crack = uGlassMeta.y;
+  float asp  = max(1.4, uGlassMeta.w);
+
+  // Metric-proportioned windshield plane coordinates (x in -asp/2..+asp/2, y in 0..1)
+  vec2 p = vec2((vUv.x - 0.5) * asp, vUv.y);
+  float edge = min(min(vUv.x, 1.0 - vUv.x), min(vUv.y, 1.0 - vUv.y));
+
+  // 1) Ceramic black frit border & top green-grey sunshade tint strip (Strada cockpit-weather.js!)
+  float frit = (1.0 - smoothstep(0.006, 0.022, edge)) * 0.68;
+  float topShade = smoothstep(0.84, 0.99, vUv.y) * 0.24;
+
+  // 2) Subtle sunlit dashboard-top internal reflection across lower curved glass!
+  float sunVis = mix(1.0, 0.12, uAtmo.y) * (1.0 - rain * 0.65);
+  float dashBand = (1.0 - smoothstep(0.04, 0.34, vUv.y)) * (1.0 - smoothstep(0.36, 0.52, abs(vUv.x - 0.5)));
+  float vents = 0.5 + 0.5 * sin(vUv.x * 95.0) * smoothstep(0.05, 0.12, vUv.y) * (1.0 - smoothstep(0.14, 0.22, vUv.y));
+  float dashAlpha = dashBand * (0.045 + 0.022 * vents) * sunVis;
+  vec3 dashCol = (uSkyHorizon * 0.45 + uSunCol * 0.28) * (0.65 + 0.35 * vents);
+
+  // 3) Dual 3D GPU Wiper Blades + Synchronized Clean-Sweep Mask!
+  float b1 = 0.0, b2 = 0.0;
+  float c1 = wipeArc(p, vec2(-0.42, -0.05), 0.10, 1.48, 0.16, 1.04, uWiperState.y, uGlassMeta.z, b1);
+  float c2 = wipeArc(p, vec2( 0.24, -0.05), 0.08, 1.38, 0.14, 0.96, uWiperState.y, uGlassMeta.z, b2);
+  float blade = max(b1, b2);
+  float wiped = max(c1, c2);
+
+  // Base clear automotive glass tint + faint Fresnel sky glint
+  float fres = pow(1.0 - ndv, 4.0);
+  vec3 glassRgb = mix(vec3(0.06, 0.10, 0.13), vec3(0.02, 0.07, 0.09), topShade)
+                + (uSkyHorizon * 0.35 + uSunCol * pow(max(dot(reflect(-V, N), uSunDir), 0.0), 32.0) * 0.30) * fres * (1.0 - uAtmo.y * 0.65);
+  float alpha = 0.015 + topShade + frit + dashAlpha;
+  glassRgb = mix(glassRgb, dashCol, sat(dashAlpha * 5.0));
+
+  // 4) Raindrops & water film strictly synchronized with wiper clean-sweep!
+  if (rain > 0.02) {
+    float wetFilm = rain * (1.0 - wiped * 0.88);
+    vec4 d1 = glassDrops(p, clk, spd, vec2(11.0, 9.5));
+    vec4 d2 = glassDrops(p + vec2(0.37, 0.21), clk * 1.32, spd * 1.15, vec2(21.0, 18.0));
+    float bead = sat(d1.b * 0.95 + d2.b * 0.72) * wetFilm;
+    float trail = sat(d1.a * 0.75 + d2.a * 0.45) * wetFilm;
+    vec2 refr = (d1.xy * d1.b + d2.xy * d2.b * 0.6);
+    float specDrop = smoothstep(-0.3, 0.85, dot(normalize(vec3(refr, 0.65)), normalize(vec3(0.25, 0.75, 0.6))));
+    vec3 dropLit = mix(vec3(0.06, 0.09, 0.13), (uSkyHorizon * 1.15 + uSunCol * 0.45 + vec3(0.25)) * mix(1.0, 0.45, uAtmo.y), specDrop);
+    // Subtle dark refractive lower rim + bright upper caustic glint per droplet!
+    float dAlpha = bead * 0.56 + trail * 0.18 + wetFilm * 0.045;
+    glassRgb = mix(glassRgb, dropLit, sat(bead * 1.35 + trail * 0.5));
+    alpha += dAlpha;
+  }
+
+  // 5) Spiderweb Laminated Glass Impact Fissures (when damaged by hard collision!)
+  if (crack > 0.05) {
+    vec2 cp = p - vec2(0.22, 0.34);
+    float r = length(cp);
+    float ang = atan(cp.y, cp.x);
+    float jitterA = sin(r * 24.0 + ang * 3.0) * 0.07;
+    float spokes = 1.0 - smoothstep(0.0, 0.055, abs(fract(ang * 2.85 + jitterA) - 0.5));
+    float rings  = 1.0 - smoothstep(0.0, 0.050, abs(fract(r * 11.5 + sin(ang * 6.0) * 0.10) - 0.5));
+    float reach  = 0.14 + 0.58 * crack;
+    float web = max(spokes * (1.0 - smoothstep(0.04, reach, r)),
+                    rings * 0.78 * (1.0 - smoothstep(0.02, reach * 0.82, r)));
+    float core = 1.0 - smoothstep(0.0, 0.045 * crack + 0.015, r);
+    float fMask = sat((web + core * 0.85) * crack * 1.35);
+    vec3 crackCol = mix(vec3(0.18, 0.22, 0.26), vec3(0.85, 0.92, 0.98) * mix(1.1, 0.45, uAtmo.y), 0.55 + 0.45 * sin(ang * 9.0));
+    glassRgb = mix(glassRgb, crackCol, fMask);
+    alpha = max(alpha, fMask * 0.78);
+  }
+
+  // 6) Composite Crisp Solid 3D Wiper Blades & Arms on top of glass!
+  if (blade > 0.05 && (uGlassMeta.z > 0.5 || uWiperState.x > 0.02)) {
+    vec3 bladeCol = vec3(0.032, 0.034, 0.038) * (0.65 + 0.55 * mix(1.0, 0.35, uAtmo.y)) + uSkyHorizon * 0.06;
+    glassRgb = mix(glassRgb, bladeCol, blade);
+    alpha = max(alpha, blade * 0.96);
+  }
+
+  // Crisp ceramic frit edge darkening
+  if (frit > 0.02) {
+    glassRgb = mix(glassRgb, vec3(0.015, 0.017, 0.020), frit);
+  }
+
+  o = vec4(glassRgb, sat(alpha));
+}
+`;
+
 
 

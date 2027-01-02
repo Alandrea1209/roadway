@@ -1787,11 +1787,33 @@ export class BeiyiWorld {
       }
     }
 
+    // ===== STRADA-STYLE ROADSIDE FALLEN MOUNTAIN LEAF DRIFTS ALONG CURB/GUTTERS! =====
+    const fallenM = makeLeafMesh();
+    const fallenSph = [0, 0.5, 0];
+    // Low flat scattered fallen leaf carpet card (3 tiny angled leaf clusters hugging asphalt shoulder)
+    fallenM.leafCard(-0.22, 0.032,  0.14, 0.62, 0.48, 0.4,  1.46, 0.06, 0, fallenSph, 0.12);
+    fallenM.leafCard( 0.24, 0.035, -0.18, 0.56, 0.44, 1.9,  1.48, -0.05, 0, fallenSph, 0.12);
+    fallenM.leafCard( 0.02, 0.030,  0.34, 0.48, 0.40, 3.2,  1.47, 0.04, 0, fallenSph, 0.12);
+    const fallenLeaves = [];
+    for (let s = 32; s < this.lengthM - 24; s += 7.5) {
+      if (rng() > 0.58) continue;
+      this.sampleRoad(s, rf);
+      const side = rng() < 0.5 ? -1 : 1;
+      const lat = 3.72 + rng() * 0.52;
+      const lx = rf.x + rf.rx * side * lat;
+      const lz = rf.z + rf.rz * side * lat;
+      const ly = rf.y + 0.015;
+      const sc = 0.72 + rng() * 0.68;
+      // High variant seed (> 0.78) gives warm golden-brown autumn/subtropical fallen leaf tint in LEAF_FS!
+      fallenLeaves.push(lx, ly, lz, rng() * Math.PI * 2, sc, 0.85, sc, 0.84 + rng() * 0.16);
+    }
+
     return [
       uploadLeafBatch(acaciaM, acacias),
       uploadLeafBatch(canopyM, canopies),
       uploadLeafBatch(fernTreeM, fernTrees),
       uploadLeafBatch(undergrowthM, undergrowths),
+      uploadLeafBatch(fallenM, fallenLeaves),
     ];
   }
 

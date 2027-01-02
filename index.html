@@ -1025,6 +1025,53 @@
   #app-stage.landscape-ui .mm-summary { padding: 7px 9px; gap: 3px; }
   #app-stage.landscape-ui .mm-stage-tag { right: 10px; bottom: 8px; padding: 5px 9px; font-size: 10px; }
   #app-stage.landscape-ui .btn-mainmenu-sm { height: 34px; padding: 0 9px; font-size: 11px; }
+
+  /* v31.0: Real-Time Damage / Tire Blowout Warning & Repair Pill (Strada + Low Sun!) */
+  #damage-pill {
+    display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%);
+    z-index: 26; align-items: center; gap: 8px; padding: 6px 12px; border-radius: 999px;
+    background: rgba(127, 29, 29, 0.88); backdrop-filter: blur(8px);
+    border: 1px solid rgba(252, 165, 165, 0.72); box-shadow: 0 6px 20px rgba(0,0,0,0.45);
+    color: #fef2f2; font-size: 11.5px; font-weight: 800; cursor: pointer; pointer-events: auto;
+    white-space: nowrap;
+  }
+  #damage-pill.show { display: flex; }
+  #damage-pill .dmg-fix {
+    background: rgba(255,255,255,0.22); padding: 2px 7px; border-radius: 999px;
+    color: #fde68a; font-size: 10.5px; font-weight: 900;
+  }
+
+  /* v31.0: Cinematic Photo Mode Bar (360° Orbit + Aperture Bokeh DOF + Focus + PNG Export!) */
+  #photo-bar {
+    display: none; position: absolute; left: 50%; bottom: max(12px, env(safe-area-inset-bottom));
+    transform: translateX(-50%); z-index: 44; width: min(680px, 94vw);
+    padding: 10px 14px; border-radius: 16px;
+    background: rgba(9, 13, 24, 0.84); backdrop-filter: blur(12px);
+    border: 1px solid rgba(148, 163, 184, 0.28); box-shadow: 0 12px 32px rgba(0,0,0,0.55);
+    flex-direction: column; gap: 8px; pointer-events: auto;
+  }
+  #photo-bar.show { display: flex; }
+  .pb-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .pb-title { font-size: 12px; font-weight: 900; color: #f8fafc; letter-spacing: 0.4px; }
+  .pb-hint { font-size: 10px; color: #94a3b8; }
+  .pb-sliders { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pb-field { display: flex; flex-direction: column; gap: 2px; font-size: 10.5px; font-weight: 700; color: #cbd5e1; }
+  .pb-field-top { display: flex; justify-content: space-between; }
+  .pb-field-top b { color: #38bdf8; font-variant-numeric: tabular-nums; }
+  .pb-field input[type="range"] { width: 100%; height: 18px; accent-color: #38bdf8; cursor: pointer; }
+  .pb-actions { display: flex; gap: 7px; justify-content: flex-end; flex-wrap: wrap; }
+  .pb-btn {
+    padding: 6px 11px; border-radius: 9px; font-size: 11px; font-weight: 800; cursor: pointer;
+    background: rgba(255,255,255,0.10); border: 1px solid rgba(255,255,255,0.18); color: #f8fafc;
+  }
+  .pb-btn.primary { background: linear-gradient(135deg, #0284c7, #2563eb); border-color: rgba(125,211,252,0.55); }
+  .pb-btn:hover { filter: brightness(1.12); }
+  body.in-photo #topbar, body.in-photo #minimap-wrap, body.in-photo #telemetry,
+  body.in-photo #touch-ui, body.in-photo #desk-hint, body.in-photo #callouts,
+  body.in-photo #damage-pill, body.in-photo #start-lights, body.in-photo #finish-banner,
+  body.in-photo #photo-toast, body.in-photo #rain-canvas {
+    display: none !important; pointer-events: none !important;
+  }
 </style>
 </head>
 <body class="in-loading">
@@ -1052,6 +1099,7 @@
     </button>
     <button class="icon-btn" id="btn-horn" title="按住鳴喇叭 [H]" aria-label="喇叭" style="font-size:14px;">📢</button>
     <button class="icon-btn" id="btn-wiper" title="切換雨刷（關/間歇/低速/高速）或擦拭安全帽面罩 [I]" aria-label="雨刷" style="font-size:11px;font-weight:900;width:auto;padding:0 7px;">雨刷關</button>
+    <button class="icon-btn" id="btn-photo-mode" title="自由拍照模式（360° 環繞＋景深光圈）[P]" aria-label="拍照模式" style="font-size:13px;">📷</button>
     <button class="icon-btn" id="btn-rot" title="切換橫屏 / 直屏" aria-label="切換橫屏">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="2" width="10" height="16" rx="2"/><path d="M16 14h4a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-8a2 2 0 0 1-2-2v-1"/><path d="M18 5a4 4 0 0 1 3 3"/><polyline points="21 5 21 8 18 8"/></svg>
     </button>
@@ -1064,6 +1112,31 @@
     <button class="icon-btn" id="btn-menu" title="暫停與坐姿設定 [ESC]" aria-label="暫停選單">
       <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="4" width="4" height="16" rx="1"/><rect x="14" y="4" width="4" height="16" rx="1"/></svg>
     </button>
+  </div>
+</div>
+
+<!-- Real-time Damage / Blowout Warning & Instant Repair Pill [R] -->
+<div id="damage-pill" title="點擊或按 R 立即修復車身、前擋玻璃與輪胎">
+  <span id="damage-pill-text">⚠ 車身受損</span>
+  <span class="dmg-fix">🔧 修復 [R]</span>
+</div>
+
+<!-- Cinematic Photo Mode Overlay [P] -->
+<div id="photo-bar">
+  <div class="pb-head">
+    <span class="pb-title">📷 拍照模式 · 拖曳畫面 360° 環繞取景</span>
+    <span class="pb-hint">滾輪縮放 · [P] / [ESC] 退出</span>
+  </div>
+  <div class="pb-sliders">
+    <label class="pb-field"><span class="pb-field-top"><span>焦距視角</span><b id="pb-fov-v">42°</b></span><input id="pb-fov" type="range" min="22" max="74" value="42"/></label>
+    <label class="pb-field"><span class="pb-field-top"><span>散景光圈</span><b id="pb-ap-v">f/2.8</b></span><input id="pb-ap" type="range" min="0" max="100" value="48"/></label>
+    <label class="pb-field"><span class="pb-field-top"><span>對焦距離</span><b id="pb-foc-v">5.5m</b></span><input id="pb-foc" type="range" min="20" max="160" value="55"/></label>
+  </div>
+  <div class="pb-actions">
+    <button class="pb-btn" id="pb-weather" type="button">🌤 切換天候</button>
+    <button class="pb-btn" id="pb-reset" type="button">↺ 重置鏡頭</button>
+    <button class="pb-btn primary" id="pb-save" type="button">📸 儲存 PNG</button>
+    <button class="pb-btn" id="pb-exit" type="button">✕ 退出</button>
   </div>
 </div>
 
@@ -1200,7 +1273,7 @@
     <div class="mm-brand">
       <div class="mm-brand-top">
         <span class="mm-shield">台9線</span>
-        <span class="mm-ver">v30.0 · 實景山道模擬</span>
+        <span class="mm-ver">v31.0 · 實景山道模擬</span>
       </div>
       <div class="mm-title">北宜公路 · 九彎十八拐</div>
       <div class="mm-tagline">1:1 台灣國土測繪 NLSC + OpenStreetMap 真實路廊</div>
@@ -1377,7 +1450,7 @@
 <div id="drawer-backdrop">
   <div class="drawer">
     <div class="drawer-head">
-      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v30.0</h2>
+      <h2>⏸ 遊戲暫停 · 台9線北宜公路 v31.0</h2>
       <button class="close-btn" id="btn-close" aria-label="關閉">✕</button>
     </div>
 
@@ -1588,14 +1661,14 @@
   </div>
 </div>
 
-<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v30.0 等待觸控...</div>
+<div id="touch-dbg" style="display:none;position:absolute;top:52px;left:50%;transform:translateX(-50%);z-index:55;pointer-events:none;background:rgba(0,0,0,0.82);color:#38bdf8;font:700 10px/1.35 monospace;padding:4px 9px;border-radius:8px;border:1px solid rgba(56,189,248,0.55);white-space:nowrap;max-width:92%;overflow:hidden;text-overflow:ellipsis;">v31.0 等待觸控...</div>
 <div id="webview-warn" style="display:none;position:absolute;top:54px;left:50%;transform:translateX(-50%);z-index:56;pointer-events:auto;background:rgba(15,23,42,0.92);color:#fde68a;font:700 11px/1.4 system-ui,sans-serif;padding:7px 12px;border-radius:11px;border:1px solid rgba(250,204,21,0.65);box-shadow:0 8px 24px rgba(0,0,0,0.55);max-width:92%;text-align:center;">
   ⚠ 預覽器攔截多指觸控（touchcancel）· 建議開「⚡ 自動油門」單指玩，或點右上 ⋮ 用 Chrome 開啟完整雙指
 </div>
 </div>
 
 <script type="module">
-  import { bootBeiyiGame } from './src/main.js?v=20261231v32';
+  import { bootBeiyiGame } from './src/main.js?v=20270102v33';
   bootBeiyiGame();
 </script>
 </body>

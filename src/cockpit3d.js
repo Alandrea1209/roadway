@@ -978,6 +978,85 @@ function buildR35GlbOverlay(gl) {
   };
 }
 
+// Build a crowned 16x10 3D curved laminated windshield mesh from exact eye-relative corners (Strada glazing!)
+function buildCurvedWindshieldMesh(gl, ws) {
+  if (!ws) return null;
+  const nu = 16, nv = 10;
+  const nVerts = (nu + 1) * (nv + 1);
+  const pos = new Float32Array(nVerts * 3);
+  const nrm = new Float32Array(nVerts * 3);
+  const uv  = new Float32Array(nVerts * 2);
+  const idx = [];
+  const lerp3 = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  const crownAmt = 0.026; // subtle 2.6cm realistic automotive windshield curvature!
+
+  // Compute average inward glass normal
+  const e1 = [ws.tr[0] - ws.tl[0], ws.tr[1] - ws.tl[1], ws.tr[2] - ws.tl[2]];
+  const e2 = [ws.bl[0] - ws.tl[0], ws.bl[1] - ws.tl[1], ws.bl[2] - ws.tl[2]];
+  let nx = e1[1] * e2[2] - e1[2] * e2[1];
+  let ny = e1[2] * e2[0] - e1[0] * e2[2];
+  let nz = e1[0] * e2[1] - e1[1] * e2[0];
+  const nl = Math.hypot(nx, ny, nz) || 1;
+  nx /= nl; ny /= nl; nz /= nl;
+  if (nz > 0) { nx = -nx; ny = -ny; nz = -nz; } // face toward driver (-Z)
+
+  let vi = 0;
+  for (let j = 0; j <= nv; j++) {
+    const v = j / nv; // 0 = bottom (bl..br), 1 = top (tl..tr)
+    const pL = lerp3(ws.bl, ws.tl, v);
+    const pR = lerp3(ws.br, ws.tr, v);
+    for (let i = 0; i <= nu; i++) {
+      const u = i / nu;
+      const p = lerp3(pL, pR, u);
+      const bulge = Math.sin(u * Math.PI) * Math.sin(v * Math.PI) * crownAmt;
+      // Push outward along +Z (away from driver) by bulge, and pull glass 6mm inward from outer frame
+      pos[vi * 3]     = p[0];
+      pos[vi * 3 + 1] = p[1];
+      pos[vi * 3 + 2] = p[2] + bulge - 0.006;
+      const dxC = Math.cos(u * Math.PI) * 0.14;
+      const dyC = Math.cos(v * Math.PI) * 0.08;
+      let gx = nx + dxC, gy = ny + dyC, gz = nz;
+      const gl2 = Math.hypot(gx, gy, gz) || 1;
+      nrm[vi * 3]     = gx / gl2;
+      nrm[vi * 3 + 1] = gy / gl2;
+      nrm[vi * 3 + 2] = gz / gl2;
+      uv[vi * 2]      = u;
+      uv[vi * 2 + 1]  = v;
+      vi++;
+    }
+  }
+  for (let j = 0; j < nv; j++) {
+    for (let i = 0; i < nu; i++) {
+      const a = j * (nu + 1) + i;
+      const b = a + 1;
+      const c = a + (nu + 1);
+      const d = c + 1;
+      idx.push(a, b, d, a, d, c);
+    }
+  }
+
+  const vao = gl.createVertexArray();
+  gl.bindVertexArray(vao);
+  const bind = (loc, arr, size) => {
+    const buf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+    gl.bufferData(gl.ARRAY_BUFFER, arr, gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(loc);
+    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
+  };
+  bind(0, pos, 3);
+  bind(1, nrm, 3);
+  bind(2, uv, 2);
+  const ib = gl.createBuffer();
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ib);
+  gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, new Uint32Array(idx), gl.STATIC_DRAW);
+  gl.bindVertexArray(null);
+
+  const wBot = Math.hypot(ws.br[0] - ws.bl[0], ws.br[1] - ws.bl[1], ws.br[2] - ws.bl[2]);
+  const hSide = Math.hypot(ws.tl[0] - ws.bl[0], ws.tl[1] - ws.bl[1], ws.tl[2] - ws.bl[2]);
+  return { vao, count: idx.length, aspect: Math.max(1.4, wBot / Math.max(0.25, hSide)) };
+}
+
 // =========================================================================================
 // FLEET FACTORY & VEHICLE-SPECIFIC LIVE INSTRUMENT CLUSTER + R35 MFD RENDERERS
 // =========================================================================================
@@ -992,6 +1071,11 @@ export function createCockpitFleet3D(gl) {
     dump:      buildHeavyTruckCabin3D(gl, 'dump'),
     bigtruck:  buildHeavyTruckCabin3D(gl, 'bigtruck'),
   };
+  for (const ck of Object.values(map)) {
+    if (!ck.isMoto && ck.windshield) {
+      ck.glassMesh = buildCurvedWindshieldMesh(gl, ck.windshield);
+    }
+  }
 
   // Live 512x128 Canvas2D Cluster + R35 Polyphony Digital MFD Telemetry Texture!
   const cv = document.createElement('canvas');
